@@ -42,8 +42,10 @@ condition applies. In order:
   action, with one exception by design, the smolvm machine state of decision 0024, the
   recipes that reach the network are named, scratch goes in `ai_tmp/`, and
   work is handed back only when `just check` is green.
-- Seven `<important if="...">` blocks, one per task: changing Rust under `crates/`;
-  adding or changing an effect; writing or changing a module under `docs/specs/`;
+- Seven `<important if="...">` blocks, one per task: changing Rust under `src/` or
+  `loadgen/`;
+  writing or changing a module under `docs/specs/`; changing
+  anything under `quint/`, the Quint scripts or the Quint pins;
   changing a page under `docs/`; changing `AGENTS.md`, an adapter, a skill or a bridge;
   a failing gate, or handing work back; picking up a ticket under `.scratch/tickets/`. Each block
   names only the skill and the recipes its task uses.
@@ -64,7 +66,7 @@ at least once outside every `<important if>` block, so that none depends on a bl
 wording.
 
 The sixth phrase names the games' reactivity rule, which has nothing to govern in a Rust
-workspace. `AGENTS.md` satisfies it with one honest sentence in its Provenance section
+service. `AGENTS.md` satisfies it with one honest sentence in its Provenance section
 saying the rule does not apply here, which stays while the tooling package's phrase list
 is fixed.
 
@@ -74,7 +76,7 @@ This repository carries fourteen canonical skills, one directory each under
 `.agents/skills/`, in two groups. Each has two bridges, so there are twenty-eight.
 
 Seven are the house's own, carried from libpawdoku at `ccdd001` and adapted to this
-repository's two crates and gates. `review-change` is the games' `code-review` renamed,
+repository's crate and gates. `review-change` is the games' `code-review` renamed,
 so that it does not shadow Claude Code's built-in `/code-review`.
 
 | Skill | Description, from its frontmatter |
@@ -87,10 +89,15 @@ so that it does not shadow Claude Code's built-in `/code-review`.
 | `rust-change` | Implement or review a change to either crate with the effects boundary, tests and documentation evidence the invariants require. |
 | `spec-change` | Change an Allium specification and carry the change through the tests and the implementation. |
 
+`rust-change`'s description predates
+[decision 0037](../decisions/0037-one-crate-one-queue.md): there is one server crate now,
+and no effects boundary. Frontmatter is frozen, so the wording waits for the maintainer's
+ruling; the skill's body describes the crate as it is.
+
 Seven are the Allium skills, vendored from `juxt/allium`. Each
 carries a paragraph naming `AGENTS.md` and the `just` recipe that proves its work, which
-the check below requires of every skill; `propagate`'s names this repository's two
-integration-test directories. No lock file records their source.
+the check below requires of every skill; `propagate`'s says where this repository's
+tests live. No lock file records their source.
 
 | Skill | Description, first sentence of its frontmatter |
 | --- | --- |

@@ -107,7 +107,7 @@ async fn a_publish_answers_its_outcome_or_equal_rank() {
     }
     wire.publish("a/b/k1").await;
     let message = "rank 1 equals the stored rank of record \"k1\" in pocket \"a/b\"; a publish at \
-                   the stored rank is rejected and changes nothing";
+        the stored rank is rejected and changes nothing";
     let refused = (409, error("equal_rank", message));
     assert_eq!(wire.publish("a/b/k1").await, refused);
 }

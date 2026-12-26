@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0015: The container image
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The image
+is built from the one root crate, and CI's check of it runs `pachinko --version`, because
+the bare binary now prints its usage and exits 2. The bases, the pins and the user stand.
+
 ## Context
 
 The foundation includes a minimal service binary. Building its deployment package

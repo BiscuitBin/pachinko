@@ -27,34 +27,31 @@ and the two decay counts. See [the specification](../specs/pachinko.allium),
 
 ## The implementations today
 
-| Work | Python double | Rust library and service |
+| Work | Python double | Rust service |
 | --- | --- | --- |
-| Read time and select lapses | `Queue.tick` reads the clock once, takes effective time `at = max(now, latest)` (`TickMovesTimeOn`), commits `latest = at`, and sorts active leases with `expires_at <= at` by `expires_at`. | `Queue::tick_counting` takes one effective `at = max(now, latest)` (`TickMovesTimeOn`), advances `latest` to `at`, and reads the due prefix of `Leases::due`'s `(Timestamp, u128, LeaseId)` index. |
-| Break equal-expiry ties | `due_lapses` uses Python's stable sort over the snapshot's leases, which `_State.snapshot` reads in grant order. | `Leases::due` keys by `(expires_at, grant_sequence, id)`, where `grant_sequence: u128` increases monotonically at each grant, so every `LeaseId` source gives grant order. |
-| Add shed entries | `lease_end.end_lease` frees held records by position. `Outcome.create` appends entries to each queue in creation order across lease ends, stamped at `at`. | `MemoryRecords::end_lease` visits held keys by position. `Shed::keep` and `keep_dead_letter` key each queue by `(expires_at, arrival)`, stamped at `at`, sharing one arrival counter. The testing `Snapshot` reads the queues by those keys. |
-| Remove due shed entries | After the lapses, `Queue.tick` takes a fresh snapshot. `decay.due_superseded` and `due_dead_letters` filter entries with `expires_at <= at` sorted by `(expires_at, creation_order)`. Each outcome is checked and committed separately, superseded records first. | `Shed::decay` takes the due prefix (`expires_at <= at`) of the superseded queue, then the due prefix of the dead-letter queue. Within a queue, `take_due` walks by expiry then arrival. |
-| Report and exposure | `TickReport` has `(lapsed, decayed_superseded, decayed_dead_letters)`: lapsed `Lease` tuples in lapse order and two decay counts. The double supplies no HTTP service. | `TickReport` has `lapsed: Vec<Lease>` in lapse order and two decay counts (`decayed_superseded`, `decayed_dead_letters`). `actor::sweep` acknowledges with unit and emits one info event with three counts when work was done. The HTTP router has lease reads and consuming actions. Its route set has no tick report or shed listing. |
+| Read time and select lapses | `Queue.tick` reads the clock once, takes effective time `at = max(now, latest)` (`TickMovesTimeOn`), commits `latest = at`, and sorts active leases with `expires_at <= at` by `expires_at`. | `Queue::tick` takes one effective `at` from `Clock::at` (`max(now, latest)`), advances `latest` to it (`TickMovesTimeOn`), and `State::due_leases` reads every active lease and keeps those with `expires_at <= at`. |
+| Break equal-expiry ties | `due_lapses` uses Python's stable sort over the snapshot's leases, which `_State.snapshot` reads in grant order. | `due_leases` sorts by `expires_at` with a stable sort. The leases stand in a map keyed by lease id, and ids rise with each grant, so equal deadlines stay in grant order. |
+| Add shed entries | `lease_end.end_lease` frees held records by position. `Outcome.create` appends entries to each queue in creation order across lease ends, stamped at `at`. | `Pocket::end_lease` visits held records by position. `Shed` appends each entry to its queue, stamped at `at`, so each queue is in creation order across lease ends. |
+| Remove due shed entries | After the lapses, `Queue.tick` takes a fresh snapshot. `decay.due_superseded` and `due_dead_letters` filter entries with `expires_at <= at` sorted by `(expires_at, creation_order)`. Each outcome is checked and committed separately, superseded records first. | After the lapses, `Shed::decay_superseded` and then `Shed::decay_dead_letters` drain the due prefix of their queue. Creation order is also expiry order, because the queue's time never goes back and each queue has one TTL. |
+| Report and exposure | `TickReport` has `(lapsed, decayed_superseded, decayed_dead_letters)`: lapsed `Lease` tuples in lapse order and two decay counts. The double supplies no HTTP service. | `TickReport` has `lapsed`, the lease ids in lapse order, and two counts, `superseded` and `dead_letters`. The ticker drops it: the service keeps no log, and no route shows a tick or a shed entry. |
 
 ![One Python tick reads effective time max(now, latest) and commits TickMovesTimeOn, checks and commits each due lapse by expiry then grant order, then each due superseded record by expiry then creation order, then each due dead letter by expiry then creation order.](tick-order/python-tick.svg)
 
 ![One Rust tick reads effective time max(now, latest) and advances latest (TickMovesTimeOn), lapses the due prefix by expiry then grant order, then removes due superseded prefix then due dead-letter prefix, each by expiry then arrival.](tick-order/rust-tick.svg)
 
-A Rust caller can also supply a `PocketRecords` store. From the trait and its
-call site, a store can observe the order of its `end_lease` callbacks independently
-of the report or testing snapshot. Debug output from `Queue` also displays the
-shed maps as diagnostics. The service supplies `MemoryRecords`.
-
 ## Worked examples
 
 Times below are milliseconds relative to the start of each example. A and B name
-pockets and their current leases where the action is on a lease. In the service,
-the queue owner serializes a sweep with HTTP actions. After a sweep an HTTP
-caller can see an empty lease view or pull a requeued record, as the HTTP lapse
-test demonstrates in one case. The examples distinguish that final state from
-report rows, testing snapshots and the operator's aggregate log. The per-example
-HTTP and operator consequences are derived from that test and the sweep's
-aggregate fields.
+pockets and their current leases where the action is on a lease. After a tick an HTTP
+client can see an empty lease view or pull a requeued record, and nothing else of it.
 [HTTP API](../reference/http-api.md)
+
+The examples and their drawings are runs T41 and T55 recorded, of the double and of the
+Rust library there then was. The orders they show are the specification's and hold today. What
+they say of the library's callers, its due index and grant sequence, its scripted lease
+ids, its store callbacks, its testing snapshots and the operator's log is history:
+[decision 0037](../decisions/0037-one-crate-one-queue.md) removed all of them, and
+`src/queue/tests/timekeeping.rs` pins the same orders on the queue as it is.
 
 ### Two different deadlines
 
@@ -214,7 +211,8 @@ order fails b first and keeps a leased too.
 `.scratch/tickets/T55-land-clock-model.md` settled the open clock, tick report, and order
 choices weighed against these traces as `Timekeeping`'s `TickDrains`,
 `TickAppliesInOrder`, `TickReportsLeasesAndCounts`, and `TimeNeverDecreases`. The table
-below keeps the candidate orders T41 compared beside what each choice requires.
+below keeps the candidate orders T41 compared beside what each choice requires. Where it speaks of Rust, it speaks of the
+library of that time; the table at the top of this page says how the queue does it now.
 
 | Choice | Observation and cost |
 | --- | --- |

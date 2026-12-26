@@ -59,7 +59,7 @@ runs:
         shared-key: ${{ inputs.cache-key }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-bin: false
-    # .tools holds what pixi cannot: cargo-hack from tools.txt, rustqual
+    # .tools holds what pixi cannot: cargo-release from tools.txt, rustqual
     # built from source from tools-source.txt, and allium as a side effect of
     # the documents job (bg-install-allium version-checks, so a stale one is
     # replaced). Keyed on both pin lists: a bumped line in either is a new

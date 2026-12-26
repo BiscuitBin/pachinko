@@ -8,6 +8,9 @@ requires: []
 
 # Decision 0008: A std library, with effects kept out mechanically
 
+[Decision 0037](0037-one-crate-one-queue.md) supersedes this record. The library it bounds
+is gone, and `just effects`, its script, its fixture and the std-API bans went with it.
+
 ## Context
 
 [Decision 0003](0003-effects-behind-traits.md) puts every effect behind a trait the

@@ -12,7 +12,22 @@ authors = ["Steven Cutting"]
 readme = "README.md"
 keywords = ["pachinko", "queue", "service"]
 categories = ["command-line-utilities"]
+# Not on crates.io: a release is a GitHub Release (decision 0016).
 publish = false
+
+# What cargo-release writes when a release is cut: the version, the changelog heading
+# and links, one commit and one annotated tag. It never publishes and never pushes.
+[package.metadata.release]
+allow-branch = ["main", "release/*"]
+pre-release-commit-message = "Release {{crate_name}} {{version}}"
+tag-message = "Release {{crate_name}} {{version}}"
+tag-prefix = "pachinko-"
+publish = false
+push = false
+pre-release-replacements = [
+  { file = "CHANGELOG.md", search = "(?m)^## pachinko \\[Unreleased\\]\\[pachinko-unreleased\\]\n", replace = "## pachinko [Unreleased][pachinko-unreleased]\n\n## pachinko [{{version}}][pachinko-{{version}}] - {{date}}\n", exactly = 1 },
+  { file = "CHANGELOG.md", search = "(?m)^\\[pachinko-unreleased\\]: .*", replace = "[pachinko-unreleased]: {{repository}}/compare/pachinko-v{{version}}...HEAD\n[pachinko-{{version}}]: {{repository}}/releases/tag/pachinko-v{{version}}", exactly = 1 },
+]
 
 # Decision 0007: each dependency says what it saves; Cargo.lock is the pin.
 [dependencies]
@@ -61,9 +76,10 @@ unsafe_code = "forbid"
 # Identifiers stay ASCII so every name can be typed and searched; `forbid` because nothing
 # here has a reason to need an exception.
 non_ascii_idents = "forbid"
-# Every public item is documented; `just doc` builds the API reference from it.
+# The crate has its front-page doc. Of the items it asks only for a doc on a `pub` one in
+# `src/main.rs`, and there should be none: private and `pub(crate)` items are not its concern.
 missing_docs = "warn"
-# Types are `Debug`.
+# The same reach: a `pub` type in `src/main.rs`, and no other, has to be `Debug`.
 missing_debug_implementations = "warn"
 # A group, so `priority = -1` lets a single lint inside it be set apart.
 rust_2018_idioms = { level = "warn", priority = -1 }
@@ -79,8 +95,9 @@ trivial_numeric_casts = "warn"
 
 [lints.rustdoc]
 # A link that does not resolve, or resolves to a private item, is a broken page in
-# the API reference. Rustdoc lints run only under `cargo doc`; `deny` makes a plain
-# `cargo doc` fail, not only `just doc` with its `-D warnings`.
+# the crate's own documentation, which `just doc` builds, private items included.
+# Rustdoc lints run only under `cargo doc`; `deny` makes a plain `cargo doc` fail,
+# not only `just doc` with its `-D warnings`.
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
 # The front page says what the crate is for.

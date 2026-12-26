@@ -10,6 +10,11 @@ requires: []
 
 *Carried from libpawdoku's decision 0011 at `ccdd001`.*
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The rule stands.
+The pins of `cargo-insta` and `cargo-semver-checks` left the manifest, and `cargo-hack` and
+`cargo-fuzz` left `tools.txt`, with the recipes that ran them. `tools.txt` now lists
+`cargo-release` alone.
+
 ## Context
 
 [Decision 0004](0004-hook-runner-and-checkers.md) keeps the Python hook runner and the

@@ -8,9 +8,9 @@ requires: []
 
 # Work with the specifications
 
-The Allium specifications under `docs/specs/` decide what libpachinko and pachinko
-do. Today the sole module, the root, specifies the queue domain, and nothing
-implements it yet. This page is the procedure;
+The Allium specifications under `docs/specs/` decide what pachinko does. Today the sole
+module, the root, specifies the queue domain; `src/queue.rs` implements it and
+`src/http.rs` serves it. This page is the procedure;
 [Specifications](../explanation/specifications.md) is the reasoning.
 
 ## Find the module that owns the behaviour
@@ -192,10 +192,10 @@ page's module table to reflect its new responsibility.
 
 Record domain terms in [Terminology](../project/terminology.md). Run both spec
 gates and plan the new module, then follow the test and implementation loop above.
-The root's obligations are covered by the tests under `crates/libpachinko/tests/queue/`
-and `crates/pachinko/tests/http.rs`, each tagged `// obligation:` or `scenario:`. A
-change to the root updates those tests and tags any new obligation instead of deriving
-a fresh suite with `propagate`.
+The root's obligations are covered by the tests under `src/queue/tests/` and in
+`src/http/tests.rs`, each named after the rule or guarantee it proves. A
+change to the root updates those tests and names any new one the same way instead of
+deriving a fresh suite with `propagate`.
 
 ## Handle an open question
 

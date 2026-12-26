@@ -8,6 +8,11 @@ requires: []
 
 # Decision 0016: The release process
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** There is
+one crate, so one release section, one tag prefix, `pachinko-v`, and no dependent to keep
+in step. `just semver` is gone, because a binary crate has no public API for it to
+compare. The rest of the process stands.
+
 ## Context
 
 Both crates have independent versions and remain private to crates.io through inherited

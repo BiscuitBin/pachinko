@@ -288,7 +288,7 @@ Everything else the guest can read, and, its egress being open, send:
 - every tracked file but those under the hidden paths, whose committed content the
   common git directory still carries;
 - the ignored trees `.tools/` (the installs and their stamps, `smolvm-state-id` and the
-  locks), `.pixi/`, `.quint/`, `target/`, `fuzz/target/`, `loadgen/target/`,
+  locks), `.pixi/`, `.quint/`, `target/`, `loadgen/target/`,
   `tools/quint/node_modules/` and `.lycheecache`;
 - the whole common git directory: every worktree's path and index, the reflogs, local
   branches, stashes and every object it holds;

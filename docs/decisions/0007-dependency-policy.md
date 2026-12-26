@@ -10,6 +10,13 @@ requires: []
 
 *Carried from libpawdoku's decision 0007 at `ccdd001`.*
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The policy
+stands: caret ranges in the manifest, `Cargo.lock` as the pin, `--locked` and a note for
+each new crate. What moved is where it applies. There is one crate, so no
+`[workspace.dependencies]` table, and each note sits beside its range in the root
+`Cargo.toml`. divan, libfuzzer-sys and the fuzz crate's lockfile are gone, and so are the
+snapshot recipes that could not pass `--locked`.
+
 ## Context
 
 The games pin every dependency exactly. Their `AGENTS.md` invariant reads "No `^`, no

@@ -50,22 +50,10 @@ lcov.info
 # mutants.out.old; neither can trip the worktree snapshot.
 mutants.out*/
 
-# A test run outside the recipes may leave pending snapshots. A file Git can
-# see would abort the gate's worktree check; reviewed .snap files are committed.
-*.snap.new
-*.pending-snap
-
 # The Allium loop's ledger, witness record and trace
 # (allium-skill-reference/allium/driving-the-loop.md, section 8), which the
 # loop would otherwise append here itself.
 .allium-loop/
-
-# Fuzz build products, corpora and crash/coverage output (lockfile is committed).
-/fuzz/target/
-/fuzz/corpus/
-/fuzz/artifacts/
-/fuzz/coverage/
-/loadgen/target/
 
 # The Quint CLI `just install-quint` puts under tools/quint (its lock is
 # committed), and the evaluator `just install-quint-evaluator` and the Apalache

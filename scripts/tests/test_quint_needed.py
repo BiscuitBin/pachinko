@@ -60,8 +60,7 @@ PINNED_DEFER_TO_CI = (
     ".pre-commit-config.yaml",
     ".pre-commit-fix.yaml",
     "rust-toolchain.toml",
-    # Non-verifier scripts and classifier files (15)
-    "scripts/check-effects.sh",
+    # Non-verifier scripts and classifier files (14)
     "scripts/check-quint-studio-pin.sh",
     "scripts/check-quint.sh",
     "scripts/check-smolvm-pin.sh",
@@ -532,7 +531,7 @@ class QuintNeededClassifierTests(unittest.TestCase):
 
     def test_ci_exempt_and_defer_to_ci_paths_are_false_in_both_modes(self) -> None:
         skipped = (
-            "crates/libpachinko/src/lib.rs",
+            "src/queue/pocket.rs",
             "docs/specs/pachinko.allium",
             ".scratch/tickets/T99.md",
             "Justfile",

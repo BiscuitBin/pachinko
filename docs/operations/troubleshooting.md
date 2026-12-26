@@ -63,28 +63,8 @@ Distinguish two cases. If a real path is untested, add the test. If the uncovere
 cannot be reached by any input — a bounds check after a modulo, a fallback after an
 exhaustive assignment — delete the branch. Do not lower the threshold.
 
-On crates this small the denominator is small too, so one untested branch is enough to
-breach the floor on its own. Test it or delete it; the number stays where it is.
 [Test and debug](../how-to/test-and-debug.md#debug-a-coverage-failure) shows how to find
 the lines.
-
-## `effects: libpachinko depends on a banned crate`
-
-`just effects` found a banned crate in libpachinko's normal dependency tree. Take the
-effect through a trait libpachinko defines instead, as
-[Architecture](../explanation/architecture.md) explains;
-[Test and debug](../how-to/test-and-debug.md#debug-an-effects-or---locked-failure)
-lists the bans the script checks.
-
-## `effects: clippy <flags> over libpachinko exited <status>, want 0`
-
-libpachinko calls a std API that `crates/libpachinko/clippy.toml` bans; clippy's output
-above the line names the path and the file. Take the effect through a trait, as for a
-banned crate. The other `effects:` failures say what drifted: the libpachinko
-`clippy.toml` no longer restates the root file (mirror the root change there), or the
-fixture under `tests/fixtures/effects-violation/` and a ban list disagree (add or remove
-the break and its `// ban:` tag with the ban). If the probe reports that nothing fired,
-a lint cap in `RUSTFLAGS` or a cargo config's `rustflags` is hiding every finding.
 
 ## `cargo resolves to <path>, not rustup's proxy`
 
@@ -133,7 +113,7 @@ checks report, and `just plan-spec` names `.tools/bin/allium` by path for that r
 
 ## `check-quint: tools/quint/node_modules/@informalsystems/quint/dist/src/cli.js, the entry point the quint recipe runs, is missing or not a regular file; run just install-quint`
 
-`just check-quint`, gate 21, typechecks the modules under `quint/` with the Quint CLI in
+`just check-quint`, gate 16, typechecks the modules under `quint/` with the Quint CLI in
 the gitignored `tools/quint/node_modules/`, and a worktree that has run neither
 `just initialize` nor `just install-quint` has none. Where the pixi environment is in
 place and the CLI is not, the gate fails with this line, and with it `just check`. Run
@@ -166,12 +146,11 @@ lockfile was not solved again. Run `just lock`, read the diff, and commit the lo
 `just lock-check` runs offline, like every gate recipe, so a cold Cargo cache fails it
 rather than fetching the registry index. Run `just sync`, which reaches the network once,
 fetches what `Cargo.lock` names and installs `pixi.lock` exactly as committed; then the
-gate runs offline again. `just snapshots-check` runs `just lock-check` first, so it fails
-the same way and is cleared the same way.
+gate runs offline again.
 
 ## `cargo` reports that `Cargo.lock` needs to be updated but `--locked` was passed
 
-Every recipe that builds, tests, lints or documents the workspace passes `--locked`, so a
+Every recipe that builds, tests, lints or documents the code passes `--locked`, so a
 manifest edit that the lockfile does not reflect fails each of them until the lockfile is
 solved again. Run `just lock`, read the diff, and
 commit `Cargo.lock` with the manifest. A new dependency is a decision before it is an
@@ -199,7 +178,7 @@ already points at a deleted worktree; never run it from a secondary one.
 
 ## The ripsecrets hook fails to install: the package believes it is in a workspace
 
-`PREK_HOME` points inside a Cargo workspace, this checkout included. ripsecrets is a Rust
+`PREK_HOME` points inside a Cargo workspace. This checkout is not one. ripsecrets is a Rust
 hook, built in prek's cache, and a build under a workspace root is taken for a member of
 it. Point `PREK_HOME` at a directory outside any checkout, as CI does with the runner's
 temporary directory, and run `just install-hooks` again.
@@ -241,40 +220,33 @@ A hook whose `rev` changed still runs its old environment. Clear prek's cache wi
 `pixi run --frozen prek cache clean`, then run `just install-hooks` again to prepare
 every environment from the current configuration.
 
-## `pachinko serve` answers 503 `not_ready`
-
-`GET /readyz` answers 503 with the message `starting` until the queue's owner has
-started, before it takes any command, and `stopping` from the moment shutdown begins;
-poll it rather than `/healthz` before sending traffic. Any other route answering 503 with
-`the queue's owner has stopped` means the owner task has ended: the server is shutting
-down, and standard error carries the task's error as `pachinko: <error>` when the
-process exits. Restart the service; the queue is in memory and starts empty.
-
-## `pachinko serve` answers 408 `request_timeout`
-
-The handler ran past `--request-timeout-ms` (30000 by default). The usual cause is an
-owner far behind on its commands. The command may still be applied after the 408, so a
-retried publish can come back `stale`, or 409 `equal_rank` at the same rank, which means
-a record at that rank or higher is stored, by the first attempt or by another publish.
-Raise the timeout only when the load behind it is expected; otherwise find what is
-flooding the owner.
-
-## `pachinko: binding the listener: Address already in use`
+## `pachinko: Address already in use (os error 98)`
 
 Another process holds the `--listen` address, often an earlier `serve` that is still
-running. Stop it, or choose another port with `--listen`. Tests pass port 0 and read the
-`listening on <address>` line for the port the system picked.
+running. Stop it, or choose another port with `--listen`. Port 0 lets the system pick a
+free one, and the `listening on <address>` line names it. The number is Linux's; macOS
+says `os error 48`.
 
-## `shutdown took longer than <n>ms`
+## `pachinko: invalid configuration: the config breaks <name>, …`
 
-`pachinko: server task: shutdown took longer than <n>ms; open connections were cut`
-means a request was still in flight when `--shutdown-grace-ms` ran out, usually a client
-that stalled mid-request, so the service stopped waiting for its connection, which the
-exit closed without a reply, and the process exited 1. The longer form ending
-`tasks still running <n>ms later were aborted` means something ignored the cut for a
-second grace period too. Raise the grace if clients
-are slow but honest; a container's stop timeout must then exceed twice the grace, as
-[Build the container image](../how-to/build-the-container-image.md) explains.
+A flag breaks a bound of the specification's `config`, and each name is the invariant it
+breaks: `PullBatchPositive` for a `--max-pull-batch` below 1, say.
+[Configuration](../reference/configuration.md#service-flags) gives each flag's bound. The
+process exits 1 without listening. A flag that is unknown, repeated or not a number is a
+usage error instead, which exits 2.
+
+## `pachinko serve` does not exit on SIGTERM
+
+It has stopped accepting connections and is waiting for a request that has begun and not
+finished, usually a client that stalled partway through a body. It sets no deadline
+([HTTP API](../reference/http-api.md#shutdown)). Close the client, or send SIGKILL, which
+is what a container's stop timeout does; the queue is in memory, so either way it is lost.
+
+## A retried publish answers `stale` or 409 `equal_rank`
+
+The first attempt was applied and its reply was lost, or another publisher got there
+first. At the same rank, `equal_rank` means that a version at that rank is stored, by the
+first attempt or by another publish; `stale` means a higher rank is.
 
 ## Related pages
 

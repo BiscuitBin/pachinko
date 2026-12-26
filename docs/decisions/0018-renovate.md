@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0018: Dependency updates through Renovate
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The fuzz
+crate's manifest and lockfile and the cargo-fuzz pin named below are gone, with
+cargo-hack, cargo-insta and cargo-semver-checks. Everything else here stands.
+
 ## Context
 
 Every pin here moved by hand. Libpawdoku's S01 spike, on 2026-09-26, compared Dependabot,

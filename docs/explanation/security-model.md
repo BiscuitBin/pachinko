@@ -8,12 +8,11 @@ requires: []
 
 # Security model
 
-This workspace is a library and a service. The library holds no data about anyone and
-performs no effect itself, and the service keeps its queue in memory, writes nothing to
+`pachinko` is a service that keeps its queue in memory, writes nothing to
 disk and listens on loopback unless told otherwise. That removes much of the attack
 surface software usually has, and it is worth being precise about what remains rather
-than claiming the problem away: the supply chain that builds both crates, the code
-handed to whoever consumes the library, the service's unauthenticated HTTP surface,
+than claiming the problem away: the supply chain that builds the binary, the service's
+unauthenticated HTTP surface,
 described under [The network surface](#the-network-surface), and, on a developer's Mac,
 the machine Quint Studio runs in, described under
 [The development machine](#the-development-machine).
@@ -22,23 +21,21 @@ the machine Quint Studio runs in, described under
 
 Very little, and that is the point.
 
-- **Nothing is persisted or sent elsewhere.** libpachinko holds the queue the
-  specification defines in memory: the payloads its callers publish, and superseded and
-  dead-lettered ones until their expiry. It writes nothing to disk, collects no telemetry
-  and has nowhere of its own to send anything.
+- **Nothing is persisted or sent elsewhere.** The service holds the queue the
+  specification defines in memory: the payloads its clients publish, and superseded and
+  dead-lettered ones until their expiry. It writes nothing to disk, collects no telemetry,
+  keeps no log and has nowhere of its own to send anything.
 - **There are no credentials in the repository.** No file here carries a token.
   Continuous integration uses the token GitHub mints for each run and discards with it,
-  and the workflows need nothing more: the Pages deployment proves itself with the run's
-  own identity token, so it stores no credential either. Every crate sets
+  and the workflows need nothing more. The crate sets
   `publish = false`, and a release cuts a GitHub Release with the run's own token
   ([decision 0016](../decisions/0016-release-process.md)).
 
 ## What is deliberately not secure
 
-**Nothing in the library is a secret.** Its output is computable by anyone holding the
-crate and the same inputs. No specification yet asks for cryptographic randomness; until
-one does, no effect trait promises it, and the fakes that sit beside the effect traits
-for tests are never a source to use where unpredictability matters.
+**A lease id is not a secret.** It is a version 7 UUID: it carries the time of its grant,
+and it fences an old lease from a new one. It proves nothing about who sent it, and
+neither does a consumer id.
 
 ## What the build defends
 
@@ -52,14 +49,13 @@ for tests are never a source to use where unpredictability matters.
   and on every pull request in its own workflow, which is never a required check.
   `deny.toml` allows only a named list of permissive licences, refuses wildcard version
   requirements, accepts crates from the crates.io index alone and no Git source, and bans
-  `openssl-sys` from the whole workspace, so no native TLS stack arrives by accident.
+  `openssl-sys`, so no native TLS stack arrives by accident.
   The ban is on what ships: development dependencies are outside the graph, because they
-  serve the tests only. `deny.toml` bans no effect crate; keeping randomness, async
-  runtimes and sockets out of the library is `just effects`' job, below. Every remote
+  serve the tests only. Every remote
   hook and every GitHub Action is pinned to a commit SHA, not to a mutable tag. The
   tools `tools.txt` and `tools-source.txt` pin are the exceptions worth naming.
-  cargo-hack, cargo-release and cargo-fuzz, the three lines in `tools.txt`, are taken as
-  release binaries and never compiled. rustqual, the one line in `tools-source.txt`,
+  cargo-release, the one line in `tools.txt`, is taken as a
+  release binary and never compiled. rustqual, the one line in `tools-source.txt`,
   publishes no binary at all, so it arrives as its crates.io source,
   checked against the registry index's checksum, and is built on the machine with
   `--locked`, taking the dependency versions its own lockfile names. Were
@@ -132,22 +128,11 @@ for tests are never a source to use where unpredictability matters.
   vulnerability alerts are enabled on the repository, Renovate's vulnerability-fix pull
   requests skip that approval by default, so one can open unasked. A Renovate branch runs
   the same jobs as anyone's, with `contents: read` and no secret.
-- **Memory safety.** `#![forbid(unsafe_code)]` holds in every crate through the
-  workspace lint table in the root `Cargo.toml`, which sets `unsafe_code = "forbid"` for
-  every member that inherits it. `forbid`, not `deny`: no member and no item can opt back
-  in.
-- **No effects in the library.** libpachinko reaches the clock, randomness, the
-  filesystem, the network, the environment and threads only through traits it defines,
-  and `just effects` holds both its crate bans and its std-API bans, each with a probe
-  that shows every ban fires. Code clippy does not compile and crates outside the ban
-  list are left to review ([Architecture](architecture.md),
-  [decision 0003](../decisions/0003-effects-behind-traits.md)).
-- **Workflow permissions.** `ci.yml`, `audit.yml`, `mutants.yml` and `fuzz.yml` hold
-  `contents: read` and nothing else. `pages.yml` holds more, `pages: write` and
-  `id-token: write`, on its deploy job alone, which checks nothing out and runs no code
-  from the repository
-  ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)). `release.yml`
-  is the second to hold more, in a file of its own rather than widening `ci.yml`: it
+- **Memory safety.** `Cargo.toml`'s lint table sets `unsafe_code = "forbid"`. `forbid`,
+  not `deny`: no item can opt back in.
+- **Workflow permissions.** `ci.yml`, `audit.yml` and `mutants.yml` hold
+  `contents: read` and nothing else. `release.yml`
+  is the only one to hold more, in a file of its own rather than widening `ci.yml`: it
   grants nothing at the top level, its `verify` job, which runs the gate on the tag,
   holds `contents: read`, and its `publish` job alone holds `contents: write`, behind
   the `release` environment's required reviewer. That job runs no setup or build tool,
@@ -236,15 +221,15 @@ route.
 
 ## Request-shape limits
 
-Three flags bound what one request can make the service read and hold:
-`--max-body-bytes` (16 MiB) bounds any request body a route reads, refused by its `Content-Length`
-before it is read or once a body without one is read past the limit;
-`--max-batch-rows` (1,000) bounds the rows of one batch publish; and
-`--max-payload-bytes` (1 MiB) bounds each decoded payload. Each is a refusal of the
-request's shape, 413 with its own code, decided before any row applies; none is a
-capacity refusal, and a service under load makes a request wait rather than refuse it,
-by the specification's `NeverRefusedForCapacity`. Nothing bounds the memory the queue
-holds across requests: a publisher within every limit can still grow it without end.
+One flag bounds what a request can make the service read and hold: `--max-body-bytes`
+(16 MiB) bounds any request body a route reads. A longer body is refused with 413
+`body_too_large` once the bytes read pass the limit, and nothing applies. The number of
+rows in a batch and the size of one payload have no bound but that one. It is a refusal of
+the request's shape, not of capacity: a service under load makes a request wait rather
+than refuse it, by the specification's `NeverRefusedForCapacity`.
+
+Nothing bounds the memory the queue
+holds across requests: a publisher within the limit can still grow it without end.
 The specification does not bound it: the maintainer closed its third open question on
 2026-11-24, and `NeverRefusedForCapacity` now says that superseded records and then dead
 letters are removed early when space must be reclaimed, and that no record is removed
@@ -252,20 +237,20 @@ or bounded. The service does not reclaim that space yet. Memory bounds stay with
 deployment, and the resident memory of PR 38's prototype, 8,191 MiB after ten seconds of
 batch publishing (decision 0019's evidence), shows what an unbounded publisher costs.
 
-Time is bounded less than shape. `--request-timeout-ms` bounds each handler and nothing
-else, so a connection that sends nothing, or a request head that trickles in or never
-completes, stays open; the [HTTP API](../reference/http-api.md#request-timeout) owns
-that contract. No limit caps how many connections are open at once either, so a client
+Time is not bounded at all. A connection that sends nothing, or a request head or body
+that trickles in or never completes, stays open, and it holds up a shutdown too
+([HTTP API](../reference/http-api.md#request-timeout)). No limit caps how many connections
+are open at once either, so a client
 that can reach the listener can hold connections, descriptors and memory for as long as
 it likes. The listener binds loopback by default; a proxy or firewall in front of an
-exposed listener has to enforce these bounds. T38 looks for an existing way to close the
-gap in the service.
+exposed listener has to enforce these bounds.
+[Decision 0037](../decisions/0037-one-crate-one-queue.md) records the choice to leave them
+there.
 
 ## What is out of scope
 
-What a caller does with the library's output, and what it passes in through the
-effect traits it implements: an implementation that reads the clock or the network on
-the library's behalf answers for its own sources.
+What a client publishes, and what it does with what it pulls: the service carries a payload
+as bytes and never reads it.
 
 ## Reporting
 
@@ -279,5 +264,6 @@ See `SECURITY.md` at the repository root.
 - [Decision 0007](../decisions/0007-dependency-policy.md)
 - [Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0024](../decisions/0024-quint-studio-machine.md)
+- [Decision 0037](../decisions/0037-one-crate-one-queue.md)
 - [Run Quint Studio](../how-to/run-quint-studio.md)
 - [HTTP API](../reference/http-api.md)

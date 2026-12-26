@@ -32,6 +32,12 @@ active lease answered by `RecordNotHeld` (404 `record_not_held`, carrying both s
 keys, as does `MarkConflict`, while `Marked` keeps its fields); and (3) Rust's
 `PublishError::EqualRank` gains `pocket_key`. Everything else of this contract stands.
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The
+contract stands on the wire. The Rust names below, `Queue::ack` and the error enums among
+them, are the old library's. A lease id is now `uuid`'s own version 7 id, from its
+`ContextV7`: strictly rising within a process, with a layout that is the crate's and not
+the one ruled under open point 9, and with no refusal for an exhausted source.
+
 ## Context
 
 [`pachinko.allium`](../specs/pachinko.allium) says what each action does to the state and little

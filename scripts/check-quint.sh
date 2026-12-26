@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gate 21: every Quint module under quint/ typechecks with the pinned CLI, and
+# The `check-quint` gate: every Quint module under quint/ typechecks with the pinned CLI, and
 # the offline Quint unit tests under scripts/tests/ pass: those of
 # scripts/verify-quint-model.py, scripts/verify-quint.sh, this gate and the
 # Quint jobs' wiring in ci.yml (decisions 0022 and 0031). Offline and read-only.

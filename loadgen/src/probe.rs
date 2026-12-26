@@ -11,8 +11,9 @@
 //! limit 1 every millisecond and releases at once any load pocket it claims, which
 //! sends that pocket to the back, never ahead of the probe's. The lag is B's claim
 //! instant, the system clock read when B's reply has been read whole, minus
-//! `expires_at`; the service's clock is the system clock too, behind its monotonic
-//! clamp, so on one machine the two compare to the millisecond.
+//! `expires_at`; the service reads the same system clock once, at its start, and
+//! counts monotonically from it, so on one machine the two compare to the millisecond
+//! unless the system clock is stepped while the service runs.
 //!
 //! A run counts only if the load had counted a batch before `expires_at`, so the
 //! lag is measured while the batch load runs; otherwise the run is an error.

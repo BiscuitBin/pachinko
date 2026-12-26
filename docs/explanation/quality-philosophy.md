@@ -34,16 +34,11 @@ A check that has never failed has not shown that it can. A ban with no fixture b
 proves nothing: it passes on clean code and on code it was never able to see alike, and
 the two look the same in the log.
 
-Gate 8, `just effects`, is where this matters most. It holds the rule that libpachinko
-performs no effect itself ([decision 0008](../decisions/0008-std-library.md);
-[Architecture](architecture.md) explains the boundary). `scripts/check-effects.sh`
-carries a positive control for its crate bans: it fails if the tree it read does not name
-libpachinko itself, because an empty answer would match no ban and pass. Its bans on the
-standard library's clock, filesystem, environment, network, process and thread APIs are
-clippy's disallowed paths, and a path clippy cannot resolve is only a warning, so a
-misspelt ban would hold nothing. The probe is the control for both: a fixture under
-`tests/fixtures/effects-violation/` breaks every ban exactly once, and the script fails
-unless every ban fires there and none fires on `pachinko`.
+Gate 12, `just check-docs`, shows the difference: it compares every drawing under `docs/`
+with the script that made it, and a drawing with no counterpart in the script fails it
+rather than passing unseen. The rule binds what is still to come, too. The first
+module-boundary rule in `rustqual.toml` arrives with a fixture that breaks it once
+([decision 0012](../decisions/0012-metrics-gate.md)).
 
 ## Fix the cause, not the report
 
@@ -52,8 +47,8 @@ coverage threshold, disabling a lint rule at a call site, or loosening an assert
 it passes are all ways of deleting the signal while keeping the machinery.
 
 Where a rule is genuinely wrong for this project, the fix is to configure it once, in the
-config file, with a comment saying why. Here that file is the `[workspace.lints]` table in
-the root `Cargo.toml`, with `clippy.toml` beside it: `multiple_crate_versions` is allowed
+config file, with a comment saying why. Here that file is the `[lints]` tables in
+`Cargo.toml`, with `clippy.toml` beside it: `multiple_crate_versions` is allowed
 there because, with cargo-deny owning that check and naming the crates, the lint is
 wrong here, and the comment says so. At a call
 site the only form is `#[expect(lint, reason = "...")]` on the item it names, never a
@@ -67,26 +62,14 @@ gap in the tests; it is code that should not exist, whether a bounds check after
 modulo, a null fallback after an exhaustive assignment, or a defensive default no caller
 can trigger. Delete it rather than cover it with a contrived test.
 
-The opposite case is code every run reaches but no unit test can call. The binary's
-`main` is one: it is not excluded from the floor, it is run.
-`crates/pachinko/tests/binary.rs` starts the built binary as a user would and asserts its
-exit status and output, and because `just coverage` instruments that run, `main` is
-covered by the test that proves it works rather than by an exemption that proves nothing.
-
 The corollary: do not chase the last few percent. The floor is 90 per cent of lines over
-`crates/*/src/**`, and while the code is small so is the denominator. Two crates hold a
-handful of items between them, so one untested branch can breach the floor on its own:
-keep each item trivially and fully tested until the specifications bring code. Doctests
-are not counted, so an example is documentation and a test of its contract, but not
-evidence for the floor.
+`src/**`, which leaves room for the few lines no test calls, such as `main` itself.
 
-## Tests inject, they do not stub
+## Tests drive the real thing
 
-A fake is not a mock. No effect trait exists yet, but the fake that
-[decision 0003](../decisions/0003-effects-behind-traits.md) puts beside each one must
-behave: it gives the values the test chose, in the order the test chose, and reports when
-the test asks for more than it supplied. Tests that assert a function was called are not
-evidence that anything works.
+There is no fake queue and no mock. A test sends the real `Queue` its messages, on a clock
+it has paused, and looks at what comes back and at what state is left. Tests that assert a
+function was called are not evidence that anything works.
 
 ## The specification is the arbiter
 
@@ -102,7 +85,7 @@ which gets added, or an equivalent change with no observable difference, which i
 excluded in `.cargo/mutants.toml` with a comment explaining that equivalence.
 
 `just mutants` and the weekly workflow are reports, never gates: the run grows towards
-hours as the workspace grows, and a survivor calls for human judgement rather than a
+hours as the code grows, and a survivor calls for human judgement rather than a
 score threshold. [Testing](../reference/testing.md#mutation-testing) records the tool's
 outcomes and blind spots; [decision 0017](../decisions/0017-mutation-bench-and-fuzz.md)
 records the adoption.

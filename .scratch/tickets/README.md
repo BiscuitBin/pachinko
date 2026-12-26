@@ -93,6 +93,7 @@ snapshot.
 | T81 | Catch `qm23-release-frees-other-leases` cheaply enough that its CI leg keeps a margin under the 1170 s ceiling (T67, ruled) | `T81-qm23-mutant-margin.md` | T67 | none | done |
 | T87 | Move the tickets under `.scratch/`: one home for every work order (decision 0036) | `T87-move-tickets-under-scratch.md` | none | none | done |
 | T88 | Evaluate `search.invariant.mode=after` through an allowlisted, receipt-hashed `--apalache-config` (T81, ruled) | `T88-apalache-invariant-mode-after.md` | T81 | none | todo |
+| T89 | Rebuild the server as one binary crate, and bring the gates and the handbook round it (decision 0037) | `T89-rebuild-one-crate.md` | none | none | todo |
 
 The ids T03, T04, T08 and T09 are intentionally unused: T03 was merged into T00, T04
 into T01, and T08 and T09 into T07. T20 and T21 belong to the prototype branches that

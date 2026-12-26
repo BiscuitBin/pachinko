@@ -5,11 +5,15 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Each crate has its own unreleased section and versions. Release headings name the crate
+Releases are of the `pachinko` crate alone. A release heading names the crate
 and version, dated on the UTC day its tag is pushed. The release process is described in
 [Maintenance](docs/operations/maintenance.md#cut-a-release).
 
 ## libpachinko [Unreleased][libpachinko-unreleased]
+
+The library was merged into the `pachinko` crate and never released
+([decision 0037](docs/decisions/0037-one-crate-one-queue.md)). This section is closed and
+kept as its history.
 
 ### Changed
 
@@ -315,6 +319,44 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   and `consumers` fields.
 
 ## pachinko [Unreleased][pachinko-unreleased]
+
+### The rebuild
+
+The service is rebuilt as one binary crate with the queue as its one deep object
+([decision 0037](docs/decisions/0037-one-crate-one-queue.md)). The specification did not
+change, and the routes stay. Where an entry further down names
+a flag, a code, a type or a gate that this list removes, this list is the later word.
+
+- BREAKING: `libpachinko` is gone: its queue is the module `src/queue.rs` of the binary,
+  with no public API, no effect traits and no store trait.
+- BREAKING: `--request-timeout-ms`, `--shutdown-grace-ms`, `--log-level`,
+  `--max-batch-rows` and `--max-payload-bytes` are removed, and each is now a usage error.
+  `--max-body-bytes` is the one size limit.
+- BREAKING: the codes `request_timeout` (408), `too_many_rows` (413),
+  `payload_too_large` (413) and `not_ready` (503) are removed. `GET /readyz` answers 204
+  whenever the service answers at all.
+- BREAKING: a usage error exits 2, where it exited 1, and a flag given twice is one.
+  `pachinko --version` prints the version, and the bare binary prints its usage and exits 2.
+- BREAKING: shutdown has no deadline. The service refuses new connections and exits 0 once
+  every request in progress is answered, so a stalled client holds the process open until
+  a supervisor kills it.
+- 413 `body_too_large` is sent once the bytes read pass the limit, not from the declared
+  `Content-Length`.
+- The service keeps no log: neither requests nor sweeps are reported.
+- A pull whose client has disconnected is no longer skipped: once its request has been read
+  it is applied, and a lease granted to nobody lapses by its TTL.
+- Several messages of refusals and startup errors read differently, and the keys of a reply
+  come out in alphabetical order. The codes that remain and the shapes of the replies are
+  unchanged.
+- Lease ids come from the `uuid` crate's version 7 generator. A machine whose wall clock
+  reads before 1970 starts, where it refused to.
+- A panic ends the process.
+- `--help` and `serve --help` list the flags, their defaults and their bounds.
+- `just check` runs 18 gates. `effects`, `features`, `test-doc`, `test-doc-default` and
+  `snapshots-check` went with the library, and so did the recipes `semver`, `bench`,
+  `fuzz`, `site`, `snapshots-review` and `snapshots-accept` and the workflows `fuzz.yml`
+  and `pages.yml`. A property test over random messages checks the invariants instead of
+  the fuzz target. The API reference is no longer published.
 
 ### Added
 

@@ -1,7 +1,7 @@
 [project]
 name = "pachinko-tooling"
 version = "0.1.0"
-description = "Repository tooling for pachinko. Not the crates; see Cargo.toml for those."
+description = "Repository tooling for pachinko. Not the crate; see Cargo.toml for that."
 requires-python = ">=3.14"
 dependencies = []
 
@@ -21,17 +21,14 @@ requires-pixi = ">=0.83.0"
 python = "3.14.*"
 just = "==1.59.0"
 prek = "==0.5.7"
-# For tools.txt and tools-source.txt only: cargo-hack and rustqual are not on conda-forge.
+# For tools.txt and tools-source.txt only: cargo-release and rustqual are not on conda-forge.
 cargo-binstall = "==1.26.1"
 cargo-nextest = "==0.9.150"
 cargo-llvm-cov = "==0.9.1"
 cargo-deny = "==0.20.2"
-cargo-insta = "==1.49.0"
 # A weekly report, never a gate (mutants.yml); decision 0017.
 # Verified 2026-10-23: neither conda-forge platform build depends on rust.
 cargo-mutants = "==27.1.0"
-# T14, verified 2026-10-23 on both supported platforms; decision 0016.
-cargo-semver-checks = "==0.51.0"
 # conda-forge's newest on 2026-09-24; the pin follows conda-forge, not crates.io.
 cargo-shear = "==1.13.4"
 taplo = "==0.10.0"
@@ -58,9 +55,6 @@ recipes = [
   "toml-check",
   "clippy",
   "metrics",
-  "effects",
-  "features",
-  "test-doc",
   "coverage",
   "doc",
   "deny",
@@ -69,8 +63,6 @@ recipes = [
   "check-agents",
   "check-specs",
   "analyse-specs",
-  "snapshots-check",
-  "test-doc-default",
   "check-quint",
   "test-ci-changes",
 ]

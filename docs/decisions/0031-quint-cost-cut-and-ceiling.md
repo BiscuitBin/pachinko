@@ -28,6 +28,10 @@ requires: []
 > `"F: release first in step (Recommended)"`, `"Gate 21 pin and a comment (Recommended)"`,
 > `"Write ticket T88 (Recommended)"`.
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** Only numbers
+changed: `just check-quint`, gate 21 in this record, is now gate 16, and
+`just test-ci-changes`, gate 22, is now gate 17.
+
 ## Context
 
 [Decision 0022](0022-quint-model-of-the-queue.md) set "a ceiling of under 20 minutes per

@@ -1,6 +1,6 @@
 //! `pachinko-loadgen`: a closed-loop load generator and lapse probe that speaks
 //! HTTP to a running `pachinko serve`, run by `just loadgen` and never by a gate
-//! (decision 0017). It names no workspace crate.
+//! (decision 0017). It shares no code with the server.
 //!
 //! A run fails closed: a reply counts only when its status is 2xx and its body
 //! parses and carries the outcome the workload expects; anything else is an error,

@@ -25,12 +25,11 @@
 .codex/**
 .scratch/**
 allium-skill-reference/**
-crates/**
 docs/**
 double/**
-fuzz/**
 loadgen/**
-tests/**
+proptest-regressions/**
+src/**
 
 # Exempt root files
 .dockerignore

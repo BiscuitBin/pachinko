@@ -8,6 +8,9 @@ requires: []
 
 # Decision 0021: A project-managed Quint CLI
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** Only a number
+changed: `just check-quint`, gate 21 below, is now gate 16.
+
 ## Context
 
 Quint is an executable specification language from Informal Systems, with a simulator,

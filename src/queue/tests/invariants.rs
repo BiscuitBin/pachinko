@@ -126,7 +126,7 @@ impl State {
             distinct.len(),
             positions.len(),
             "UniquePocketPosition, UniqueRecordPosition, ArrivalPositionUnoccupied, \
-             UniqueArrivalPosition"
+            UniqueArrivalPosition"
         );
     }
 

@@ -66,7 +66,7 @@ mod tests {
         assert_eq!(
             config.check().unwrap_err().to_string(),
             "invalid configuration: the config breaks ExpiryLimitPositive, PullBatchPositive, \
-             LeaseTtlNonNegative, SupersededTtlNonNegative, DeadLetterTtlNonNegative"
+            LeaseTtlNonNegative, SupersededTtlNonNegative, DeadLetterTtlNonNegative"
         );
         let one = Config {
             max_pull_batch: 0,

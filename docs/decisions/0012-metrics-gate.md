@@ -10,6 +10,11 @@ requires: []
 
 *Carried from libpawdoku's decision 0013 at `ccdd001`.*
 
+**Note, 2026-12-26 (superseded in part by [decision 0037](0037-one-crate-one-queue.md)).**
+rustqual runs once, over `src`, with the thresholds below unchanged, and one file per
+module of the queue gives its coupling numbers something to measure. The paragraphs on the
+effect bans and on gate 8 describe a gate that is gone.
+
 ## Context
 
 Without this gate the code's shape would be measured in one place. Clippy runs

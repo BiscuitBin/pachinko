@@ -28,7 +28,7 @@ export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":"
 # `quint` recipe alone puts on PATH.
 export QUINT_HOME := ".quint"
 
-# Line-coverage floor over crates/*/src/**. Lower the complexity, not the
+# Line-coverage floor over src/**. Lower the complexity, not the
 # number.
 coverage_floor := "90"
 
@@ -140,17 +140,15 @@ install-smolvm:
 install-quint-studio:
     /usr/bin/env -u SHELLOPTS -u BASH_ENV -u ENV -u PS4 /bin/sh scripts/install-quint-studio.sh
 
-# The four Cargo and pixi lockfiles, exactly as committed. Never rewrites any.
-# The fifth, tools/quint/package-lock.json, is `install-quint`'s.
+# The three Cargo and pixi lockfiles, exactly as committed. Never rewrites any.
+# The fourth, tools/quint/package-lock.json, is `install-quint`'s.
 sync:
     cargo fetch --locked
-    cargo fetch --locked --manifest-path fuzz/Cargo.toml
     cargo fetch --locked --manifest-path loadgen/Cargo.toml
     pixi install --frozen
 
 lock:
     cargo update --workspace
-    cargo update --workspace --manifest-path fuzz/Cargo.toml
     cargo update --workspace --manifest-path loadgen/Cargo.toml
     pixi lock
     npm install --package-lock-only --prefix tools/quint
@@ -160,7 +158,6 @@ lock:
 # rewrites the pins themselves and is not this recipe.
 lock-upgrade:
     cargo update
-    cargo update --manifest-path fuzz/Cargo.toml
     cargo update --manifest-path loadgen/Cargo.toml
     pixi update
     npm update --package-lock-only --prefix tools/quint
@@ -171,12 +168,12 @@ lock-upgrade:
 # would otherwise rewrite a stale lock from that restricted solve. npm's
 # --dry-run installs nothing and --offline fetches nothing: a manifest the lock
 # does not satisfy fails, on a warm cache as out of sync and on a cold one as
-# not cached. The sixth line checks tools/quint/apalache.txt, the Apalache pin,
+# not cached. The fifth line checks tools/quint/apalache.txt, the Apalache pin,
 # reading it and the two npm files as they are in the checkout, never
 # node_modules/: its quint= must be the Quint CLI version both
 # npm files pin, so a move of that pin fails here until the Apalache pin is
 # reviewed against the new CLI. It checks that quint= was edited, not that
-# apalache= is the new CLI's; `install-apalache` checks that. The seventh line
+# apalache= is the new CLI's; `install-apalache` checks that. The sixth line
 # does the same for tools/quint/evaluator.txt, the Rust evaluator's pin, and
 # also requires one sha256.<platform>= line for each platform pyproject.toml
 # lists, reading pyproject.toml too; `install-quint-evaluator` checks that
@@ -189,7 +186,6 @@ lock-upgrade:
 # same reason and with the same limit.
 lock-check:
     cargo update --workspace --locked --offline
-    cargo update --workspace --locked --offline --manifest-path fuzz/Cargo.toml
     cargo update --workspace --locked --offline --manifest-path loadgen/Cargo.toml
     pixi lock --check --offline --dry-run
     npm ci --dry-run --offline --prefix tools/quint
@@ -214,117 +210,34 @@ install-hooks:
 
 # ---------------------------------------------------------------- develop ---
 
-# Timings measure the machine: run manually, never in CI or the gate.
-bench *args:
-    cargo bench --workspace --all-features --locked --bench '*' "$@"
-
 # The load generator and lapse probe against a running `pachinko serve`, from
-# the excluded loadgen/ crate. Timings measure the machine: never a gate.
+# loadgen/, a crate of its own with its own lock. Timings measure the machine: run
+# manually, never in CI or the gate.
 loadgen *args:
     cargo run --manifest-path loadgen/Cargo.toml --release --locked -- "$@"
 
-# The excluded loadgen/ crate's own unit tests, which `test` cannot reach: the
-# crate is outside the workspace. Outside `check`, like the crate; CI's
+# The loadgen/ crate's own unit tests, which `test` cannot reach: the root
+# manifest does not name that crate. Outside `check`, like the crate; CI's
 # `loadgen` job runs it.
 test-loadgen:
     cargo test --manifest-path loadgen/Cargo.toml --locked
 
-# cargo-fuzz has no --locked: validate locks first, then run offline. The host
-# target avoids the x86 default of cargo-fuzz's macOS binary on Apple silicon.
-# Stable with no sanitizer; seconds bounds fuzzing time, excluding compilation.
-fuzz target="smoke" seconds="300": lock-check
-    CARGO_NET_OFFLINE=true cargo fuzz run "$1" --sanitizer none --target "$(rustc -vV | sed -n 's/^host: //p')" -- -max_total_time="$2"
-
 build:
-    cargo build --workspace --all-features --locked
+    cargo build --locked
 
 # Needs docker; builds the linux/amd64 image and sits outside just check.
 image:
     docker build --platform linux/amd64 --tag pachinko:dev .
 
-# nextest runs the unit and integration tests; it cannot run doctests, so those
-# follow through cargo test. INSTA_UPDATE=no makes a mismatch fail without a
-# pending file, which would trip the gate's worktree check.
+# Every test, through nextest: they all sit in the crate, and a binary crate has no
+# doctests.
 test:
-    INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked
-    cargo test --doc --workspace --all-features --locked
-
-test-doc:
-    cargo test --doc --workspace --all-features --locked
-
-# Gate 20: every doctest with default features. libpachinko has no default
-# features, so this is the build a user of the crate gets, and a doc example that
-# needs `testing` must guard its lines with `# #[cfg(feature = "testing")]`.
-# Each package runs on its own, so a sibling's dev-dependency features cannot
-# unify into libpachinko's doctest build. A package's own dependencies,
-# dev-dependencies included, could still enable `testing`, so the recipe first
-# reads each package's feature graph and fails if it names libpachinko's
-# `testing`, or does not name libpachinko at all.
-test-doc-default:
-    #!/bin/sh
-    set -eu
-    for package in libpachinko pachinko; do
-        tree=$(cargo tree --edges features --package "$package" --invert libpachinko --locked --offline)
-        case $tree in
-            *'libpachinko v'*) ;;
-            *) printf '%s\n' "$package: cargo tree does not list libpachinko" >&2; exit 1 ;;
-        esac
-        case $tree in
-            *'libpachinko feature "testing"'*) printf '%s\n' "$package: its doctest build enables libpachinko's testing feature" >&2; exit 1 ;;
-        esac
-    done
-    cargo test --doc --package libpachinko --locked
-    cargo test --doc --package pachinko --locked
-
-# Optional baseline overrides discovery. Before any library release, compare this
-# branch with main's merge base; afterwards use the latest reachable library tag.
-# Outside the full gate: API compatibility is advisory until the 1.0 release.
-# semver-checks does not accept --locked, so prove all locks first and run offline.
-semver baseline="": lock-check
-    #!/bin/sh
-    set -eu
-    baseline="$1"
-    if [ -z "$baseline" ]; then
-        tags=$(git tag --merged HEAD --list 'libpachinko-v[0-9]*')
-        if [ -n "$tags" ]; then
-            baseline=$(git describe --tags --match 'libpachinko-v[0-9]*' --abbrev=0 HEAD)
-        else
-            main_ref=main
-            if git show-ref --verify --quiet refs/remotes/origin/main; then
-                main_ref=origin/main
-            fi
-            baseline=$(git merge-base HEAD "$main_ref")
-        fi
-    fi
-    git rev-parse --verify "$baseline^{commit}" >/dev/null
-    printf 'semver: libpachinko baseline %s\n' "$baseline"
-    CARGO_NET_OFFLINE=true cargo semver-checks -p libpachinko --baseline-rev "$baseline"
-
-# Gate 19: snapshots match, and every .snap file is referenced by a test.
-# Run the whole suite so the orphan check sees every reference. --check and
-# INSTA_UPDATE=no fail mismatches without writing pending files.
-# cargo-insta 1.48.0 forwards trailing options as test arguments, so nextest
-# rejects --locked. Check the locks first, offline, before cargo-insta runs.
-# Doctests already have their own gate; disabling its extra run avoids a warning.
-snapshots-check: lock-check
-    INSTA_UPDATE=no CARGO_NET_OFFLINE=true cargo insta test --check --unreferenced reject --test-runner nextest --disable-nextest-doctest --workspace --all-features
-
-# Interactive review for a person at a terminal.
-snapshots-review:
-    cargo insta review --workspace
-
-# The snapshot recipe that writes: rerun and accept without a terminal.
-# Read the diff before committing, and explain each intended change. A .snap
-# file no test refers to, left by a renamed or removed test, is deleted, so the
-# deletion shows in the diff instead of blocking the accept.
-snapshots-accept: lock-check
-    INSTA_UPDATE=new CARGO_NET_OFFLINE=true cargo insta test --accept --unreferenced delete --test-runner nextest --disable-nextest-doctest --workspace --all-features
+    cargo nextest run --locked
 
 # ----------------------------------------------------------------- format ---
 
 format:
-    cargo fmt --all
-    cargo fmt --manifest-path fuzz/Cargo.toml
+    cargo fmt
     cargo fmt --manifest-path loadgen/Cargo.toml
     taplo fmt
 
@@ -334,10 +247,8 @@ fix:
     -prek run --all-files --config .pre-commit-fix.yaml
     prek run --all-files --config .pre-commit-fix.yaml
     just _fix-untracked
-    cargo fmt --manifest-path fuzz/Cargo.toml
     cargo fmt --manifest-path loadgen/Cargo.toml
-    cargo clippy --workspace --all-targets --all-features --locked --fix --allow-dirty --allow-staged
-    cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked --fix --allow-dirty --allow-staged
+    cargo clippy --all-targets --locked --fix --allow-dirty --allow-staged
     cargo clippy --manifest-path loadgen/Cargo.toml --all-targets --locked --fix --allow-dirty --allow-staged
     just lint
 
@@ -404,8 +315,7 @@ lint:
     just _prek-untracked .pre-commit-config.yaml
 
 fmt-check:
-    cargo fmt --all --check
-    cargo fmt --manifest-path fuzz/Cargo.toml --check
+    cargo fmt --check
     cargo fmt --manifest-path loadgen/Cargo.toml --check
 
 toml-check:
@@ -415,15 +325,13 @@ toml-check:
 # Every lint the manifests declare, as errors. The manifests say `warn` so a
 # local build never breaks mid-edit; this is where warnings become failures.
 clippy:
-    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-    cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
+    cargo clippy --all-targets --locked -- -D warnings
     cargo clippy --manifest-path loadgen/Cargo.toml --all-targets --locked -- -D warnings
 
-# Gate 7: complexity, cohesion and coupling, through rustqual against
-# rustqual.toml, once per crate. The version check comes first: rustqual's
-# version decides what the gate reports, so a missing .tools/bin/rustqual must
-# not fall through to another one on PATH. The effect bans and their probe are
-# gate 8 (`effects`).
+# Complexity, cohesion and coupling, through rustqual against rustqual.toml. It
+# reads src/ and not the repository root, which would bring loadgen/ in. The
+# version check comes first: rustqual's version decides what the gate reports, so
+# a missing .tools/bin/rustqual must not fall through to another one on PATH.
 metrics:
     #!/bin/sh
     set -eu
@@ -433,48 +341,20 @@ metrics:
         printf 'metrics: rustqual %s on PATH, tools-source.txt pins %s; run just install-tools\n' "${have:-missing}" "$pin" >&2
         exit 1
     fi
-    rustqual crates/libpachinko --config rustqual.toml --fail-on-warnings --format github
-    rustqual crates/pachinko --config rustqual.toml --fail-on-warnings --format github
+    rustqual src --config rustqual.toml --fail-on-warnings --format github
 
-# Gate 8: libpachinko performs no effect itself (decision 0008). The script
-# checks libpachinko's dependency tree and source against the bans, then runs
-# the same checks over tests/fixtures/effects-violation, which breaks each
-# ban once, and fails unless every ban fires there and none fires on the
-# pachinko crate. The crate bans and the mechanism are the script's, the
-# std-API bans the `effect:` entries in crates/libpachinko/clippy.toml; this
-# recipe only runs it.
-effects:
-    sh scripts/check-effects.sh
-
-# Every feature combination compiles. Not --no-dev-deps: that rewrites Cargo.toml
-# while it runs and would trip the worktree snapshot on a crash.
-features:
-    cargo hack check --workspace --feature-powerset --locked
-
-# Runs every nextest test under instrumentation and enforces the floor. Doctests
-# are not measured (nightly-only in llvm-cov); test-doc runs them uncovered.
+# Runs every test, as `test` does, under instrumentation and enforces the floor.
 # llvm-cov does not create the lcov file's directory, so the recipe does.
-# INSTA_UPDATE=no fails a mismatch without a pending file that would trip the
-# gate's worktree check.
 coverage:
-    INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
+    cargo llvm-cov nextest --locked --no-report
     cargo llvm-cov report --fail-under-lines {{coverage_floor}}
     mkdir -p target/llvm-cov
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
 
+# The code's own documentation builds with no warning, private items included,
+# which is what cargo documents for a binary.
 doc:
-    RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked
-
-# What GitHub Pages serves: the API reference `doc` builds, from an empty
-# target/doc so that nothing stale is published, and a root index.html that
-# links to both crates' pages, because stable rustdoc writes none. Not a
-# gate and outside `just check`: `doc` is the gate, and this adds one file
-# to what it built. The flags are `doc`'s own, through the recipe, so the
-# hosted reference is the one the gate proved.
-site:
-    rm -rf target/doc
-    just doc
-    printf '%s\n' '<!doctype html>' '<html lang="en">' '<meta charset="utf-8">' '<title>pachinko: API reference</title>' '<p><a href="libpachinko/index.html">The libpachinko API reference</a></p>' '<p><a href="pachinko/index.html">The pachinko API reference</a></p>' '</html>' > target/doc/index.html
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 
 # Licences, bans and sources are answerable offline once `just sync` has run.
 deny:
@@ -485,14 +365,13 @@ deny:
 audit:
     cargo deny --locked check advisories
 
-# Mutation testing, a report and never a gate: it grows with the workspace towards
-# hours, and a mutant that survives asks for a judgement. It mutates a copy of the
+# Mutation testing, a report and never a gate: it grows with the crate, and a
+# mutant that survives asks for a judgement. It mutates a copy of the
 # tree, so the worktree gains only mutants.out/, which Git ignores; the copy leaves
 # out what Git ignores, or it would carry .pixi/ and .tools/ into every build.
-# `cargo test`, not nextest, because nextest skips doctests and a mutant only a
-# doc example catches would be reported missed. Exit 2 means a mutant survived.
+# Exit 2 means a mutant survived.
 mutants *args:
-    cargo mutants --workspace --all-features --gitignore=true --cargo-arg=--locked "$@"
+    cargo mutants --gitignore=true --cargo-arg=--locked "$@"
 
 deps-unused:
     cargo shear
@@ -516,7 +395,7 @@ check-specs:
 analyse-specs:
     bg-run-allium analyse
 
-# Gate 21: every Quint module under quint/ typechecks with the pinned CLI, and
+# Every Quint module under quint/ typechecks with the pinned CLI, and
 # the offline Quint helper unit tests (`test_verify_quint*.py`, excluding
 # `test_ci_quint_exempt.py`) under scripts/tests/ pass (decisions 0022 and
 # 0031). The script first holds the installed CLI to the version
@@ -709,7 +588,7 @@ diagrams:
     python scripts/diagrams.py
 
 # Run the Python double's tests under double/tests on pixi's Python, which must
-# be 3.14 or newer. It is not a gate of libpachinko and is outside `just check`.
+# be 3.14 or newer. It is not a gate and is outside `just check`.
 # `-t double` makes the start directory the package `tests`, so discovery
 # calls its load_tests, which runs test_coverage last; PACHINKO_DOUBLE_SUITE
 # tells test_coverage that this run must have gone through load_tests. `-B`
@@ -735,7 +614,7 @@ ci-changes event base head list="scripts/quint-exempt-paths.txt":
 quint-needed mode="" rev="" ci_list="scripts/quint-exempt-paths.txt" local_list="scripts/quint-local-paths.txt":
     @python -B scripts/quint_needed.py "$1" "$2" "$3" "$4"
 
-# Gate 22: unit tests for the CI and local Quint classifiers, their pinned lists,
+# Unit tests for the CI and local Quint classifiers, their pinned lists,
 # the `Justfile` `verify-quint` pin and the `shell_fences.py` guard (decision 0028).
 # Names each file explicitly with `-B` (no `__pycache__`, no discovery). Offline
 # and read-only.

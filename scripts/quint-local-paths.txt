@@ -8,7 +8,7 @@
 # Every entry is either an exact repository-relative path or `dir/**`, matching
 # by whole path components, pairwise disjoint across `scripts/quint-exempt-paths.txt`,
 # `[defer-to-ci]` and `[run-local]`. Any unclassified path prints `verify-quint=true`
-# and fails gate 22's tracked-file completeness test (`just test-ci-changes`).
+# and fails the `test-ci-changes` gate's tracked-file completeness test.
 
 [run-local]
 quint/**
@@ -45,7 +45,6 @@ tools/smolvm/**
 rust-toolchain.toml
 
 # Non-verifier scripts and classifier files
-scripts/check-effects.sh
 scripts/check-quint-studio-pin.sh
 scripts/check-quint.sh
 scripts/check-smolvm-pin.sh

@@ -17,11 +17,14 @@ reorder_arrays = false
 
 # The one exception: the dependency tables named below are sorted, so a new
 # dependency has one place to go and two branches adding different ones rarely
-# conflict. A `[target.'cfg(...)'.dependencies]` table is not covered; add its key
-# here when one appears.
+# conflict. taplo sorts only within a run of keys that no comment line breaks, and
+# every dependency in Cargo.toml has its decision-0007 comment above it, so today this
+# rule catches nothing there and review holds the order. A
+# `[target.'cfg(...)'.dependencies]` table is not covered; add its key here when one
+# appears.
 [[rule]]
-include = ["Cargo.toml", "crates/*/Cargo.toml"]
-keys = ["dependencies", "dev-dependencies", "build-dependencies", "workspace.dependencies"]
+include = ["Cargo.toml"]
+keys = ["dependencies", "dev-dependencies", "build-dependencies"]
 
 [rule.formatting]
 reorder_keys = true

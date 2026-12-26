@@ -24,18 +24,17 @@ SCRIPT = REPO_ROOT / "scripts" / "ci_quint_exempt.py"
 EXEMPT_LIST = REPO_ROOT / "scripts" / "quint-exempt-paths.txt"
 
 PINNED_EXEMPT_ENTRIES = (
-    # Exempt directories (11)
+    # Exempt directories (10)
     ".agents/**",
     ".claude/**",
     ".codex/**",
     ".scratch/**",
     "allium-skill-reference/**",
-    "crates/**",
     "docs/**",
     "double/**",
-    "fuzz/**",
     "loadgen/**",
-    "tests/**",
+    "proptest-regressions/**",
+    "src/**",
     # Exempt root files (19)
     ".dockerignore",
     ".markdownlint-cli2.jsonc",
@@ -188,15 +187,16 @@ class ClassifierTests(unittest.TestCase):
             {
                 "docs/reference/note.md": "hello\n",
                 "docs/specs/pachinko.allium": "spec\n",
-                "crates/libpachinko/src/lib.rs": "// rust\n",
+                "src/queue/pocket.rs": "// rust\n",
+                "proptest-regressions/queue/tests/walk.txt": "cc 00\n",
                 "README.md": "updated\n",
-                "Cargo.toml": "[workspace]\n",
+                "Cargo.toml": "[package]\n",
                 ".markdownlint-cli2.jsonc": "{}\n",
             },
             "exempt changes",
         )
         proc = run_classifier(self.repo, "pull_request", self.base, head)
-        self.assert_verdict(proc, "false", "ci-changes: all 6 paths exempt")
+        self.assert_verdict(proc, "false", "ci-changes: all 7 paths exempt")
 
     def test_single_exempt_path_returns_false(self) -> None:
         head = write_and_commit(self.repo, {".scratch/tickets/T99.md": "note\n"}, "ticket")
@@ -324,7 +324,7 @@ class ClassifierTests(unittest.TestCase):
         self.assert_verdict(proc, "true", "ci-changes: not exempt quint/mutants/m.patch")
 
     def test_prefix_near_misses_are_true(self) -> None:
-        near_misses = ("docs-x/a", "docsfoo", "docs", "crates2/lib.rs", "tests_extra/a", "scripts/docs/a")
+        near_misses = ("docs-x/a", "docsfoo", "docs", "src2/main.rs", "src_extra/a", "scripts/docs/a")
         for idx, path in enumerate(near_misses):
             with self.subTest(path=path):
                 sub = self.tmp / f"near_{idx}"

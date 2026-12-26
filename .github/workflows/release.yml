@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags:
-      - 'libpachinko-v[0-9]+.[0-9]+.[0-9]+'
       - 'pachinko-v[0-9]+.[0-9]+.[0-9]+'
 
 permissions: {}
@@ -29,7 +28,7 @@ jobs:
         with:
           cache-key: release-verify
       - run: just install-allium
-      # Gate 21, `just check-quint`, needs the Quint CLI, which `just sync`
+      # The `check-quint` gate needs the Quint CLI, which `just sync`
       # does not install (decision 0022).
       - run: just install-quint
       - run: just check
@@ -67,31 +66,31 @@ jobs:
               sys.exit(1)
 
           tag = os.environ["TAG"]
-          match = re.fullmatch(r"(libpachinko|pachinko)-v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))", tag)
+          match = re.fullmatch(r"pachinko-v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))", tag)
           if match is None:
-              fail("Invalid crate release tag")
-          crate, version = match.groups()
+              fail("Invalid release tag")
+          version = match.group(1)
           try:
               metadata = json.loads(subprocess.check_output([
                   "cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1",
               ]))
-              packages = [p for p in metadata["packages"] if p["name"] == crate]
+              packages = [p for p in metadata["packages"] if p["name"] == "pachinko"]
               if len(packages) != 1 or packages[0]["version"] != version:
                   fail("The tag disagrees with the crate manifest version")
               lines = pathlib.Path("CHANGELOG.md").read_text().splitlines()
           except (OSError, ValueError, subprocess.CalledProcessError) as error:
               fail(f"Cannot read release metadata: {error}")
-          heading = rf"## {crate} \[{re.escape(version)}\]\[{crate}-{re.escape(version)}\] - [0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}"
+          heading = rf"## pachinko \[{re.escape(version)}\]\[pachinko-{re.escape(version)}\] - [0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}"
           starts = [i for i, line in enumerate(lines) if re.fullmatch(heading, line)]
           if len(starts) != 1:
-              fail("Expected exactly one dated crate release heading")
+              fail("Expected exactly one dated release heading")
           section = []
           for line in lines[starts[0] + 1:]:
               if line.startswith("## ") or re.match(r"^\[[^]]+\]:", line):
                   break
               section.append(line)
           if not any(line.strip() and not line.startswith("#") for line in section):
-              fail("The crate release section is empty")
+              fail("The release section is empty")
           PY
           printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
 
@@ -107,7 +106,7 @@ jobs:
         with:
           ref: ${{ needs.verify.outputs.commit }}
           persist-credentials: false
-      - name: Recheck tag and extract the verified crate section
+      - name: Recheck tag and extract the verified release section
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
@@ -131,22 +130,22 @@ jobs:
               print(f"::error::{message}")
               sys.exit(1)
 
-          match = re.fullmatch(r"(libpachinko|pachinko)-v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))", os.environ["TAG"])
+          match = re.fullmatch(r"pachinko-v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))", os.environ["TAG"])
           if match is None:
-              fail("Invalid crate release tag")
-          crate, version = match.groups()
-          heading = rf"## {crate} \[{re.escape(version)}\]\[{crate}-{re.escape(version)}\] - [0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}"
+              fail("Invalid release tag")
+          version = match.group(1)
+          heading = rf"## pachinko \[{re.escape(version)}\]\[pachinko-{re.escape(version)}\] - [0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}"
           lines = pathlib.Path("CHANGELOG.md").read_text().splitlines()
           starts = [i for i, line in enumerate(lines) if re.fullmatch(heading, line)]
           if len(starts) != 1:
-              fail("Expected exactly one dated crate release heading")
+              fail("Expected exactly one dated release heading")
           section = []
           for line in lines[starts[0] + 1:]:
               if line.startswith("## ") or re.match(r"^\[[^]]+\]:", line):
                   break
               section.append(line)
           if not any(line.strip() and not line.startswith("#") for line in section):
-              fail("The crate release section is empty")
+              fail("The release section is empty")
           pathlib.Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(
               "\n".join(section).strip() + "\n"
           )

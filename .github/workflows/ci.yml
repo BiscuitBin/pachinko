@@ -29,10 +29,10 @@ env:
   CARGO_NET_RETRY: '10'
   RUST_BACKTRACE: '1'
 
-# Ubuntu only: the crates are pure computation with eol=lf forced by
-# .gitattributes and rustfmt, so a second operating system would prove
-# nothing the first does not. `check`, last, is the one required check; the
-# gate jobs are its `needs`, so no name carries a slash or a space.
+# Ubuntu only: the binary ships in a Linux image, and eol=lf is forced by
+# .gitattributes and rustfmt, so a second operating system would cost a runner
+# for a platform nothing is released on. `check`, last, is the one required
+# check; the gate jobs are its `needs`, so no name carries a slash or a space.
 jobs:
   rust:
     name: rust
@@ -54,11 +54,7 @@ jobs:
       - run: just toml-check
       - run: just clippy
       - run: just metrics
-      - run: just effects
-      - run: just features
       - run: just test
-      - run: just test-doc-default
-      - run: just snapshots-check
       - run: just doc
       - run: just deps-unused
       # Last in every gate job that runs recipes, as in `just check`: a recipe
@@ -126,9 +122,9 @@ jobs:
       # downloads only when the binary is missing or stale.
       - run: just install-allium
       # Over the network, into the gitignored tools/quint/node_modules, for
-      # gate 21 below. Not in `sync`, which the setup action runs in full-setup
-      # jobs (`pixi-only` jobs skip `sync`); this job runs gate 21
-      # (`check-quint`), while `quint-part` and `quint` install the CLI
+      # `check-quint` below. Not in `sync`, which the setup action runs in
+      # full-setup jobs (`pixi-only` jobs skip `sync`); this job runs
+      # `check-quint`, while `quint-part` and `quint` install the CLI
       # themselves. No cache holds it, so `npm ci` runs every time.
       - run: just install-quint
       - run: just lint
@@ -140,12 +136,12 @@ jobs:
       # reason.
       - run: just check-specs
       - run: just analyse-specs
-      # Gate 21 (decision 0022): every module under quint/ typechecks with
+      # Decision 0022: every module under quint/ typechecks with
       # the pinned CLI and the offline helper unit tests under scripts/tests/
       # pass. Not a hook, so the hook gate above has not run it. It runs no
       # `verify`.
       - run: just check-quint
-      # Gate 22 (decision 0028): unit tests for CI's Quint exempt-list
+      # Decision 0028: unit tests for CI's Quint exempt-list
       # classifier and its pinned exempt-paths file.
       - run: just test-ci-changes
       - run: just check-clean
@@ -168,13 +164,15 @@ jobs:
           tags: pachinko:dev
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - run: docker run --rm pachinko:dev
+      # Proves the binary starts on the run stage's libraries; bare, it prints
+      # its usage and exits 2.
+      - run: docker run --rm pachinko:dev --version
 
-  # The excluded loadgen/ crate's unit tests, which `just test` cannot reach.
+  # The loadgen/ crate's unit tests, which `just test` cannot reach.
   # A CI job, not a gate in `just check`, so the local gate keeps its length;
-  # the crate's fmt and clippy passes are already gates 4 and 6. The setup
-  # action fetches loadgen/Cargo.lock, but its Rust cache does not save
-  # loadgen/target/, so every run compiles loadgen's dependencies cold.
+  # the crate's fmt and clippy passes are already in `fmt-check` and `clippy`.
+  # The setup action fetches loadgen/Cargo.lock, but its Rust cache does not
+  # save loadgen/target/, so every run compiles loadgen's dependencies cold.
   loadgen:
     name: loadgen
     runs-on: ubuntu-latest
@@ -404,22 +402,6 @@ jobs:
       - run: just check-clean
       - name: Check job elapsed ceiling
         run: just check-quint-ceiling quint "$RUNNER_TEMP/quint-job-start"
-
-  # Advisory before 1.0; independent of the required check aggregate.
-  semver:
-    name: semver
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: semver
-      - run: just semver
 
   # The one required check (CONVENTIONS.md §10, decision 0028). It needs every
   # gate job and fails unless every unconditional gate job (`changes`, `rust`,

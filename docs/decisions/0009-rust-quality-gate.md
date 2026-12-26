@@ -10,6 +10,13 @@ requires: []
 
 *Carried from libpawdoku's decision 0009 at `ccdd001`.*
 
+**Note, 2026-12-26 (superseded in part by [decision 0037](0037-one-crate-one-queue.md)).**
+One binary crate has no features, no doctests, no public API and no `tests/` directory, so
+`effects`, `features`, `test-doc` and `snapshots-check` left the gate, the lint table is
+`[lints]` in the root `Cargo.toml`, and every test sits in the crate. The lints,
+`#[expect]` with a reason, the floor of 90 and unit tests beside the code they test stand.
+[Quality gates](../reference/quality-gates.md) has today's list.
+
 ## Context
 
 `just check` runs nineteen gate recipes in order with the worktree snapshotted between

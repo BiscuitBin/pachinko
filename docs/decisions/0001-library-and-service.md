@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0001: A library and a service in one workspace
 
+[Decision 0037](0037-one-crate-one-queue.md) supersedes this record. The library had one
+caller, the service, and nothing outside the workspace ever named it, so the two crates
+became one binary crate, `pachinko`, at the repository root.
+
 ## Context
 
 The repository was founded before its domain was defined. The Allium specifications under

@@ -1,8 +1,7 @@
 # The `metrics` gate's configuration (decision 0012 records every number and why).
-# Globs resolve against the target directory, so `just metrics` runs rustqual from the
-# repository root once per crate, as `rustqual crates/libpachinko --config rustqual.toml`
-# and `rustqual crates/pachinko --config rustqual.toml`. IOSP has no `enabled` key and
-# always runs.
+# Globs resolve against the target directory: `just metrics` runs rustqual from the
+# repository root as `rustqual src --config rustqual.toml`. IOSP has no `enabled` key
+# and always runs.
 #
 # The rule of this file: every key that can fail the gate is written here, with a
 # value that was chosen, and none is left to rustqual's default. Three keys are left
@@ -24,11 +23,9 @@ max_suppression_ratio = 0.05
 [suppression]
 pin_headroom = 0.10
 
-# On with no `[[architecture.pattern]]` table: there are not yet several specification
-# modules to bound. The first boundary rule flips no switch; it adds its table and a
-# fixture that breaks it once, which `just metrics` must see fail (decision 0012). The
-# effect bans are not rules here, because this file also governs crates/pachinko, which
-# may use every effect; they are gate 8's, in crates/libpachinko/clippy.toml.
+# On with no `[[architecture.pattern]]` table: privacy already keeps `http` out of the
+# queue's insides. The first boundary rule flips no switch; it adds its table and a
+# fixture that breaks it once, which `just metrics` must see fail (decision 0012).
 [architecture]
 enabled = true
 
@@ -41,7 +38,7 @@ max_function_lines = 60
 # The nesting increment is what makes the measure SonarSource's cognitive complexity.
 include_nesting_penalty = true
 detect_magic_numbers = false
-# Owned elsewhere: `unsafe_code = "forbid"` in the workspace lint table.
+# Owned elsewhere: `unsafe_code = "forbid"` in Cargo.toml's lint table.
 detect_unsafe = false
 # Owned elsewhere: clippy's unwrap_used, expect_used and panic, in the same table.
 detect_error_handling = false

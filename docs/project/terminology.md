@@ -30,7 +30,7 @@ naming the module it comes from.
 | Superseded record | A version that lost a supersede while no consumer held it; a held version no consumer acked or nacked, replaced at its lease's end by the newer version deferred behind it; or an arrival with a lower rank than stored, marked stale. Kept visible until it decays. Never dropped: nothing is dropped silently. |
 | Dead letter | A nacked version, made when the lease it was nacked under ends, never at the nack, and kept visible until it decays. Never poison message. |
 | Lease | A consumer's exclusive, renewable claim on one pocket: one per consumer and one per pocket at a time. Each lease has a unique id, never reused, which batches, the lease read and release's answer carry; ack, nack, renew and release carry the lease's id, and an ended lease and an id never issued are refused as `LeaseNotActive`. Pull, ack, nack and renew extend it; release ends it. Never lock. |
-| Consumer | The party that pulls, acks, nacks, renews and releases, named by the consumer id it sends with each of them. Nothing registers an id. Never holder, subscriber or worker, and never the library's caller, which is the row below. |
+| Consumer | The party that pulls, acks, nacks, renews and releases, named by the consumer id it sends with each of them. Nothing registers an id. Never holder, subscriber or worker. |
 | Publisher | The party that publishes records into pockets. It sends no id. Never producer. |
 | Batch | What a pull that claims or holds a lease hands back: the lease, the pocket key, `expires_at` and zero or more records, smallest position first. An empty batch is not an error. |
 | Queued, leased, idle, parked | A pocket's states. Queued waits in the pocket order; leased is held by one consumer; idle has no records; parked was set aside after `max_consecutive_expiries` lease expiries with no ack, nack, release or revive between them, until a publish that adds or raises a record revives it. |
@@ -52,19 +52,15 @@ naming the module it comes from.
 
 | Term | Meaning |
 | --- | --- |
-| Repository | This Git repository, `BiscuitBin/pachinko`: both crates, the handbook, the specifications, the tickets and the tooling. Never template: nothing renders it. Never workspace for the whole: the workspace is the crates alone. |
-| Workspace | The Cargo workspace at the root. Two members, `crates/libpachinko` and `crates/pachinko`. |
-| Library | `libpachinko`, under `crates/libpachinko/`. It holds the domain the specifications define, and it performs no effect itself. Always the library or `libpachinko`; never core, engine or SDK, and never the crate, since there are two. |
-| Service | `pachinko`, under `crates/pachinko/`: the binary built around the library, whose `serve` command serves the queue over HTTP/JSON on tokio. It supplies the real implementations of the library's effect traits. Always the service or `pachinko`; never server, daemon or app, a rule that stands now that decision 0019 has chosen its runtime, transport and HTTP stack. A bare `pachinko` names the service, never the repository. |
-| Caller | Whatever calls the library. The service is the only one today. Never consumer, which is a domain word: the party that pulls from a pocket. |
-| Effect | A reach outside the computation itself: the clock, randomness, the filesystem, the network, the environment or threads. The library performs none; see [Architecture](../explanation/architecture.md). Never side effect, and never I/O: standard input and output are not on the list, and the list is wider than I/O. |
-| Effect trait | The trait the library defines for one effect, through which its code reaches that effect. The service supplies the real implementation and a test supplies the fake. Two exist, `Clock` and `LeaseIds`; each arrived with the specification that names its effect (decisions 0003 and 0008). Never port, adapter or interface. The effects boundary is the rule as a whole, never one trait. |
-| Fake | The in-memory implementation of an effect trait, kept beside the trait in the library and used by tests. Not a mock: it behaves, rather than recording calls. Never mock or stub. |
+| Repository | This Git repository, `BiscuitBin/pachinko`: the service, the handbook, the specifications, the tickets and the tooling. Never template: nothing renders it. |
+| Service | `pachinko`, the binary whose `serve` command serves the queue over HTTP/JSON. Always the service or `pachinko`; never server, daemon or app. A bare `pachinko` names the service, never the repository. |
+| Queue | In the code, `Queue` in `src/queue.rs`: the one object that holds the domain, and the messages it answers. It hides its state, its lock and its clock. |
+| Ticker | The task in `src/main.rs` that sends the queue `tick` every `--sweep-ms`. Never the sweeper or the owner. |
 | Specification | An `.allium` file under `docs/specs/`. Decides behaviour, and wins wherever the code disagrees. Never requirements or design document: a ticket says what to do next, a specification says what the code does. |
 | Module | One specification, named by its file without the extension: `pachinko` is `docs/specs/pachinko.allium`, the root module and today the only one. `just plan-spec <module>` takes this name. Where a Rust module could be meant, say specification module. |
 | Surface | A boundary in a specification: what is exposed, what operations are provided, and what is guaranteed. |
 | Guarantee | A named prose assertion on a surface. Acceptance criteria, not aspiration. |
-| Gate | A check that can fail the build. Listed in [Quality gates](../reference/quality-gates.md); `just check` runs them all. Never lint for a gate in general: `lint` is one recipe. Never test for a gate in general: `test` is a recipe outside `just check`, and the gate runs the tests through `coverage` and `test-doc`. |
+| Gate | A check that can fail the build. Listed in [Quality gates](../reference/quality-gates.md); `just check` runs them all. Never lint for a gate in general: `lint` is one recipe. Never test for a gate in general: `test` is a recipe outside `just check`, and the gate runs the tests through `coverage`. |
 | Recipe | A `Justfile` target. The only supported interface to the checks. Never script or task for one: a script under `scripts/` is what a recipe may call, and a missing recipe is added to the `Justfile` rather than replaced by a pipeline. |
 
 ## Related pages

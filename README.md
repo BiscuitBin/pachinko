@@ -14,7 +14,7 @@ Superseded records and dead letters are kept for 12 hours by default, then decay
 not persist anything yet: the queue lives in memory and a restart loses it. It has no
 authentication or TLS and listens on `127.0.0.1:8080` by default. One deployment is one
 queue. Superseded records and dead letters cannot be read back; who reads them is an open
-question. Neither crate is published to crates.io.
+question. The crate is not published to crates.io.
 
 ## How it works
 
@@ -118,7 +118,7 @@ apply
 ## Run it
 
 ```console
-$ cargo run -p pachinko --locked -- serve
+$ cargo run --locked -- serve
 listening on 127.0.0.1:8080
 $ curl -s -X PUT http://127.0.0.1:8080/records/tenant-a/k1 \
     -H 'content-type: application/json' \
@@ -126,7 +126,7 @@ $ curl -s -X PUT http://127.0.0.1:8080/records/tenant-a/k1 \
 {"outcome":"created"}
 $ curl -s -X POST http://127.0.0.1:8080/consumers/c1/pull \
     -H 'content-type: application/json' -d '{"limit": 10}'
-{"outcome":"batch","lease_id":"019a5d3b-6c40-74c3-98c4-dc0c0c073800","pocket_key":"tenant-a","expires_at":1762501066784,"records":[{"record_key":"k1","rank":1,"payload":"aGVsbG8="}]}
+{"expires_at":1798321606571,"lease_id":"01a2b44d-7bcb-720d-8686-9fd42b7f2e71","outcome":"batch","pocket_key":"tenant-a","records":[{"payload":"aGVsbG8=","rank":1,"record_key":"k1"}]}
 ```
 
 Run the curl calls from a second terminal; if port 8080 is taken, `--listen 127.0.0.1:0`
@@ -139,10 +139,9 @@ adds the lease read and the health check, and
 - [HTTP API](docs/reference/http-api.md): every route, reply and error code, acks included.
 - [Configuration](docs/reference/configuration.md): the flags `serve` takes and their defaults.
 - [Security model](docs/explanation/security-model.md): what an unauthenticated service exposes.
-- [The Rust library](crates/libpachinko/README.md): `libpachinko`, the queue without the
-  server, with its [API reference](https://biscuitbin.github.io/pachinko/).
 - [The specification](docs/specs/pachinko.allium): the behaviour, and its open questions.
-- [Decision 0019](docs/decisions/0019-service-runtime-tokio-and-http.md): why tokio, one owner task and HTTP/JSON.
+- [Decision 0019](docs/decisions/0019-service-runtime-tokio-and-http.md): why tokio, and why HTTP/JSON.
+- [Decision 0037](docs/decisions/0037-one-crate-one-queue.md): why one crate, and what the service leaves to its supervisor or proxy.
 - [The handbook](docs/README.md): development, architecture and operations.
 
 ## Contributing
@@ -155,4 +154,4 @@ changes, and [SECURITY.md](SECURITY.md) says how to report a vulnerability priva
 
 ## Licence
 
-Both crates are licensed under Apache-2.0. See [LICENSE](LICENSE).
+Licensed under Apache-2.0. See [LICENSE](LICENSE).

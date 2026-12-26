@@ -9,7 +9,7 @@ This skill generates tests from Allium specifications. Propagation is how plants
 
 Deterministic tools guarantee completeness (every spec construct maps to a test obligation). You handle the implementation bridge: correlating spec constructs with code, generating tests in the project's conventions.
 
-This repository's `AGENTS.md` sets those conventions: unit tests live in the module they test, integration tests under `crates/libpachinko/tests/` and `crates/pachinko/tests/`, doc examples are tests, and `just test` is the recipe that proves the generated tests before handoff.
+This repository's `AGENTS.md` sets those conventions: unit tests live in the module they test, those of the queue under `src/queue/tests/`, where they drive it through `Checked` and are named after the rule they prove, and `just test` is the recipe that proves the generated tests before handoff.
 
 ## Interaction modes
 

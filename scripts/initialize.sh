@@ -36,7 +36,7 @@ just install-allium
 
 # The Quint CLI from tools/quint/package-lock.json into the gitignored
 # tools/quint/node_modules, through the environment's npm (decision 0021). Its
-# lock holds every package's integrity hash. Gate 21, `just check-quint`,
+# lock holds every package's integrity hash. The `check-quint` gate
 # typechecks every module under quint/ with it, and `just check` runs that gate,
 # so a worktree without it cannot reach a green gate (decision 0022). Apalache
 # and the Rust evaluator, which the CLI would otherwise download on first use,

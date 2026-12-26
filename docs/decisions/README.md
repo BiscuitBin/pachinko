@@ -53,28 +53,31 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0031](0031-quint-cost-cut-and-ceiling.md) | Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI |
 | [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: carry per-version trace context untouched, no service spans |
 | [0036](0036-work-orders-under-scratch.md) | Work orders live under .scratch/ |
+| [0037](0037-one-crate-one-queue.md) | One binary crate, with the queue as its one deep object |
 
-Decision 0004 is superseded in part by decision 0011, which names the consequences of
-0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
-which replaces its deferral with the runtime the prototypes chose; 0014's consequences
-on the effects boundary stand. Decision 0024 reverses decision 0021's sentence that
-Quint Studio stays outside the repository; the rest of 0021 stands. Decision 0019 is superseded in part by decision 0027, which removes the two join routes
-and moves the batch publish route, and by decision 0025, which replaces the
-epoch-and-serial lease-id source and 32-digit form with strictly rising RFC 9562
-version 7 UUIDs exposed on the lease read; the rest of 0019 stands. Decision 0028 amends
-decision 0022's CI paragraph so exempt pull requests skip `quint-part` and `quint`,
-reversing QM18's non-goal, and (as amended on 2026-12-15 under T68) adds local
-classification (`just quint-needed`) and quoted-run reuse so local `just verify-quint`
-runs only when owed. Decision 0030 amends decision 0025 (adding `InvalidRecordName`
-between `RankOutOfRange` and `EqualRank`, carrying `pocket_key` on `ack` and `nack` under
-`RecordNotHeld`, and adding `pocket_key` to Rust's `PublishError::EqualRank`) and decision
-0027 (moving single publish to `PUT /records/{*name}`). Decision 0031 supersedes decision 0022's positional cut for
-pass and mutant shards (amended 2026-12-16) and enforces decision 0022's 20-minute
-per-job ceiling in CI at 1170 s. Decision 0036 amends decision
-0028's sentence on the `shell-fences` hook's scope so it keys on
-`^\.scratch/tickets/.*\.md$` while the other series under `.scratch/` stay outside it.
-Two recipes in the gate list decision 0009 records have records of their own: decision
-0012 holds gate 7, `just metrics`, and decision 0008 holds gate 8, `just effects`.
+Decision 0004 is superseded in part by decision 0011, which names the consequences of 0004
+it replaces and the ones that stand. Decision 0014 is superseded by decision 0019, which
+replaces its deferral with the runtime the prototypes chose. Decision 0024 reverses decision
+0021's sentence that Quint Studio stays outside the repository; the rest of 0021 stands.
+Decision 0019 is superseded in part by decision 0027, which removes the two join routes and
+moves the batch publish route, and by decision 0025, which replaces the epoch-and-serial
+lease-id source and 32-digit form with strictly rising RFC 9562 version 7 UUIDs exposed on
+the lease read; the rest of 0019 stands. Decision 0028 amends decision 0022's CI paragraph
+so exempt pull requests skip `quint-part` and `quint`, reversing QM18's non-goal, and (as
+amended on 2026-12-15 under T68) adds local classification (`just quint-needed`) and
+quoted-run reuse so local `just verify-quint` runs only when owed. Decision 0030 amends
+decision 0025 (adding `InvalidRecordName` between `RankOutOfRange` and `EqualRank`, carrying
+`pocket_key` on `ack` and `nack` under `RecordNotHeld`, and adding `pocket_key` to Rust's
+`PublishError::EqualRank`) and decision 0027 (moving single publish to `PUT
+/records/{*name}`). Decision 0031 supersedes decision 0022's positional cut for pass and
+mutant shards (amended 2026-12-16) and enforces decision 0022's 20-minute per-job ceiling in
+CI at 1170 s. Decision 0036 amends decision 0028's sentence on the `shell-fences` hook's
+scope so it keys on `^\.scratch/tickets/.*\.md$` while the other series under `.scratch/`
+stay outside it. Decision 0037 supersedes decisions 0001, 0003, 0008 and 0013 and what still
+stood in 0014, on the effects boundary; supersedes 0009, 0012, 0017 and 0019 in part; and
+amends 0007, 0011, 0015, 0016, 0018, 0021, 0022, 0025, 0026, 0028, 0030, 0031 and 0033.
+Each of those carries a dated note under its heading that says what stands. One recipe in the gate list decision
+0009 records has a record of its own: decision 0012 holds gate 7, `just metrics`.
 
 ## The numbering
 
@@ -120,7 +123,7 @@ ruled 2026-12-15).
 Decision 0031 records that pass shards and (as amended on 2026-12-16) mutant shards are
 dealt by measured cost from `quint/costs.txt`, receipts bump to format version 2 with the
 `costs` digest, and CI enforces the 20-minute per-job ceiling at 1170 s as the last step
-of both `quint-part` and `quint`, with helper unit tests under gate 21 (T67, ruled
+of both `quint-part` and `quint`, with helper unit tests under `just check-quint` (T67, ruled
 2026-12-15 and amended 2026-12-16).
 Decision 0033 records carrying optional per-version `trace_context` (`traceparent` 1 to
 128 bytes of printable ASCII, optional `tracestate` 0 to 512 bytes of printable ASCII
@@ -130,7 +133,10 @@ implemented (T71, ruled 2026-12-18; landed by T70).
 Decision 0036 records moving `tickets/` to `.scratch/tickets/` so every work order shares
 one home under `.scratch/`, keeping tool scope unchanged and amending decision 0028's
 sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).
-The next decision is 0037 (0034 is reserved by T52
+Decision 0037 records the rebuild as one binary crate with `Queue` as its one deep object:
+what replaced the library, the effect traits and the owner task, what each removal costs,
+and which of its choices a maintainer may want to overrule (2026-12-26).
+The next decision is 0038 (0034 is reserved by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one

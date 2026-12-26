@@ -10,11 +10,12 @@ requires: []
 
 `pachinko serve` answers the routes below over HTTP/1.1, one per action of the
 `Publishing` and `Consuming` surfaces of `docs/specs/pachinko.allium` that the service
-exposes so far. The behaviour behind each route is the specification's; the wire shape
+exposes, and two probes. The behaviour behind each route is the specification's; the wire shape
 was chosen in [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) and
 amended by [decision 0025](../decisions/0025-caller-contract.md),
-[decision 0027](../decisions/0027-no-joining.md) and
-[decision 0030](../decisions/0030-record-names-and-put-route.md), and this page owns it.
+[decision 0027](../decisions/0027-no-joining.md),
+[decision 0030](../decisions/0030-record-names-and-put-route.md) and
+[decision 0037](../decisions/0037-one-crate-one-queue.md), and this page owns it.
 Bodies are JSON, payloads are base64 (the standard alphabet, with padding), and single
 publishes address records in the path with literal `/` separators and per-segment
 percent-encoding. There is no authentication, TLS
@@ -25,16 +26,23 @@ exposes. The flags `serve` takes are in [Configuration](configuration.md#service
 
 | Method and path | Body | Surface action | Replies |
 | --- | --- | --- | --- |
-| `PUT /records/{*name}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `payload_too_large`, `body_too_large` ([Record names](#record-names)) |
-| `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `too_many_rows`, `payload_too_large`, `body_too_large` ([Batch publish](#batch-publish)) |
+| `PUT /records/{*name}` | `{"rank": 1, "payload": "aGVsbG8="}` | `Publish` | 200 `{"outcome": "created"}`, or `"new_key"`, `"superseded"`, `"stale"`; 409 `equal_rank`; 400 `bad_request`; 413 `body_too_large` ([Record names](#record-names)) |
+| `POST /records` | `{"records": [{"pocket_key": "tenant-a", "record_key": "k1", "rank": 1, "payload": "aGVsbG8="}]}` | `Publish`, once per row | 200 `{"outcomes": [...]}`, one per row; 400 `bad_request`; 413 `body_too_large` ([Batch publish](#batch-publish)) |
 | `POST /consumers/{consumer_id}/pull` | `{"limit": 10}` | `Pull` | 200 with a batch, or 200 `{"outcome": "no_pocket"}`, or 200 `{"outcome": "nothing_claimed"}`; 400 `bad_request` |
-| `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none |
+| `GET /consumers/{consumer_id}/lease` | none | the `Consuming` surface's `exposes` | 200 with the lease, or 204 with no body when the consumer id holds none; 400 `bad_request` for a consumer id that is not UTF-8 |
 | `POST /leases/{lease_id}/ack` | `{"consumer_id": "c1", "pocket_key": "tenant-a", "record_key": "k1"}` | `Ack` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 404 `record_not_held`; 409 `mark_conflict`; 400 `bad_request` |
 | `POST /leases/{lease_id}/nack` | `{"consumer_id": "c1", "pocket_key": "tenant-a", "record_key": "k1"}` | `Nack` | 200 `{"expires_at": 1762500300000}`; the refusals as ack |
 | `POST /leases/{lease_id}/renew` | `{"consumer_id": "c1"}` | `Renew` | 200 `{"expires_at": 1762500300000}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
 | `POST /leases/{lease_id}/release` | `{"consumer_id": "c1"}` | `Release` | 200 `{"pocket": "queued", "lease_id": "019a5d3b-6c40-74c3-98c4-dc0c0c073800"}` or `{"pocket": "idle", "lease_id": "..."}`; 409 `lease_not_active`; 403 `lease_not_yours`; 400 `bad_request` |
 | `GET /healthz` | none | none | 200 `ok` as text |
-| `GET /readyz` | none | none | 204 with no body while serving; 503 `not_ready` otherwise |
+| `GET /readyz` | none | none | 204 with no body |
+
+A `{consumer_id}` or `{lease_id}` whose percent-escapes do not decode to UTF-8, such as
+`a%FFb`, is 400 `bad_request` on every route that takes one.
+Every route that reads a body can also answer 413 `body_too_large`. A path no route
+matches is 404 and a method its route does not take is 405, both with an empty body. The
+order of an object's keys in a reply is not part of the contract; the service writes them
+alphabetically.
 
 `rank` is a JSON number written as a plain integer, with no fraction or exponent, in the
 specification's signed 64-bit range (`-2^63` to `2^63 - 1`). A rank outside that range
@@ -101,7 +109,7 @@ named in the path of the four lease routes.
 
 The lease id fences each action to the lease it was pulled under. An ack, nack, renew or
 release succeeds only while that lease is active and the consumer's: once a lease has
-ended it leaves the service's registry, so an action naming it is `lease_not_active`
+ended the queue forgets it, so an action naming it is `lease_not_active`
 even when the same consumer has claimed the same pocket again under a new lease.
 
 An ack or a nack marks a held record and removes nothing, answering the lease's
@@ -129,15 +137,15 @@ at the nack; a newer version waiting behind either is queued at the position it
 arrived at. A release ends the lease that way, requeues the pocket at the back
 (`queued`) or, with no records left, leaves it idle until a publish revives it
 (`idle`), and answers that `pocket` fate beside `lease_id`, the ended lease's id. No
-action checks `expires_at` against the clock: a late action the owner applies before the
+action checks `expires_at` against the clock: a late action the queue takes before the
 lapse succeeds (decision 0019).
 
 A pull under a lease extends it whatever the batch holds, an empty batch included. A
 pull that returns no records, because `limit` is zero or less or the pocket has no
 queued record left (each is held, or none remains), still moves `expires_at`
 to now plus `--lease-ttl-ms` and keeps the pocket, so a consumer that pulls in a loop
-holds its pocket, emptied or not, until it releases the lease, as long as the owner
-applies each pull before the lease lapses: once `expires_at` has passed, a lapse applied
+holds its pocket, emptied or not, until it releases the lease, as long as the queue
+takes each pull before the lease lapses: once `expires_at` has passed, a lapse applied
 first ends the lease as if no pull had come (below), so a loop that pulls less often
 than every `--lease-ttl-ms` can lose its pocket. The release is the client's to send. No
 pull claims an empty pocket, and no pull with `limit` below 1 claims a pocket: a pull
@@ -154,14 +162,13 @@ release or publish revival between them the pocket parks instead, and no pull cl
 until a publish adds a record to it or raises one; a stale publish leaves it parked. A
 pocket whose records were all acked or nacked, with no newer version waiting behind
 any, has none left and goes idle below that count. The sweep is not instant:
-a lease can stay active past `expires_at` for up to one sweep, plus the application of
-the sweep in progress and of the command the owner is applying, and a sweep reads the
-time once, so a lease expiring while one runs waits for the next. A pull, ack, nack or
-renew the owner applies in that window, before the lapse, succeeds and extends the lease,
-and a release applied in it succeeds by ending the lease and reconciling its records; neither
-is refused for being late (decision 0019). Arrival does not decide: a sweep the owner
-takes up first ends the lease, and an ack, nack, renew or release already waiting then
-gets `lease_not_active`. Recovery after a consumer dies therefore takes `--lease-ttl-ms`
+a lease can stay active past `expires_at` for up to `--sweep-ms` plus the time the sweep
+itself takes, and a sweep reads the time once, so a lease expiring while one runs waits
+for the next. A pull, ack, nack or renew the queue takes in that window, before the
+lapse, succeeds and extends the lease, and a release taken in it succeeds by ending the
+lease and reconciling its records; neither is refused for being late (decision 0019).
+Arrival does not decide: when the sweep is taken first it ends the lease, and an ack,
+nack, renew or release already waiting then gets `lease_not_active`. Recovery after a consumer dies therefore takes `--lease-ttl-ms`
 plus that window. Once the lapse is applied, the old lease is `lease_not_active` to
 every lease route, and `GET /consumers/{consumer_id}/lease` answers 204. A pull names no
 lease, so one applied after the lapse, already waiting or not, is not refused: at
@@ -169,7 +176,7 @@ lease, so one applied after the lapse, already waiting or not, is not refused: a
 it claims a pocket under a new lease and is handed the records the lapse queued, up to
 its `limit`, when the lapsed pocket is the one it claims, or answers `no_pocket`.
 
-A lease route applies the transport's checks before anything reaches the owner — body
+A lease route applies the transport's checks before anything reaches the queue — body
 size, JSON shape (including unknown fields and, on `ack` and `nack`, required
 `pocket_key` beside `consumer_id` and `record_key`) and parsing the path's `lease_id` as a
 36-character hyphenated lower-case UUID (`8-4-4-4-12`; upper case, mixed case,
@@ -187,19 +194,17 @@ runs ahead of the lease checks on `ack` or `nack`, so a wrong or malformed decod
 `pocket_key` or `record_key` obeys the same order (`lease_not_active`, then
 `lease_not_yours`, then `record_not_held`) and leaves state, marks, expiry and `latest`
 unchanged. A well-formed 36-character hyphenated lower-case UUID whose version is not 7
-(for example a UUIDv4) passes the parser and is answered 409 `lease_not_active`; this
-holds unconditionally for every `LeaseIds` implementation plugged into `Queue`, because
-the library rejects any id on claim whose version is not 7 or whose variant is not `0b10`.
-The consumer id itself is never checked: one the service has never seen is answered by
-the same checks, `lease_not_active` for a lease that is not active and `lease_not_yours`
-for another id's active lease.
+(for example a UUIDv4) passes the parser and is answered 409 `lease_not_active`, because
+no lease was ever granted under it.
+Beyond decoding as UTF-8, the consumer id itself is never checked: one the service has
+never seen is answered by the same checks, `lease_not_active` for a lease that is
+not active and `lease_not_yours` for another id's active lease.
 
-Every command reaches the queue through one owner task, in arrival order. A pull whose
-client has disconnected before the owner reaches it is skipped, so no lease is granted
-to nobody. A client that disconnects while its pull is being applied, or whose pull is
-answered 408, never sees the batch reply, but its held records and `lease_id` are
-visible through `GET /consumers/{consumer_id}/lease`. The records of that lost batch
-stay held and are not handed out again: the consumer's next pull is a pull within the
+Each request takes the queue's one lock once, for one step, so requests are answered as if
+they came one after another. A pull whose client has gone is still applied once its request
+has been read, so a lease can be granted to nobody. The client never sees the batch, but its
+held records and `lease_id` are visible through `GET /consumers/{consumer_id}/lease`. The records
+of that lost batch stay held and are not handed out again: the consumer's next pull is a pull within the
 same lease, which returns only records newly held, extends the lease and carries its id.
 To recover without pulling more records, read `lease_id` and the held set from the lease
 read (or pull with `{"limit": 0}`, which extends the lease while it is still active and
@@ -207,12 +212,18 @@ answers 200 `{"outcome": "nothing_claimed"}` without claiming a new pocket if it
 already lapsed), then act on the held records or release the lease; otherwise the lease
 lapses at its `expires_at` once the consumer stops pulling.
 
-A request body any route reads is at most `--max-body-bytes`, 16 MiB unless set: a longer
-body is refused with 413 `body_too_large`, by its `Content-Length` before it is read, or,
-without one, once the read passes the limit, whatever its content type. A payload, on
-the single `PUT` or on a batch row, is at most `--max-payload-bytes` once decoded, 1 MiB
-unless set; a longer one is 413 `payload_too_large`, and the single `PUT` counts as row 1.
-These are refusals of a request's shape, never of the queue's room.
+A pull and a lease read look through the active leases for the consumer's, so each costs
+time in proportion to the number of active leases
+([decision 0037](../decisions/0037-one-crate-one-queue.md)).
+
+A request body any route reads is at most `--max-body-bytes`, 16 MiB unless set. A longer
+one is refused with 413 `body_too_large` once the bytes read pass the limit, whatever its
+content type and whatever `Content-Length` it declared, so a client that declares a long
+body and never sends it gets no answer. The service stops reading there and closes the
+connection, so a client still sending a body far over the limit can meet a reset connection
+before it reads the 413; nothing is stored either way. This is a refusal of a request's
+shape, never of the queue's room; a payload and a batch's row count have no limit of their
+own.
 
 ## Record names
 
@@ -243,14 +254,13 @@ Callers must percent-encode `#` as `%23` (the `http` crate strips a bare `#` fra
 before the service sees the path), and encode `?`, `%`, spaces and non-ASCII bytes within
 each segment while keeping `/` separators literal.
 
-Single `PUT /records/{*name}` runs its checks in this order before reaching the owner:
+Single `PUT /records/{*name}` runs its checks in this order before reaching the queue:
 
 1. `--max-body-bytes` -> 413 `body_too_large`
 2. `Content-Type`, JSON object shape, unknown fields, and `rank` (`RankOutOfRange`) -> 400 `bad_request`
 3. Raw URI path (`%2F`/`%2f`, percent-decoding, UTF-8, last-`/` split) and record-name rules (`InvalidRecordName`) -> 400 `bad_request`
 4. Base64 `payload` decoding -> 400 `bad_request`
-5. `--max-payload-bytes` -> 413 `payload_too_large` (naming `row 1`)
-6. Queue owner -> 200 `{"outcome": ...}` or 409 `equal_rank`
+5. The queue -> 200 `{"outcome": ...}` or 409 `equal_rank`
 
 `PUT /records/` (empty tail) is routed explicitly so it runs the body checks first (steps
 1–2) and then answers a structured JSON 400 `bad_request`. `PUT /records` (no trailing
@@ -277,100 +287,63 @@ It answers 200 with one outcome per row, in row order, each `created`, `new_key`
 An equal rank is answered for its row alone, where the single `PUT` answers 409
 `equal_rank`; the specification refuses a publish at the stored rank (`PublishRefusals`),
 whatever its payload.
-Rows apply in order and independently, as one command to the owner, so no other request
-runs between two rows: a row's outcome never undoes an earlier row, and a batch is never
+Rows apply in order and independently, under one hold of the queue's lock, so no other
+request runs between two rows: a row's outcome never undoes an earlier row, and a batch is never
 undone as a set.
 
 The whole request is refused, before any row applies, by the first of these checks that
-fails (once the command reaches the owner, a 408 `request_timeout` may still apply if the
-owner finishes processing it after the handler times out):
+fails:
 
 | Check | Refusal |
 | --- | --- |
-| The body exceeds `--max-body-bytes`, by its `Content-Length` or as read | 413 `body_too_large` |
+| The body read exceeds `--max-body-bytes` | 413 `body_too_large` |
 | The content type is not JSON, the body is not the JSON object the route takes, a row is not a JSON object, a field is missing, unknown or wrongly typed, a row's `rank` is outside signed 64-bit range or not written as a plain integer, or `records` is empty | 400 `bad_request`, naming the first error deserialization meets (an unknown field by name and, on a row, with its 0-based `records[n]` path), or saying that `records` is empty |
-| More rows than `--max-batch-rows` | 413 `too_many_rows` |
 | A row's `(pocket_key, record_key)` breaks the record-name rules (`InvalidRecordName`), the first such row | 400 `bad_request`, naming the row (`row N:`) |
 | A row's payload is not base64, the first such row | 400 `bad_request`, naming the row (`row N:`) |
-| A row's decoded payload exceeds `--max-payload-bytes`, the first such row | 413 `payload_too_large`, naming the row (`row N`) |
 
 JSON deserialization errors met while decoding a row (such as a non-object row or an
 unknown, missing or wrongly typed field in a row) name the row using serde's 0-based path
 (`records[n]`), while a syntax error between rows (such as a trailing comma) names
-`records` alone, and the route's own checks (record names, base64 decoding and payload
-size) count rows from 1 (`row 1`, `row 2`). Every row is checked for valid record names
-before any row's base64 is decoded, and every row is checked for base64 before any row's
-size is checked. An empty `records` is refused because a batch carries at least one row:
+`records` alone, and the route's own checks (record names and base64 decoding) count rows
+from 1 (`row 1`, `row 2`). Every row is checked for a valid record name before any row's
+base64 is decoded. An empty `records` is refused because a batch carries at least one row:
 a request that publishes nothing is answered as malformed, not with 200 and no outcomes.
 No other check depends on a first row.
 
-The three caps are not chosen to fit together, and the body cap is the outer bound. A
-1,000-row batch, the `--max-batch-rows` default, fits under the 16 MiB `--max-body-bytes`
-default only when its base64 payloads average under about 16 KiB; a full batch of 1 MiB
-payloads would be about 1.3 GiB and is refused as `body_too_large`. The load check
-guarantees only that one maximum payload with the shortest valid names (`"a"`, `"k"`)
-fits in a one-row batch or a single `PUT`
-([Configuration](configuration.md#service-flags)).
+## Probes
 
-## `GET /readyz`
-
-`GET /healthz` is liveness: 200 whenever the process serves HTTP. `GET /readyz` is
-readiness, the route a load balancer or an orchestrator's probe should read. It reports
-the queue owner's state:
-
-| State | Reply |
-| --- | --- |
-| `starting` | 503 `{"error": "not_ready", "message": "starting"}`: the listener is bound but the owner has not begun taking commands. |
-| `serving` | 204 with no body. |
-| `stopping` | 503 `{"error": "not_ready", "message": "stopping"}`: shutdown has begun, or a task of the server has ended. |
-
-Neither probe is bounded by the request timeout, and neither is logged above `debug`.
+`GET /healthz` answers 200 `ok` and `GET /readyz` answers 204, each whenever the process
+serves HTTP. The queue exists before the listener does and a stopping service accepts no
+connection, so there is no state in which one answers and the other refuses.
 
 ## Request timeout
 
-Every route but `/healthz` and `/readyz` is bounded by `--request-timeout-ms` (30000 by
-default). A handler still running at the bound is dropped and answered 408
-`request_timeout`. A command the handler already sent to the owner is not withdrawn: the
-owner still applies it. A client whose publish timed out may therefore find the record
-applied. Retrying is safe. A `stale` outcome, or on the single `PUT` a 409 `equal_rank`
-at the same rank, means a record at that rank or higher is already stored, whether the
-first attempt or another publish stored it. It does not prove the first attempt landed:
-a 408 can come before the command reaches the owner, for example while the body is still
-being read. The usual cause is an owner far behind on its commands.
-
-The flag bounds a handler and nothing else. Nothing bounds a connection that sends
-nothing, or a request head that trickles in or never completes: the service keeps such a
-connection open until the client closes it or the service stops. A request body that
-stalls is bounded only by its handler's timeout.
+There is none ([decision 0037](../decisions/0037-one-crate-one-queue.md)). A connection
+that sends nothing, a request head that trickles in and a body that stalls each stay open
+until the client closes the connection or the service stops.
 [Security model](../explanation/security-model.md#request-shape-limits) says what to put
 in front of an exposed listener.
 
 ## Shutdown
 
-On SIGTERM or SIGINT, `GET /readyz` answers 503 `stopping` at once, the listener stops
-accepting, and requests in flight finish. After `--shutdown-grace-ms` (5000 by default)
-the service stops waiting for the connections still open, and the owner stops taking
-commands. The service does not close such a connection: it lasts until its request has
-been answered, its client closes it, or the process exits, which closes it without a
-reply. Until then the request is handled as at any other time, the request timeout
-included, with one difference: a command it sends once the owner has stopped is refused
-503 `not_ready`. Any of the service's tasks still running one more grace period later
-is aborted, and `serve` exits non-zero. A grace of 0 stops waiting at once and gives the
-service's tasks up to 1 second to end before aborting what is left, so a clean stop still
-exits 0. A client that sees a 503, a refused connection or a closed connection during
-the window retries once the service is back. The queue is in memory, so a restarted
+On SIGTERM or SIGINT the listener closes, so a new connection is refused, idle connections
+are closed, and the service exits 0 once every request in progress has been answered.
+Nothing bounds that wait: a client that stalls part-way through sending a request holds
+the process open until it closes its connection or a supervisor kills the process, so run
+the service under a supervisor with a kill timeout. A client that meets a refused or a
+closed connection retries once the service is back. The queue is in memory, so a restarted
 service starts empty.
 
 ## Errors
 
 Every refusal has the body `{"error": "<code>", "message": "<text>"}`, and one
-exhaustive map in `crates/pachinko/src/http.rs` gives each code its status. Where a
+exhaustive map in `src/http.rs` gives each code its status. Read the code, not the
+message: the text is for a person and may change. Where a
 message quotes submitted pocket or record keys (`bad_request` on an invalid record name,
 `equal_rank`, `record_not_held` and `mark_conflict`), each key is quoted separately —
 whole up to 1,024 UTF-8 bytes (covering every valid key), and when longer cut on a UTF-8
-character boundary at or below 1,024 bytes followed by its byte length (so even an
-all-control-character key such as `U+007F`, whose escapes grow sixfold in the message and
-sevenfold once JSON-escaped, keeps a two-key reply within ~14.7 KiB):
+character boundary at or below 1,024 bytes followed by its byte length. An invalid record name is refused
+with both keys and not with the rule it broke:
 
 | Code | Status | When |
 | --- | --- | --- |
@@ -379,12 +352,10 @@ sevenfold once JSON-escaped, keeps a two-key reply within ~14.7 KiB):
 | `lease_not_yours` | 403 | A lease action names another consumer id's active lease (`LeaseActionRefusals`). |
 | `record_not_held` | 404 | An ack or nack, under the caller's own active lease, names a `(pocket_key, record_key)` pair the lease does not hold, including another pocket or malformed keys (`LeaseActionRefusals`). |
 | `mark_conflict` | 409 | An ack, under the caller's own active lease, names a held record (by its own pocket and record key) already nacked, or a nack one already acked (`LeaseActionRefusals`); the first mark stands. |
-| `bad_request` | 400 | The body or a batch row is not a JSON object, the body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing (such as `pocket_key` on `ack`/`nack`) or unknown, a record name breaks the [record-name rules](#record-names) (`InvalidRecordName`), a `PUT /records/{*name}` path carries raw `%2F`/`%2f`, a malformed percent escape, non-UTF-8 bytes or an empty tail (`PUT /records/`), a batch's `records` is empty, a payload is not base64, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
-| `too_many_rows` | 413 | A batch carries more rows than `--max-batch-rows`. |
-| `payload_too_large` | 413 | A payload decodes to more bytes than `--max-payload-bytes`; the message names the row. |
+| `bad_request` | 400 | The body or a batch row is not a JSON object, the body is not the JSON the route takes (including a `rank` outside signed 64-bit range, `RankOutOfRange`, or not written as a plain integer), a field is missing (such as `pocket_key` on `ack`/`nack`) or unknown, a record name breaks the [record-name rules](#record-names) (`InvalidRecordName`), a `PUT /records/{*name}` path carries raw `%2F`/`%2f`, a malformed percent escape, non-UTF-8 bytes or an empty tail (`PUT /records/`), a batch's `records` is empty, a payload is not base64, a consumer id in the path is not UTF-8 once decoded, or a lease id is not a 36-character hyphenated lower-case UUID (`8-4-4-4-12`). |
 | `body_too_large` | 413 | The request body is longer than `--max-body-bytes`. |
-| `not_ready` | 503 | `GET /readyz` while the service is starting or stopping; any other route once the queue's owner has stopped; or the library refused with a variant the map does not know, which is also logged as an error. No route answers 500. |
-| `request_timeout` | 408 | The handler ran past `--request-timeout-ms`. A command it sent may still be applied; see [Request timeout](#request-timeout). |
+
+No route answers a 5xx status, and none answers 408.
 
 ## Not exposed
 
@@ -392,7 +363,8 @@ The superseded records and the dead letters are kept until they decay,
 `--superseded-ttl-ms` after a record was shed and `--dead-letter-ttl-ms` after the lease
 that nacked it ended, on the first sweep after that. No route reads them: who reads them is the specification's second open question. A publish is never refused
 for want of room (the specification's `NeverRefusedForCapacity`): a service under load
-makes the request wait for the owner, and the 413s above refuse a request's shape only.
+makes the request wait for the queue's lock, and the 413 above refuses a request's shape
+only.
 A pull is never refused for want of a pocket.
 
 ## Related pages
@@ -400,6 +372,7 @@ A pull is never refused for want of a pocket.
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](../decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0025: The caller contract](../decisions/0025-caller-contract.md)
 - [Decision 0030: Slash-delimited record names, InvalidRecordName and PUT /records/{*name}](../decisions/0030-record-names-and-put-route.md)
+- [Decision 0037: One binary crate, with the queue as its one deep object](../decisions/0037-one-crate-one-queue.md)
 - [Configuration](configuration.md)
 - [Test and debug](../how-to/test-and-debug.md)
 - [Architecture](../explanation/architecture.md)

@@ -8,6 +8,11 @@ requires: []
 
 # Decision 0013: The API reference on GitHub Pages
 
+[Decision 0037](0037-one-crate-one-queue.md) supersedes this record. A binary crate has no
+API to publish, so `just site`, `pages.yml`, the page on deploying and the API reference
+page are gone, and no push to `main` deploys anything. The two pages are named below
+without a link for that reason.
+
 *Carried from libpawdoku's decision 0016 at `ccdd001`.*
 
 ## Context
@@ -27,7 +32,7 @@ on 2026-10-23.
 
 **The site is rustdoc alone, from `main`, on every push, as a project site** beneath
 `/pachinko/` on the organisation's Pages host;
-[Deploy to GitHub Pages](../how-to/deploy-to-github-pages.md) gives the address. There is
+Deploy to GitHub Pages gives the address. There is
 no site generator, and the handbook under `docs/` stays where it is, read on GitHub.
 
 **It is built by `just site`**, which empties `target/doc`, runs `just doc` with the
@@ -56,7 +61,7 @@ that must not publish.
   takes its place, so one group for every ref would let a run from another branch, which
   deploys nothing, displace a waiting deployment of `main`.
 - The `github-pages` environment's branch rule admits `main` alone, and is checked by
-  hand, as [Deploy to GitHub Pages](../how-to/deploy-to-github-pages.md) records.
+  hand, as Deploy to GitHub Pages records.
 
 Turned down:
 
@@ -104,7 +109,7 @@ documentation that docs.rs does not meet.
 
 ## Related pages
 
-- [Deploy to GitHub Pages](../how-to/deploy-to-github-pages.md)
-- [API reference](../reference/api.md)
+- Deploy to GitHub Pages
+- API reference
 - [Security model](../explanation/security-model.md)
 - [Quality gates](../reference/quality-gates.md)

@@ -17,8 +17,8 @@ requires: []
 | `just` | The task runner, and the only supported interface to the checks. `pixi global install just` provides one. Any `just` launches the recipes, because the pinned one in the environment runs every nested call and CI; `pixi run --frozen just <recipe>` is the escape hatch when no global `just` is installed. |
 | `gh` | Only for the pin-bump commands in [Maintain dependencies](maintain-dependencies.md). |
 | `npx`, from Node.js | Only for the Renovate configuration check in [Maintain dependencies](maintain-dependencies.md). |
-| A C++ compiler | libfuzzer-sys compiles C++ when `just clippy`, and so `just check`, builds the fuzz crate: the Xcode command-line tools on macOS, `g++` (from `build-essential`) on Ubuntu. [Testing](../reference/testing.md#fuzzing) has the detail. |
-| Rosetta 2, on Apple silicon only | Only for `just fuzz`, whose pinned cargo-fuzz ships an x86 macOS binary alone ([Testing](../reference/testing.md#fuzzing)), and for a smolvm machine made with `--rosetta`, which, by smolvm's source, it makes without Rosetta all the same ([smolvm](#smolvm)). |
+| A C compiler | rustc links with it: the Xcode command-line tools on macOS, `gcc` (from `build-essential`) on Ubuntu. |
+| Rosetta 2, on Apple silicon only | Only for a smolvm machine made with `--rosetta`, which, by smolvm's source, it makes without Rosetta all the same ([smolvm](#smolvm)). |
 
 No other installer: not uv, not cargo-binstall. `rust-toolchain.toml` names the exact
 toolchain and its components, and rustup installs them the first time cargo runs here.
@@ -35,7 +35,7 @@ Windows is not supported: the `Justfile` and the Allium installer are POSIX-only
 ## First run
 
 Two tools are installed once per machine, and everything after them comes from this
-repository's pins; the C++ compiler, and Rosetta where it applies, come from the operating
+repository's pins; the C compiler, and Rosetta where it applies, come from the operating
 system.
 
 The first is rustup. No default toolchain is needed: `rust-toolchain.toml` chooses the
@@ -85,10 +85,10 @@ just initialize
 ```
 
 This installs the pixi environment from `pixi.lock`, installs the pinned toolchain,
-refuses a cargo that is not rustup's, installs cargo-hack, cargo-release and cargo-fuzz
+refuses a cargo that is not rustup's, installs cargo-release
 from `tools.txt` and rustqual from `tools-source.txt` into `.tools/bin`, then the Allium
 checker, the Quint CLI and the Apalache and Rust evaluator it runs, and, on macOS on Apple
-silicon alone, smolvm (any other host says it skips it), syncs the four Cargo and pixi
+silicon alone, smolvm (any other host says it skips it), syncs the Cargo and pixi
 lockfiles, and installs the pre-commit hook with every hook environment. Run it once per
 clone. It needs the network for the pixi environment, the toolchain, the `tools.txt`
 binaries, rustqual (a signed build if one exists, otherwise a build from its crates.io
@@ -117,15 +117,13 @@ just test
 just doc
 ```
 
-The workspace holds two crates, the library `libpachinko` and the service `pachinko`,
-and every one of these recipes covers both, so a change to either crate runs the same
-loop. `just build` compiles the workspace with every feature. `just test` runs the unit
-and integration tests through nextest, then the doctests; the service's integration
-test runs the built binary. `just doc` builds the API documentation for both crates
-into `target/doc/`, with warnings as errors, as CI does.
+`just build` compiles the binary. `just test` runs the tests through nextest; every one is
+a unit test, and none needs a network, a port or a built binary. `just doc` builds the
+code's own documentation into `target/doc/`, private items included, with warnings as
+errors, as CI does.
 
 Each gate is also a recipe of its own, such as `just fmt-check`, `just clippy`,
-`just coverage` or `just effects`, and running the ones a change touches is quicker
+`just coverage` or `just metrics`, and running the ones a change touches is quicker
 than the whole gate. [Commands](../reference/commands.md) lists every recipe.
 
 ## Before handing work back
@@ -136,7 +134,7 @@ just check     # the whole gate, read-only
 ```
 
 Of the two, only `just fix` modifies files; outside the pair, `just lock`,
-`just lock-upgrade`, `just format` and `just snapshots-accept` write too. Every
+`just lock-upgrade` and `just format` write too. Every
 check is read-only, and
 `just check` proves it by comparing the worktree before and after each recipe.
 
@@ -148,8 +146,8 @@ After pulling, re-sync so the installed dependencies match the lockfiles:
 just sync
 ```
 
-It installs a moved `pixi.lock` exactly as committed and fetches what `Cargo.lock`,
-`fuzz/Cargo.lock` and `loadgen/Cargo.lock` name.
+It installs a moved `pixi.lock` exactly as committed and fetches what `Cargo.lock`
+and `loadgen/Cargo.lock` name.
 After `tools.txt` or `tools-source.txt` has moved, run `just install-tools` as well; it
 skips a version that is already there. After `tools/quint/package-lock.json` has moved,
 run `just install-quint`, then `just install-apalache` and `just install-quint-evaluator`.
@@ -162,7 +160,7 @@ smolvm command: install, delete this worktree's machines, purge.
 The Quint CLI is pinned in `tools/quint/` and installed into the worktree by
 `just initialize`, or on its own by `just install-quint`, which reaches the network
 ([decision 0021](../decisions/0021-project-managed-quint-cli.md)). `just check` needs it:
-gate 21, `just check-quint`, typechecks every module under `quint/` with it and runs the
+gate 16, `just check-quint`, typechecks every module under `quint/` with it and runs the
 offline helper unit tests under `scripts/tests/`, so a worktree
 that has no CLI, or one that is not the pinned version, fails `just check` until
 `just install-quint` has run there.

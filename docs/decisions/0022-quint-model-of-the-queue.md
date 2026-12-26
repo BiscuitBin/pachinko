@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0022: A Quint model of the queue
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** Only numbers
+changed: `just check-quint`, gate 21 below, is now gate 16, and `just test-ci-changes`,
+gate 22 below, is now gate 17.
+
 > **Note of 2026-12-08.** T45 dropped joining ([decision 0027](0027-no-joining.md)), and
 > the model moved with the specification. Two passages below carry a dated note of their
 > own, "What is true by representation" and "Where the Allium is silent". Every other

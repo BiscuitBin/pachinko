@@ -17,6 +17,12 @@ requires: []
 > quoted `just verify-quint` run and the `scripts/shell_fences.py` guard. See
 > [Amendment of 2026-12-15: local Quint verification](#amendment-of-2026-12-15-local-quint-verification).
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The rule
+stands. `src/**` took the place of `crates/**`, `fuzz/**` and `tests/**` on the exempt list.
+`proptest-regressions/**` joined it: a failing property test writes its seed there, only
+`cargo` reads the seed back, and no Quint job runs `cargo test`. `just test-ci-changes`,
+gate 22 below, is now gate 17.
+
 ## Context
 
 CI verifies the Quint model across the `quint-part` matrix (26 legs at this ruling: 22 pass

@@ -20,6 +20,11 @@ requires: []
 the library and service clock and tick changes, the Python double changes, and the
 planned adjustments to the Quint series.
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The ruling
+stands and the code follows it: anchored monotonic, held at the queue's latest time. The
+library, the `Clock` trait and `SystemClock` that some passages name are gone, and the
+queue reads tokio's clock itself.
+
 ## Context
 
 [`pachinko.allium`](../specs/pachinko.allium) reads `now` in seventeen of its rules and

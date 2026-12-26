@@ -8,6 +8,11 @@ requires: []
 
 # Decision 0017: Mutation testing, benchmarks and fuzzing
 
+**Note, 2026-12-26 (superseded in part by [decision 0037](0037-one-crate-one-queue.md)).**
+The section on mutation testing stands. The benchmark, the fuzz crate, `just bench`, `just
+fuzz` and the `fuzz` workflow are gone, and a property test inside the crate walks the
+queue in their place, so neither a C++ compiler nor Rosetta is needed for them.
+
 ## Context
 
 Coverage records executed lines but cannot show whether assertions would notice a

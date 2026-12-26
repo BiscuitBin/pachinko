@@ -21,7 +21,7 @@ pub(crate) enum Refusal {
     },
     #[error(
         "rank {rank} equals the stored rank of record {} in pocket {}; a publish at the stored \
-         rank is rejected and changes nothing",
+        rank is rejected and changes nothing",
         Quoted(record_key),
         Quoted(pocket_key)
     )]

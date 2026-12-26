@@ -13,8 +13,8 @@ RUN pin=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml) \
     && { [ -n "$pin" ] && [ "$version" = "$pin" ]; } \
     || { printf 'Rust base image mismatch: pin=%s; image=%s\n' "$pin" "$have" >&2; exit 1; }
 COPY Cargo.toml Cargo.lock ./
-COPY crates/ crates/
-RUN cargo build --release --locked -p pachinko
+COPY src/ src/
+RUN cargo build --release --locked
 
 # gcr.io/distroless/cc-debian12:nonroot, resolved 2026-10-24 (UTC).
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS run

@@ -8,20 +8,20 @@ rust-version = "1.99"
 [dependencies]
 # Decision 0007: ureq is the blocking HTTP client every load-generator thread drives
 # `pachinko serve` with, one agent per thread. Plain HTTP to loopback: no TLS
-# feature. This unpublished crate is outside the workspace and pinned by
-# loadgen/Cargo.lock; it names no workspace crate.
+# feature. This unpublished crate stands apart from the server's and is
+# pinned by loadgen/Cargo.lock; it reaches the server only over HTTP.
 ureq = { version = "3.5.1", default-features = false }
 # Decision 0007: serde_json builds the request bodies and reads the replies as
 # values, without a derive.
 serde_json = "1.0.154"
 
-# An excluded crate cannot inherit the workspace's forbid levels.
+# A crate of its own inherits nothing, so it restates Cargo.toml's forbid levels.
 [lints.rust]
 unsafe_code = "forbid"
 non_ascii_idents = "forbid"
 
-# Invariant 6 also applies outside the workspace. Keep these levels aligned with
-# [workspace.lints.clippy] in Cargo.toml; excluded packages cannot inherit them.
+# Invariant 6 applies here too. Keep these levels aligned with [lints.clippy] in
+# the root Cargo.toml.
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }

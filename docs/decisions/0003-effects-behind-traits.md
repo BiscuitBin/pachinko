@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0003: Effects behind traits
 
+[Decision 0037](0037-one-crate-one-queue.md) supersedes this record. There is no library
+to own a trait: the queue reads tokio's clock and `uuid`'s random source itself, and a
+test pauses tokio's clock where it used to supply a fake.
+
 *Carried from libpawdoku's decision 0003 at `ccdd001`, itself carried from Pawdoku's decision 0002 at `78d03cdf`.*
 
 ## Context

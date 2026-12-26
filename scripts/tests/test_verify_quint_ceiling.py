@@ -2,7 +2,7 @@
 
 Run by scripts/check-quint.sh through `just check-quint` using pixi's Python.
 Standard library only; the live model is read through `just quint parse`, the
-pinned Quint CLI gate 21 typechecks with, as the runner reads it.
+pinned Quint CLI `check-quint` typechecks with, as the runner reads it.
 """
 
 import ast
@@ -118,7 +118,7 @@ def read_model_lists(path):
 
     `just quint parse`, then the helper's `lists`, so a type annotation, a local
     `val` or a comment reads as the runner reads it. The pinned Quint CLI is the
-    one gate 21 typechecks with; parse is offline.
+    one `check-quint` typechecks with; parse is offline.
     """
     with tempfile.TemporaryDirectory() as tmp:
         parsed = os.path.join(tmp, "model.json")

@@ -15,6 +15,10 @@ one owner task and HTTP/JSON.
 What stands in this record is its consequences on the effects boundary: the runtime
 belongs in `pachinko`, and `just effects` and the clippy bans keep it out of the library.
 
+**Note, 2026-12-26.** What stood here on the effects boundary no longer does: [decision
+0037](0037-one-crate-one-queue.md) joined the library and the service into one crate and
+removed `just effects`.
+
 ## Context
 
 The workspace holds a library and a service

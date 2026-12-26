@@ -12,6 +12,11 @@ requires: []
 > `.scratch/tickets/T71-review-tracing-research.md`; landed by
 > `.scratch/tickets/T70-trace-context-propagation.md`).**
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The ruling
+stands and is still not implemented. Where it names the library or the service's limits,
+it now lands in `src/queue/` and `src/http.rs`, and `--max-body-bytes` is the one limit
+left.
+
 ## Context
 
 On 2026-12-10 the maintainer asked how distributed traces should travel from publishers,

@@ -8,6 +8,12 @@ requires: []
 
 # Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON
 
+**Note, 2026-12-26 (superseded in part by [decision 0037](0037-one-crate-one-queue.md)).**
+The owner task and its two channels are replaced by a mutex inside `Queue`, the effect and
+store traits are gone, and so are the request timeout, the shutdown bound, the log and the
+limits on a payload and on a batch's rows. tokio, axum, HTTP/JSON, base64 payloads, the
+loopback default and branch A of open question 8 stand.
+
 This record supersedes [decision 0014](0014-service-runtime-deferred.md), which deferred
 the runtime until a specification named a surface the service exposes.
 

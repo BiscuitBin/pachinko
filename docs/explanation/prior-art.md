@@ -31,6 +31,12 @@ repositories across six standards and fifteen queues and brokers. No candidate w
 installed or run, and every statement about a product is that product's documentation or
 source as read on its stated date.
 
+> **This repository's own code has changed since.** Where the page says what `libpachinko`
+> or the service stored or accepted, it describes the library and service of the date
+> beside it, which [decision 0037](../decisions/0037-one-crate-one-queue.md) replaced on
+> 2026-12-26. A rank is still a signed 64-bit integer, and pockets still sit in one flat
+> ordered map.
+
 ## How to read the evidence
 
 Each claim about another system carries the grade of the reading behind it; this repository's own facts carry none and say so where they appear.

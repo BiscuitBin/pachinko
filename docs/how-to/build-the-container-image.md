@@ -17,11 +17,11 @@ From the repository root:
 
 ```sh
 just image
-docker run --rm pachinko:dev
+docker run --rm pachinko:dev --version
 ```
 
-The container prints `pachinko <version>` (the library's version, currently `0.1.0`)
-and exits 0. Inspect its configured user and entrypoint with:
+The container prints `pachinko <version>`, currently `pachinko 0.1.0`,
+and exits 0. With no argument the binary prints its usage and exits 2. Inspect its configured user and entrypoint with:
 
 ```sh
 docker image inspect pachinko:dev
@@ -31,12 +31,12 @@ Expect `Config.User` to be `nonroot:nonroot` and `Config.Entrypoint` to be
 `["/pachinko"]`. The final image contains the release binary and
 the glibc runtime from distroless Debian 12, with no Rust toolchain or shell.
 The build stage uses the official slim Bookworm Rust image at the exact toolchain
-pin, and `cargo build --release --locked -p pachinko`. Before building, it checks
+pin, and `cargo build --release --locked`. Before building, it checks
 the image's default compiler outside the project directory, so rustup cannot hide
 a stale base image by installing the project's new pin. Update the Rust base tag,
 its digest, `rust-toolchain.toml` and `rust-version` together.
 
-CI builds this Dockerfile, loads the image locally and runs it on every pull
+CI builds this Dockerfile, loads the image locally and runs it with `--version` on every pull
 request. Its `image` job joins the required `check` aggregate. Nothing pushes an
 image to a registry. [Decision 0015](../decisions/0015-container-image.md) explains
 why this foundation includes an image and why it uses distroless.
@@ -50,21 +50,20 @@ unreachable through a published port:
 ```sh
 docker run -d -p 8080:8080 --name pachinko pachinko:dev serve --listen 0.0.0.0:8080
 curl -i http://127.0.0.1:8080/readyz
-docker stop -t 15 pachinko
+docker stop pachinko
 ```
 
-Use `GET /readyz` as the health check: it answers 204 while serving and 503 while
-starting or stopping ([HTTP API](../reference/http-api.md#get-readyz)). The flags are in
+Use `GET /readyz` as the health check: it answers 204 from the moment the service
+listens ([HTTP API](../reference/http-api.md#probes)). The flags are in
 [Configuration](../reference/configuration.md#service-flags); the service reads no
 environment variable.
 
 `docker stop` sends SIGTERM and kills the process after its timeout, `-t`, ten seconds
-by default. The service needs up to twice `--shutdown-grace-ms` (the grace, then the
-bounded join after it), plus the longest command or tick the owner applies and the
-release of the queue's state, which you estimate from your own load. With the default
-grace of 5000 ms the two grace periods alone equal `docker stop`'s default, so pass a
-`-t` above it, as above, or a smaller grace; otherwise the container is killed
-mid-join.
+by default. The service stops accepting at once and exits when the open requests are
+answered, which it does not bound: a client that never finishes its request keeps the
+container running until that timeout kills it. Set `-t` to the longest you are willing to
+wait for a slow client. Either way the queue is in memory, so stopping the container
+loses it.
 
 ## Related pages
 

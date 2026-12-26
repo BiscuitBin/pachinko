@@ -25,7 +25,7 @@ repos:
         entry: just fmt-check
         language: system
         pass_filenames: false
-        files: ^((crates|fuzz|loadgen)/.*\.rs|rustfmt\.toml)$
+        files: ^((src|loadgen)/.*\.rs|rustfmt\.toml)$
 
       - id: toml-check
         name: taplo format and lint
@@ -39,7 +39,7 @@ repos:
         entry: just deps-unused
         language: system
         pass_filenames: false
-        files: ^(Cargo\.toml|crates/.*/Cargo\.toml|crates/.*\.rs)$
+        files: ^(Cargo\.toml|src/.*\.rs)$
 
       - id: validate-docs
         name: Documentation contract

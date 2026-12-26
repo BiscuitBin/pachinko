@@ -8,7 +8,7 @@ requires: []
 
 # Specifications
 
-The specifications under `docs/specs/` decide what libpachinko and pachinko do.
+The specifications under `docs/specs/` decide what pachinko does.
 Behaviour is written down in Allium before it is built. The handbook, code and tests
 answer to those specifications; when they disagree, the specification wins.
 [Decision 0002](../decisions/0002-specs-are-the-source-of-truth.md) records that choice.
@@ -40,11 +40,11 @@ lapses park the pocket until a publish revives it; superseded records and dead
 letters stay visible until they decay. It imports nothing, and
 [Terminology](../project/terminology.md) holds its words.
 
-`libpachinko` implements it, and the service serves it over HTTP. Empty diagnostics
-and findings say the module is valid, not that the library does any of it: the tests
-do, each tagged `// obligation:` or `scenario:` with the clause it proves, and
-[Testing](../reference/testing.md) catalogs the scenarios. A change to the root
-updates those tests and tags each new obligation. Behaviour that outgrows the root's Scope goes in a
+`src/queue.rs` implements it, and `src/http.rs` serves it over HTTP. Empty diagnostics
+and findings say the module is valid, not that the code does any of it: the tests
+do, each named after the rule or guarantee it proves, and
+[Testing](../reference/testing.md) says how they are laid out. A change to the root
+updates those tests. Behaviour that outgrows the root's Scope goes in a
 module it imports, with explicit boundaries so that each behaviour has an owner.
 
 Beside the root stands a Quint model of the queue, `quint/pachinko.qnt`. It is not a
@@ -93,7 +93,7 @@ A low count is normal for a settled module, but it is not a reason to hide uncer
 A specification does not choose a programming language, framework, storage
 mechanism or layout. It states what any implementation must satisfy.
 `AGENTS.md` governs how this repository builds that implementation, including the
-library's effects boundary and the quality gate.
+direction its modules depend in and the quality gate.
 
 ## Related pages
 

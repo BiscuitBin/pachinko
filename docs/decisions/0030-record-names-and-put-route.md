@@ -19,6 +19,12 @@ requires: []
 > `POST /records`) and [decision 0022](0022-quint-model-of-the-queue.md) (dated note for
 > Q8's Quint model additions).
 
+**Note, 2026-12-26 (amended by [decision 0037](0037-one-crate-one-queue.md)).** The
+grammar, the route and the order of the refusals stand. The message of an invalid name
+quotes both keys and no longer says which rule the name broke, `payload_too_large` and
+`too_many_rows` are gone with their limits, and the Rust names below are the old
+library's.
+
 ## Context
 
 `tickets/T53-pockets-as-object-storage.md` researched how Amazon S3, Google Cloud Storage,

@@ -10,12 +10,10 @@ requires: []
 
 The manifests write full `x.y.z` caret ranges, and `Cargo.lock` is the pin: committed and
 marked `linguist-generated`. Every recipe that builds, tests, lints or documents the
-workspace passes `--locked`, so it fails rather than rewrite the lockfile; `just
-deps-unused` does not pass the flag, and the snapshot recipes run `just lock-check` first
-and then run offline. This is [decision 0007](../decisions/0007-dependency-policy.md), a
-stated deviation from the games' exact-pin rule, because a library that writes `=1.2.3`
-poisons every downstream resolution: two crates pinning different patch releases of one
-dependency cannot be built together. The tools are the other way round: `pyproject.toml`
+code passes `--locked`, so it fails rather than rewrite the lockfile; `just
+deps-unused` does not pass the flag, because `cargo shear` takes none. This is
+[decision 0007](../decisions/0007-dependency-policy.md), a
+stated deviation from the games' exact-pin rule. The tools are the other way round: `pyproject.toml`
 pins each one exactly, and `pixi.lock`, committed beside it, records the resolution.
 Renovate reads the pins ([decision 0018](../decisions/0018-renovate.md)) and lists every
 pending move on its dependency dashboard, an issue in this repository. Nothing opens
@@ -48,16 +46,16 @@ than a `Justfile` recipe, and outside `just check`.
 
 | Group | What moves |
 | --- | --- |
-| `crates` | `Cargo.lock`, `fuzz/Cargo.lock` and `loadgen/Cargo.lock` within the caret ranges, or a range itself when a release falls outside it, which is the diff to read |
+| `crates` | `Cargo.lock` and `loadgen/Cargo.lock` within the caret ranges, or a range itself when a release falls outside it, which is the diff to read |
 | `github actions` | each remote action's SHA with its version comment, in the workflows and the `setup` action |
-| `rust toolchain` | `channel`, `rust-version` in the three manifests, and the `Dockerfile`'s build-stage `rust` tag and digest |
+| `rust toolchain` | `channel`, `rust-version` in the two manifests, and the `Dockerfile`'s build-stage `rust` tag and digest |
 | `distroless base` | the run stage's digest under its `nonroot` tag |
 | `pixi bootstrap` | `requires-pixi` in `pyproject.toml` and `pixi-version` in the `setup` action, together |
 | `cargo-nextest` | the pin in `pyproject.toml` and `nextest-version` in `.config/nextest.toml`, together |
 | `hook revs` | every hook SHA and comment in both prek configurations, but lychee's |
 | `quint` | the `@informalsystems/quint` pin in `tools/quint/package.json`, with `tools/quint/package-lock.json` relocked on the same branch |
 | one per pin | the other tool pins in `pyproject.toml`, each line of `tools.txt` and `tools-source.txt`, and the `biscuit-games-tooling` tag |
-| lock-file maintenance | the transitive closure of the lockfiles, in three pull requests: `Cargo.lock`, `fuzz/Cargo.lock` and `loadgen/Cargo.lock` together under the `crates` group, `pixi.lock`, and `tools/quint/package-lock.json` under the `quint` group |
+| lock-file maintenance | the transitive closure of the lockfiles, in three pull requests: `Cargo.lock` and `loadgen/Cargo.lock` together under the `crates` group, `pixi.lock`, and `tools/quint/package-lock.json` under the `quint` group |
 
 Major updates open in a pull request of their own beside their group's, because
 Renovate's `separateMajorMinor` is on and takes precedence over a group. A branch that
@@ -81,10 +79,10 @@ Five moves stay with you:
 
 A toolchain pull request is a prompt, not a finished change. clippy's lint set moves with
 the release, so a red `rust` job on that branch is often new lints, but the job runs
-formatting, tests, snapshots and documentation as well: read which step failed. For a lint
+formatting, tests and documentation as well: read which step failed. For a lint
 failure, check the branch out, run `just clippy`, fix what it finds and push. No manager
-reads the version the crate READMEs and the `Dockerfile`'s first comment repeat; update
-those on the same branch.
+reads the version the `Dockerfile`'s first comment repeats; update
+it on the same branch.
 `rust-version` moves only on a minor release; a patch release leaves `1.99` correct. All
 three places take their versions from the `rust` image's `-slim-bookworm` tags on Docker
 Hub, so the channel never moves to a release that has no image yet.
@@ -95,8 +93,8 @@ Hub, so the channel never moves to a release that has no image yet.
 just lock-check
 ```
 
-This runs `cargo update --workspace --locked --offline`, once for the workspace and once
-each with `--manifest-path fuzz/Cargo.toml` and `--manifest-path loadgen/Cargo.toml`, `pixi lock --check --offline --dry-run`,
+This runs `cargo update --workspace --locked --offline`, once at the root and once
+with `--manifest-path loadgen/Cargo.toml`, `pixi lock --check --offline --dry-run`,
 `npm ci --dry-run --offline --prefix tools/quint` for the Quint CLI's lock, and
 `scripts/check-apalache-pin.sh`, which fails unless the `quint=` line of
 `tools/quint/apalache.txt` is the Quint CLI version both npm files pin
@@ -126,9 +124,9 @@ sync on a warm cache and as not cached on a cold one.
 just sync
 ```
 
-This runs `cargo fetch --locked` for the workspace, for `fuzz/Cargo.toml` and for
-`loadgen/Cargo.toml`, and `pixi install --frozen`: all four lockfiles, exactly as committed, and it never rewrites
-any. The fifth lockfile, `tools/quint/package-lock.json`, is `just install-quint`'s
+This runs `cargo fetch --locked` at the root and for
+`loadgen/Cargo.toml`, and `pixi install --frozen`: three lockfiles, exactly as committed, and it never rewrites
+any. The fourth lockfile, `tools/quint/package-lock.json`, is `just install-quint`'s
 ([The Quint CLI](#the-quint-cli)). It reaches the network, so run it while the
 network is there, before the offline gates need the sources.
 
@@ -139,12 +137,12 @@ just lock            # relock after a manifest edit
 just lock-upgrade    # move every crate to the newest version its range admits
 ```
 
-`just lock` relocks the workspace and the excluded `fuzz/` and `loadgen/` crates against what the
+`just lock` relocks the root crate and the `loadgen/` crate against what the
 manifests state, then runs `pixi lock` and relocks `tools/quint/package-lock.json` with
 `npm install --package-lock-only`. It is not a no-op: a dependency whose range was
 edited, or that is new, resolves to the newest version its range admits, not to the
 version the range names.
-`just lock-upgrade` moves every crate in `Cargo.lock`, `fuzz/Cargo.lock` and `loadgen/Cargo.lock`,
+`just lock-upgrade` moves every crate in `Cargo.lock` and `loadgen/Cargo.lock`,
 transitive ones included, to the newest version its range admits, which under caret
 ranges changes plenty, runs `pixi update`, and runs `npm update --package-lock-only` over
 the Quint CLI's transitive packages. Every tool pin is exact, so that moves
@@ -153,23 +151,17 @@ move. Both recipes reach the network. Read every lockfile diff before accepting 
 
 ## Adding or upgrading a crate
 
-The one normal workspace dependency is still the service's path dependency on
-`libpachinko`, and libpachinko gains its first when the specifications define a domain
-that needs one. The first external dependencies are harnesses: divan and proptest,
-libpachinko's development dependencies for its benchmark and its invariant walk,
-libfuzzer-sys in the excluded `fuzz/` crate, and ureq and serde_json in the excluded
-`loadgen/` crate ([decision 0007](../decisions/0007-dependency-policy.md)).
+The dependencies and what each is for are in `Cargo.toml`, a comment above each
+([decision 0007](../decisions/0007-dependency-policy.md)). `loadgen/Cargo.toml` names its
+own.
 
-1. A version lives in one place: the root `Cargo.toml`'s `[workspace.dependencies]`
-   table, and a member crate names the dependency with `workspace = true`. Edit the range
-   there. The excluded `fuzz/` and `loadgen/` crates cannot inherit that table and name their
-   own, the exception decision 0007 records.
-2. Run `just lock`, then read the `Cargo.lock`, `fuzz/Cargo.lock` and `loadgen/Cargo.lock` diffs before
+1. Edit the range in the manifest of the crate that uses it.
+2. Run `just lock`, then read the `Cargo.lock` and `loadgen/Cargo.lock` diffs before
    accepting them.
 3. Run `just sync`, so the new sources are fetched while the network is there.
 4. Run `just deny`: licences, bans and sources, answered offline.
-5. Run `just deps-unused`. It runs cargo-shear, which fails on a dependency no crate
-   uses, so a dependency lands with the code that uses it, not before.
+5. Run `just deps-unused`. It runs cargo-shear, which fails on a dependency the crate
+   does not use, so a dependency lands with the code that uses it, not before.
 6. Run `just check`. A clippy or rustdoc upgrade usually surfaces new findings; fix them
    rather than pinning back, unless the finding is wrong for this project.
 7. Run `just audit` for security advisories. It needs the RustSec database over the
@@ -196,7 +188,7 @@ Two lists hold what conda-forge lacks, one `name@version` per line, and
 `just install-tools` reads both into `.tools/bin`, which Git ignores. It reaches the
 network, and skips a version already installed.
 
-- `tools.txt` (cargo-hack, cargo-release and cargo-fuzz today) is binary-only: its pass
+- `tools.txt` (cargo-release today) is binary-only: its pass
   never compiles (`--disable-strategies compile`), so a tool with no prebuilt binary
   fails loudly rather than building at bootstrap. Renovate resolves a `tools.txt` bump on
   crates.io, which does not prove the release archives this pass needs exist, so before
@@ -220,7 +212,7 @@ in `pyproject.toml` and an exact `pixi-version` on the `setup-pixi` step in
 
 ## The toolchain
 
-`channel` in `rust-toolchain.toml`, `rust-version` in the root and fuzz `Cargo.toml`, and
+`channel` in `rust-toolchain.toml`, `rust-version` in the root and loadgen `Cargo.toml`, and
 the `Dockerfile`'s build-stage `rust` tag move in Renovate's one `rust toolchain` pull
 request, `rust-version` only on a minor release. On its branch run `just
 install-toolchain`, then `just clippy`, because the lint set moves with the release and

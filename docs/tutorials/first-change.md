@@ -11,29 +11,26 @@ requires: []
 From a fresh clone to a green gate, through one small change you then put back. The
 first run downloads the pixi environment, a Rust toolchain, the tools `tools.txt` and
 `tools-source.txt` name, the Allium checker and the hook environments, so it needs the
-network, and it needs rustup, pixi, `just` and a C++ compiler installed first;
+network, and it needs rustup, pixi, `just` and a C compiler installed first;
 [Develop locally](../how-to/develop-locally.md) describes all four.
 The change is small on purpose; what matters is that it passes through every layer the
-repository has today: an item, the tests that state what it does, and the gate.
+repository has: the code, the test that states what it does, the page that documents it,
+and the gate.
 
 Start from a clean worktree: `git status --short` prints nothing. The last step puts the
 two files it changes back with `git restore`, which would also throw away any edit of
-yours already in `crates/pachinko/src/lib.rs` or `crates/pachinko/tests/binary.rs`.
+yours already in `src/main.rs` or `docs/reference/configuration.md`.
 
-## 1. Get the workspace running
+## 1. Get the repository running
 
 ```console
 just initialize
 just check
 ```
 
-`just initialize` installs the pixi environment from `pixi.lock`, installs the toolchain
-`rust-toolchain.toml` pins, refuses a cargo that is not rustup's, installs cargo-hack,
-cargo-release, cargo-fuzz and rustqual into `.tools/bin`, then the Allium checker, the
-Quint CLI and the Apalache and Rust evaluator it runs, and smolvm on macOS on Apple silicon alone, syncs the
-four Cargo and pixi lockfiles and installs the pre-commit hook, from the primary worktree
-only; a secondary worktree says so and skips that step. It never formats, stages,
-commits, tags or pushes. If it complains about a missing tool, read [Develop locally](../how-to/develop-locally.md).
+`just initialize` installs every pinned tool and the pre-commit hook. It never formats,
+stages, commits, tags or pushes. If it complains about a missing tool, read
+[Develop locally](../how-to/develop-locally.md), which also says what it installs.
 
 `just check` should end with this line. It is your baseline:
 
@@ -41,133 +38,80 @@ commits, tags or pushes. If it complains about a missing tool, read [Develop loc
 All checks passed and the worktree is unchanged.
 ```
 
-## 2. See the crate
+## 2. See the code
 
-```console
-just doc
-```
+Open `src/main.rs`. It reads the flags of `pachinko serve`, starts the queue, binds the
+listener and starts the ticker, the task that lapses leases and drops expired records.
+`src/http.rs` turns each request into one message to the queue, and `src/queue.rs` holds
+the queue itself. [Architecture](../explanation/architecture.md) tells the rest.
 
-Open `target/doc/pachinko/index.html` and follow `run`. Its source is
-`crates/pachinko/src/lib.rs`. `run` reads the command line: `serve [flags]` starts the
-HTTP service, and no argument calls the private `version`, which writes the line
-`pachinko <version>` to whatever writer it is given; the version is
-`libpachinko::version()`, the library's manifest version. The binary's `main`, in
-`crates/pachinko/src/main.rs`, calls `run` on standard output and `exit_code` on its
-result, and nothing else. `run` carries an example, and `just test-doc` runs every such
-example as a test. Your exercise changes the line `version` writes.
+Your exercise changes how often the ticker runs when nobody says: the default of
+`--sweep-ms`.
 
 ## 3. Read what decides the behaviour
 
 Open `docs/specs/pachinko.allium`. It is the root module: it declares the queue's
-entities, rules, surfaces and invariants, and every behaviour the library and the
-service implement is stated there before any code implements it. The version line is
-not the queue's behaviour, so no clause decides it. Three tests state it instead:
+entities, rules, surfaces and invariants, and every behaviour of the queue is stated there
+before any code implements it. Its `config` block gives five defaults, and `--sweep-ms` is
+not among them: how often a tick comes is the service's own choice, so no clause decides
+it. Two places state it instead:
 
-- `run_writes_the_name_and_the_library_version`, the unit test at the foot of
-  `crates/pachinko/src/lib.rs`, calls `run` on a `Vec<u8>` and compares what it wrote.
-- `the_binary_prints_its_line_and_exits_zero`, in `crates/pachinko/tests/binary.rs`,
-  runs the built binary as a user would and compares its standard output, its standard
-  error and its exit status.
-- The example in `run`'s doc comment, which `just test-doc` runs, calls `run` with no
-  argument and compares what it wrote.
-
-Read the three expected lines now. Each builds the line from `libpachinko::version()`,
-`format!("pachinko {}\n", libpachinko::version())`, so the tests hold whatever version
-the manifest states and the exercise works the same on any `main`.
+- `the_defaults_are_the_documented_ones`, a test at the foot of `src/main.rs`, compares
+  every flag's default with a number.
+- The table under
+  [Service flags](../reference/configuration.md#service-flags) documents it.
 
 ## 4. Change something
 
-In `crates/pachinko/src/lib.rs`, change the format string in `version` so the line
-reads `pachinko version <version>`:
+In `src/main.rs`, halve the default:
 
 ```diff
- fn version(out: &mut impl Write) -> Result<(), ServeError> {
--    writeln!(out, "pachinko {}", libpachinko::version())
-+    writeln!(out, "pachinko version {}", libpachinko::version())
-         .map_err(ServeError::io("writing the version"))
- }
+-    #[arg(long, default_value = "1000")]
++    #[arg(long, default_value = "500")]
+     sweep_ms: NonZeroU64,
 ```
 
-Leave the tests alone and run the suite. It should fail in three places, because three
-tests state the old line.
+Leave the test alone and run the suite. It should fail.
 
 ```console
 just test
 ```
 
-Each failure is an `assert_eq!` on bytes, so the assertion prints both sides as lists of
-numbers: `left` is what was written, `right` is what the test expected. The numbers are
-the bytes' values; 32 is a space and 10 the newline. When this page was written, at
-version 0.1.0, the unit test reported:
-
 ```text
-thread 'tests::run_writes_the_name_and_the_library_version' (455386462) panicked at crates/pachinko/src/lib.rs:107:9:
-assertion `left == right` failed
-  left: [112, 97, 99, 104, 105, 110, 107, 111, 32, 118, 101, 114, 115, 105, 111, 110, 32, 48, 46, 49, 46, 48, 10]
- right: [112, 97, 99, 104, 105, 110, 107, 111, 32, 48, 46, 49, 46, 48, 10]
+    thread 'tests::the_defaults_are_the_documented_ones' (2366) panicked at src/main.rs:132:9:
+    assertion `left == right` failed
+      left: 500
+     right: 1000
 ```
 
-`118, 101, 114, 115, 105, 111, 110, 32` after the first space is `version` and its
-space. The binary test fails with the same two lists at
-`crates/pachinko/tests/binary.rs`.
-
-You will likely see only the unit test's failure. `.config/nextest.toml` sets
-`fail-fast = true` for the default profile, so nextest stops starting tests after the
-first failure, and `just test` stops before the doctests. To see every nextest failure
-at once, run nextest without fail-fast; `pixi run` puts the pinned nextest on `PATH` as
-the `Justfile` does:
+`left` is what the code says and `right` what the test expected. `.config/nextest.toml`
+sets `fail-fast = true` for the default profile, so nextest starts no more tests after the
+first failure. To see every failure at once, turn that off; `pixi run` puts the pinned
+nextest on `PATH` as the `Justfile` does:
 
 ```console
-pixi run --frozen cargo nextest run --workspace --all-features --locked --no-fail-fast
+pixi run --frozen cargo nextest run --locked --no-fail-fast
 ```
 
-Its summary names both failures:
+A change that no test notices is either already covered or untested. Here the failure is
+the point: it shows that somebody promised the old value.
 
-```text
-     Summary [   0.632s] 236 tests run: 234 passed, 2 failed, 0 skipped
-        FAIL [   0.006s] (183/236) pachinko tests::run_writes_the_name_and_the_library_version
-        FAIL [   0.302s] (227/236) pachinko::binary the_binary_prints_its_line_and_exits_zero
-error: test run failed
-```
+## 5. Change the test and the page to match
 
-The third failure is the doctest, which nextest does not run. `just test-doc` runs it
-and reports the same two lists under `crates/pachinko/src/lib.rs - run (line 47)`.
-`pixi run --frozen cargo nextest run --help` lists the flag. Or fix the failure you see,
-run `just test` again, and the next appears.
-
-A change that no test notices is either already covered or untested. Here the failures
-are the point: they show the line is stated in three places, and where.
-
-## 5. Change the tests to match
-
-Update the expected line in all three tests, inserting `version` and a space after
-`pachinko`. In `crates/pachinko/src/lib.rs`, the unit test:
+Update the number in the test:
 
 ```diff
--            format!("pachinko {}\n", libpachinko::version()).as_bytes()
-+            format!("pachinko version {}\n", libpachinko::version()).as_bytes()
+-        assert_eq!(args.sweep_ms.get(), 1_000);
++        assert_eq!(args.sweep_ms.get(), 500);
 ```
 
-and the example in `run`'s doc comment:
-
-```diff
--/// assert_eq!(out, format!("pachinko {}\n", libpachinko::version()).as_bytes());
-+/// assert_eq!(out, format!("pachinko version {}\n", libpachinko::version()).as_bytes());
-```
-
-In `crates/pachinko/tests/binary.rs`:
-
-```diff
--        format!("pachinko {}\n", libpachinko::version()).as_bytes()
-+        format!("pachinko version {}\n", libpachinko::version()).as_bytes()
-```
-
-Run `just test` again. Every nextest test passes, then the doctests. In a real change,
-the prose in `run`'s and `version`'s doc comments, which names the line, and the crate
-docs would change in the same commit too: the
-behaviour, its tests and its documentation land together. For a behaviour the
+and the row in `docs/reference/configuration.md`, from `1000` (1 second) to `500` (half a
+second). No gate compares the page with the code, so this half is yours to remember: the
+behaviour, its test and its documentation land together. For a behaviour the
 specifications define, the clause moves first and the test is named for the clause it
 proves.
+
+Run `just test` again, and every test passes.
 
 ## 6. Run the whole gate
 
@@ -192,7 +136,7 @@ This was an exercise, so do not commit it. Restore the two files it changed and 
 the worktree is clean again:
 
 ```console
-git restore crates/pachinko/src/lib.rs crates/pachinko/tests/binary.rs
+git restore src/main.rs docs/reference/configuration.md
 git status --short
 ```
 
@@ -202,9 +146,9 @@ why `just check` comes first. Nothing is pushed until you ask for it.
 
 ## What you just touched
 
-An item, the three tests that state its output, and the gate. That is the whole loop;
-every change after this one is the same shape, and a change to the queue's behaviour
-starts by changing a rule in the specification module.
+A line of code, the test that states what it does, the page that documents it, and the
+gate. That is the whole loop; every change after this one is the same shape, and a change
+to the queue's behaviour starts by changing a rule in the specification module.
 
 ## Related pages
 

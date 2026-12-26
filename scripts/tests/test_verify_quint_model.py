@@ -1,4 +1,4 @@
-"""Offline unit tests for scripts/verify-quint-model.py and scripts/verify-quint.sh (gate 21, decision 0022).
+"""Offline unit tests for scripts/verify-quint-model.py and scripts/verify-quint.sh (the `check-quint` gate, decision 0022).
 
 Run by scripts/check-quint.sh through `just check-quint` using pixi's Python.
 Standard library only.
@@ -703,9 +703,9 @@ class Gate21UnittestGuardTests(unittest.TestCase):
             "import unittest\n"
             "class Other(unittest.TestCase):\n"
             "    def test_must_not_run_in_gate21(self):\n"
-            "        self.fail('gate 21 must not run non-Quint helper tests')\n"
+            "        self.fail('check-quint must not run non-Quint helper tests')\n"
         )
-        # Gate 21 runs only test_verify_quint*.py and skips unrelated files such as test_ci_quint_exempt.py.
+        # check-quint runs only test_verify_quint*.py and skips unrelated files such as test_ci_quint_exempt.py.
         ok = self.run_gate_snippet(
             {
                 "test_verify_quint_ceiling.py": passing_body,
