@@ -1,0 +1,5 @@
+[toolchain]
+# An exact stable release, bumped deliberately, so the clippy lint set does not move under CI.
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
