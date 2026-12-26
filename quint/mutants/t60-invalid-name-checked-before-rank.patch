@@ -1,0 +1,19 @@
+# mutant: publishRefusal checks valid_record_name before valid_rank, so a publish with an out-of-range rank and an invalid record name answers InvalidRecordName instead of RankOutOfRange
+# instance: pachinko_walk
+# property: PublishRefusals_RankOutOfRange
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -443,10 +443,10 @@
+   // `NoAnswer` for a publish no rule answers that is not a refusal of this
+   // contract (`awaitsDeferBehindHeldVersion` before QM07).
+   def publishRefusal(s: State, pocket_key: str, record_key: str, rank: int): Answer =
+-    if (not(valid_rank(rank)))
+-      RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+-    else if (not(valid_record_name(pocket_key, record_key)))
++    if (not(valid_record_name(pocket_key, record_key)))
+       InvalidRecordName({ pocket_key: pocket_key, record_key: record_key })
++    else if (not(valid_rank(rank)))
++      RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+     else if (s.records.keys().contains((pocket_key, record_key))) {
+       if (s.records.get((pocket_key, record_key)).rank == rank)
+         EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })

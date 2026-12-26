@@ -1,0 +1,14 @@
+# mutant: a release ends the lease and sends no Freed, so its records stay held
+# instance: pachinko_walk
+# property: OutstandingOnlyWhileLeased
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -594,7 +594,7 @@
+         leases: state.leases.replaceAt(lease, { ...state.leases[lease], status: LeaseReleased }),
+         pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketQueued }),
+       }
+-      val chain = freed(state, atBack(ended, pocket), lease)
++      val chain = { reached: atBack(ended, pocket), answered: false }
+       all {
+         state' = chain.reached,
+         fired' = Set(ReleaseRequeuesPocket).union(if (chain.answered) Set(RequeueUnsettledRecord) else Set()),

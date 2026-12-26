@@ -1,0 +1,21 @@
+# mutant: pachinko_walk sets max_pull_batch to 0 and init drops max_pull_batch >= 1 (models a start rule that forgets a bound)
+# instance: pachinko_walk
+# property: PullBatchPositive
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -319,7 +319,6 @@
+   // every lawful validity relation (all 125 over `pachinko_walk`'s 3 x 3 keys)
+   // with no dead start branch.
+   action init = all {
+-    max_pull_batch >= 1,
+     nondet drawn = tuples(pocketKeys, recordKeys).powerset().oneOf()
+     validNames' = drawn.filter(n => drawn.contains((n._1, "x"))),
+     state' = emptyDeployment,
+@@ -2133,6 +2132,6 @@
+     recordKeys = Set("x", "a", "k"),
+     ranks = Set(-9223372036854775809, -9223372036854775808, 0, 1, 9223372036854775807, 9223372036854775808),
+     pullLimits = Set(-1, 0, 1, 2, 3),
+-    max_pull_batch = 2
++    max_pull_batch = 0
+   ).*
+ }

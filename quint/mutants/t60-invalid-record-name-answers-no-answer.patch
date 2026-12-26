@@ -1,0 +1,14 @@
+# mutant: publishRefusal answers NoAnswer instead of InvalidRecordName when a publish's record name is invalid
+# instance: pachinko_walk
+# property: PublishRefusals_InvalidRecordName
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -446,7 +446,7 @@
+     if (not(valid_rank(rank)))
+       RankOutOfRange({ pocket_key: pocket_key, record_key: record_key, rank: rank })
+     else if (not(valid_record_name(pocket_key, record_key)))
+-      InvalidRecordName({ pocket_key: pocket_key, record_key: record_key })
++      NoAnswer
+     else if (s.records.keys().contains((pocket_key, record_key))) {
+       if (s.records.get((pocket_key, record_key)).rank == rank)
+         EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })

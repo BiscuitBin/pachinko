@@ -1,0 +1,14 @@
+# mutant: PullClaimsNothing answers NoPocketAvailable instead of NothingClaimed
+# instance: pachinko_walk
+# property: effect_PullClaimsNothing
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -554,7 +554,7 @@
+     } else if (guard_PullClaimsNothing(state, consumer, limit)) all {
+       state' = state,
+       fired' = Set(PullClaimsNothing),
+-      answer' = NothingClaimed({ consumer: consumer }),
++      answer' = NoPocketAvailable({ consumer: consumer }),
+     } else if (guard_PullWithinLease(state, consumer, limit)) {
+       val lease = activeLease(state, consumer)
+       val pocket = state.leases[lease].pocket

@@ -1,0 +1,17 @@
+# mutant: `oldest` starts at the second smallest position where more are queued than the batch takes
+# instance: pachinko_walk
+# property: OldestFirst
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -485,8 +485,9 @@
+         if (not(best.found) or s.records.get(r).position < s.records.get(best.at).position)
+           { found: true, at: r }
+         else best)
+-      if (index < n and first.found)
+-        { rest: taking.rest.exclude(Set(first.at)), batch: taking.batch.append(first.at._2) }
++      val skipping = records.size() > n
++      if (index < (if (skipping) n + 1 else n) and first.found)
++        { rest: taking.rest.exclude(Set(first.at)), batch: if (skipping and index == 0) taking.batch else taking.batch.append(first.at._2) }
+       else taking
+     }).batch
+ 

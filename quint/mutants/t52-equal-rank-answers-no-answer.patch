@@ -1,0 +1,14 @@
+# mutant: publishRefusal answers NoAnswer instead of EqualRank when a publish's rank equals the stored rank
+# instance: pachinko_walk
+# property: PublishRefusals_EqualRank
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -449,7 +449,7 @@
+       InvalidRecordName({ pocket_key: pocket_key, record_key: record_key })
+     else if (s.records.keys().contains((pocket_key, record_key))) {
+       if (s.records.get((pocket_key, record_key)).rank == rank)
+-        EqualRank({ pocket_key: pocket_key, record_key: record_key, rank: rank })
++        NoAnswer
+       else
+         NoAnswer
+     } else

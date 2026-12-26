@@ -1,0 +1,21 @@
+# mutant: a release requeues the held records of every active lease, each in its own pocket, where it requeues only its own lease's
+# instance: pachinko_walk
+# property: HeldSetStableUntilLeaseEnds
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -679,10 +679,11 @@
+   // lease has ended: one Freed for each record of the held set the lease had
+   // in `s`, each answered in the state the chain has reached.
+   pure def freed(s: State, ended: State, lease: int): Chain =
+-    held_records(s, s.leases[lease].pocket).fold({ reached: ended, answered: false }, (chain, r) =>
+-      if (guard_RequeueUnsettledRecord(chain.reached, lease, r._2))
+-        { reached: requeueUnsettledRecord(chain.reached, lease, r._2), answered: true }
+-      else chain)
++    s.leases.indices().filter(l => s.leases[l].status == LeaseActive).fold({ reached: ended, answered: false }, (outer, l) =>
++      held_records(s, s.leases[l].pocket).fold(outer, (chain, r) =>
++        if (guard_RequeueUnsettledRecord(chain.reached, l, r._2))
++          { reached: requeueUnsettledRecord(chain.reached, l, r._2), answered: true }
++        else chain))
+ 
+   // ---------------------------------------------------------------------------
+   // Steps

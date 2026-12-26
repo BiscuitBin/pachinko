@@ -1,0 +1,13 @@
+# mutant: a claim grants a lease without recording its id in last_lease_id
+# instance: pachinko_walk
+# property: LeaseIdsBelowLast
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -517,7 +517,6 @@
+       val lease_id = new_lease_id(state.last_lease_id)
+       val claimed = {
+         ...state,
+-        last_lease_id: lease_id,
+         leases: state.leases.append({ id: lease_id, pocket: pocket, consumer: consumer, status: LeaseActive }),
+         pockets: state.pockets.setBy(pocket, p => { ...p, status: PocketLeased }),
+       }

@@ -1,0 +1,62 @@
+# Local Quint verification path classes, read by `scripts/quint_needed.py`
+# through `just quint-needed` alongside untouched `scripts/quint-exempt-paths.txt`
+# (decision 0028, amended 2026-12-15).
+#
+# Format: LF-only UTF-8, no control characters or other line separators
+# anywhere (comments included). Blank lines and `#` comment lines are ignored.
+# Exactly two non-empty sections are required: `[run-local]` and `[defer-to-ci]`.
+# Every entry is either an exact repository-relative path or `dir/**`, matching
+# by whole path components, pairwise disjoint across `scripts/quint-exempt-paths.txt`,
+# `[defer-to-ci]` and `[run-local]`. Any unclassified path prints `verify-quint=true`
+# and fails gate 22's tracked-file completeness test (`just test-ci-changes`).
+
+[run-local]
+quint/**
+scripts/check-apalache-pin.sh
+scripts/check-quint-evaluator-pin.sh
+scripts/install-apalache.sh
+scripts/install-quint-evaluator.sh
+scripts/verify-quint-model.py
+scripts/verify-quint.sh
+tools/quint/**
+
+[defer-to-ci]
+# Shared infrastructure (verified by CI under T56; Justfile verify-quint pinned
+# by test; tools.txt and tools-source.txt left to review per decision 0028)
+.gitattributes
+.gitignore
+Justfile
+pixi.lock
+pyproject.toml
+tools-source.txt
+tools.txt
+
+# CI-only and non-verifier directories
+.config/**
+.github/**
+scripts/tests/**
+tools/quint-studio/**
+tools/smolvm/**
+
+# Non-Quint root configs
+.editorconfig
+.pre-commit-config.yaml
+.pre-commit-fix.yaml
+rust-toolchain.toml
+
+# Non-verifier scripts and classifier files
+scripts/check-effects.sh
+scripts/check-quint-studio-pin.sh
+scripts/check-quint.sh
+scripts/check-smolvm-pin.sh
+scripts/ci_quint_exempt.py
+scripts/diagrams.py
+scripts/initialize.sh
+scripts/install-quint-studio.sh
+scripts/install-smolvm.sh
+scripts/quint-exempt-paths.txt
+scripts/quint-local-paths.txt
+scripts/quint_needed.py
+scripts/shell_fences.py
+scripts/smolvm.sh
+scripts/studio.sh

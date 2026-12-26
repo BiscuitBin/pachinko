@@ -1,0 +1,22 @@
+# mutant: a claim counts a leased pocket as free, so a second consumer is handed a record of a leased pocket
+# instance: pachinko_walk
+# property: ExclusivePocket
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -191,7 +191,7 @@
+ 
+   // Pockets where status = queued.
+   pure def queued_pockets(s: State): Set[str] =
+-    s.pockets.keys().filter(p => s.pockets.get(p).status == PocketQueued)
++    s.pockets.keys().filter(p => s.pockets.get(p).status == PocketQueued or s.pockets.get(p).status == PocketLeased)
+ 
+   // ---------------------------------------------------------------------------
+   // Pocket order
+@@ -433,7 +433,6 @@
+     queued_pockets(s).size() > 0,
+     // let pocket = min_by(free, p => p.position)
+     // requires: pocket.status = queued
+-    s.pockets.get(frontPocket(s)).status == PocketQueued,
+     // let lease_id = new_lease_id(at, queue.last_lease_id)
+     // requires: lease_id > queue.last_lease_id
+     new_lease_id(s.last_lease_id) > s.last_lease_id,

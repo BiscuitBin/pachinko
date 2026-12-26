@@ -1,0 +1,14 @@
+# mutant: valid_record_name refuses valid names whose record key is "x", so a valid publish is answered by no rule
+# instance: pachinko_walk
+# property: PublishAnsweredByOneRule
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -371,7 +371,7 @@
+   // `PocketKeyValid`, `RecordNameValid`, `SupersededRecordNameValid`) read
+   // `validNames` directly rather than calling either predicate, so a mutant on
+   // either cannot carry those properties with it.
+-  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k))
++  def valid_record_name(p: str, k: str): bool = validNames.contains((p, k)) and k != "x"
+ 
+   def valid_pocket_key(p: str): bool = valid_record_name(p, "x")
+ 

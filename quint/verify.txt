@@ -1,0 +1,61 @@
+# The bounds just verify-quint checks each instance module of quint/pachinko.qnt at
+# (decision 0022). One line per instance: the module's name, one space,
+# max-steps=<n>. Every instance needs a line, and every line an instance. A later
+# change may raise a bound and never lowers one (shared rule 5 of the Quint model
+# series); one that cannot fit the CI job's time stops and asks. QM04 asked: from
+# an empty start the pass at 8 was estimated to overrun it, and on 2026-12-01 the
+# maintainer ruled 6 for pachinko_walk, the first bound lowered (decision 0022).
+# T45 asked: with joining gone a publish and a pull are enabled from the first
+# step, and the pass at 6 no longer fits the job. In one local run, checking
+# through step 5 took 29 minutes and the 6-step pass was stopped on its last
+# step after 90; the base's 6-step pass took about 17. Every trace the old model
+# answered spent at least one step on a join, so 5 steps reach everything 6
+# reached with the joins, and two active leases, which needed 7, need 4. On
+# 2026-12-08 the maintainer ruled 5 for pachinko_walk, the second bound lowered
+# (decision 0022 carries the note).
+pachinko_walk max-steps=5
+# The runs an instance's pass is cut into: the module's name, one space,
+# pass-shards=<n>. Optional, and 1 without a line. Under decision 0031 the recipe
+# cuts the properties by measured cost from `quint/costs.txt` (dearest
+# first to the lightest shard, with any unmeasured property counting as the
+# dearest listed property cost), so this changes the time and never what is checked.
+# Set to 10 on 2026-12-08 (QM18) from times measured on T45's model at 5 steps, so
+# each `quint-part` CI job finishes in under 20 minutes (decision 0022). Moving
+# this count moves the `quint-part` matrix in `.github/workflows/ci.yml` with it.
+# Raised to 16 on 2026-12-11 (T48): with 43 properties the positional cut at 10
+# put four of the dearest in one shard, whose CI job took 27.7 minutes. Each
+# property timed alone put the slowest shard at 16 lowest of the counts from 11
+# to 20 (decision 0022).
+# Raised to 22 on 2026-12-11 (T48, after T46's merge): with 44 properties and
+# T46's wider step a 16-shard CI job took 20.5 minutes. Each property timed alone
+# again put the slowest shard at 22 lowest of the counts from 17 to 25 (decision
+# 0022). Kept at 22 under T67 (2026-12-15, decision 0031): with 47 properties the
+# cost-aware cut lowers the slowest shard's sum from 431 s to 298 s; with T60's
+# 51 properties all measured (2026-12-17) it is still 431 s against 298 s.
+pachinko_walk pass-shards=22
+# The runs an instance's mutants are cut into: the module's name, one space,
+# mutant-shards=<n>. Optional, and 1 without a line for an instance that has
+# patches (an explicit line for an instance with no patch fails as more shards
+# than patches). Under decision 0031 (amended 2026-12-16) the recipe cuts each
+# instance's sorted mutant slugs by measured cost from `quint/costs.txt`
+# (dearest first to the lightest shard, with any unmeasured mutant counting as
+# the dearest listed mutant row of that instance, or 1 if that instance has no
+# measured mutant row), so changing the shard count
+# changes time and never the full roster checked. Set to 3 on 2026-12-12 (T56,
+# Stop 1 and Stop 2, implementing QM17): with 28 mutants taking 23 to 50 s each
+# in CI, one mutants leg took up to 1028 s and 3 shards split them 10, 9 and 9
+# well under the pass legs. Kept at 4 for QM23 on 2026-12-15 (R10, with 33
+# mutants after T52 and QM23): locally on the merged model, the shard holding
+# qm23-release-frees-other-leases took 545 s at 3 shards, 493 s at 4 and 557 s
+# at 5 (decision 0022). Kept at 4 under T67 (2026-12-16, decision 0031): the
+# cost-aware cut then put qm23-release-frees-other-leases alone (339 s locally;
+# 493 to 1011 s in CI) and split the other 32 across three shards summing to
+# 151, 140 and 151 s; with T60's 9 mutants measured (2026-12-17), it split the
+# other 41 into 203, 202 and 191 s. Kept at 4 under T81 (2026-12-18, decision
+# 0031 amendment): putting `release` first in `action step`'s `any` cut
+# `qm23-release-frees-other-leases` to 65, 76 and 80 s locally (80 s row,
+# dearest kept), so the 42 mutants sum to 676 s and the cost cut gives shards
+# summing to 169, 166, 176 and 165 s (8, 11, 12 and 11 patches), with
+# `qm23-release-frees-other-leases` no longer alone. Moving this count moves
+# the `quint-part` matrix in `.github/workflows/ci.yml` with it.
+pachinko_walk mutant-shards=4

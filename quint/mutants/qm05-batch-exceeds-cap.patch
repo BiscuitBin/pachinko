@@ -1,0 +1,23 @@
+# mutant: a pull hands out `limit` records, ignoring max_pull_batch
+# instance: pachinko_walk
+# property: OldestFirst
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -514,7 +514,7 @@
+   action pull(consumer: str, limit: int): bool =
+     if (guard_PullClaimsFrontPocket(state, consumer, limit)) {
+       val pocket = frontPocket(state)
+-      val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
++      val batch = oldest(state, queued_records(state, pocket), limit)
+       val lease_id = new_lease_id(state.last_lease_id)
+       val claimed = {
+         ...state,
+@@ -540,7 +540,7 @@
+     } else if (guard_PullWithinLease(state, consumer, limit)) {
+       val lease = activeLease(state, consumer)
+       val pocket = state.leases[lease].pocket
+-      val batch = oldest(state, queued_records(state, pocket), min(limit, max_pull_batch))
++      val batch = oldest(state, queued_records(state, pocket), limit)
+       // `lease.expires_at = at + config.lease_ttl` and `queue.latest = at` are
+       // not written yet: the model has no clock.
+       val chain = handed(state, pocket, batch)

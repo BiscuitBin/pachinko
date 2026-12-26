@@ -1,0 +1,13 @@
+# mutant: PublishNewKey drops valid_record_name(pocket_key, record_key), accepting an invalid record name into an existing pocket
+# instance: pachinko_walk
+# property: RecordNameValid
+--- a/quint/pachinko.qnt
++++ b/quint/pachinko.qnt
+@@ -390,7 +390,6 @@
+     // requires: valid_rank(rank)
+     valid_rank(rank),
+     // requires: valid_record_name(pocket_key, record_key)
+-    valid_record_name(pocket_key, record_key),
+     // let pocket = Pocket{key: pocket_key}
+     // requires: exists pocket
+     s.pockets.keys().contains(pocket_key),

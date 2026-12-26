@@ -1,0 +1,29 @@
+# Quint Studio's machine, shared by every worktree (decision 0024). scripts/studio.sh
+# adds each worktree's mounts (-v) and its host port (-p) as flags at machine create,
+# and refuses this file unless its settings are exactly the ones below (comments are
+# free, but change the machine's digest). No workload, no init and no auto-ports:
+# `just studio up` provisions a new machine and starts `serve` itself, by guest
+# commands, after its checks.
+
+# debian:trixie-slim, its linux/amd64 manifest (Debian 13.8), never the index digest,
+# which gave an arm64 guest under block_private (QS01 claim 16).
+image = "docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d"
+# The amd64 guest runs under Rosetta, with the CPU count and memory QS01 found usable.
+rosetta = true
+cpus = 4
+memory = 8192
+# Networking on, for the package snapshot and Studio's own traffic (ruling 2).
+net = true
+# No port is published but the one scripts/studio.sh passes with -p.
+auto_ports = false
+
+[network]
+# Asks smolvm to refuse the guest's traffic to private, internal and link-local
+# destinations; the public internet stays open (ruling 2).
+block_private = true
+# Adds the host's loopback and every IPv6 destination, public IPv6 included (ruling 7).
+# QS04 showed every IPv4 host address its control reached refused; the IPv6 entry was
+# accepted, but its effect was not observable on a network that gave the guest no IPv6
+# route, so scripts/studio.sh also refuses a guest with an IPv6 default route or a global
+# or unique-local IPv6 address before every serve.
+deny_cidrs = ["127.0.0.0/8", "::/0"]
