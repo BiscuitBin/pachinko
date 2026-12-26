@@ -2,29 +2,161 @@
 name = "pachinko"
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
-publish = false
+# The toolchain pin's major.minor (rust-toolchain.toml); it follows the pin.
+rust-version = "1.99"
 description = "A small in-memory work queue served over HTTP/JSON: exclusive leases on pockets of ranked records."
+license = "Apache-2.0"
+repository = "https://github.com/BiscuitBin/pachinko"
+homepage = "https://github.com/BiscuitBin/pachinko"
+authors = ["Steven Cutting"]
+readme = "README.md"
+keywords = ["pachinko", "queue", "service"]
+categories = ["command-line-utilities"]
+publish = false
 
+# Decision 0007: each dependency says what it saves; Cargo.lock is the pin.
 [dependencies]
+# Routes and extracts HTTP requests over tokio's listener; without it we hand-write
+# hyper glue. HTTP/1.1, JSON and tokio only: no form, query, ws or macros.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
-clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
-indexmap = "2.15.0"
+# Payloads are bytes and JSON has no byte type, so the wire carries them as base64.
+base64 = "0.23.1"
+# Parses the flags of `pachinko serve`, their ranges, defaults, help and usage errors.
+clap = { version = "4.6.10", default-features = false, features = [
+  "derive",
+  "error-context",
+  "help",
+  "std",
+  "usage",
+] }
+# Decodes the segments of `PUT /records/{*name}`; axum already brings it in.
+percent-encoding = "2.3.2"
+# Derives the request bodies' decoding and the names of the queue's outcomes.
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = { version = "1.0.157", features = ["raw_value"] }
-tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "time"] }
-uuid = { version = "1.30.0", features = ["v4", "serde"] }
+# Builds the reply bodies that axum's `Json` writes; axum already brings it in.
+serde_json = "1.0.157"
+# Derives the refusals' `Display` and `Error`.
+thiserror = "2.0.24"
+# The runtime: listener, signals, the ticker's timer and the monotonic clock that tests
+# pause.
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+# Lease ids: version 7 UUIDs that rise, from the crate's own `ContextV7`.
+uuid = { version = "1.30.0", features = ["v7"] }
 
 [dev-dependencies]
+# Drives random message sequences against the invariants and shrinks a failing one.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# `test-util` pauses and advances tokio's clock, so no test sleeps.
 tokio = { version = "1.55.0", features = ["test-util"] }
+# `ServiceExt::oneshot` sends one request to the router without a socket.
 tower = { version = "0.5.3", features = ["util"] }
 
+# Every level here is `warn` so a local build never breaks mid-edit; `just clippy`
+# passes `-D warnings`, which is where a warning becomes a failure. The `forbid` and
+# `deny` entries are the exceptions, each saying why it cannot wait for the gate, and
+# the one `allow` at the end turns a lint off.
 [lints.rust]
+# No unsafe code. `forbid`, so no attribute can lower it.
 unsafe_code = "forbid"
+# Identifiers stay ASCII so every name can be typed and searched; `forbid` because nothing
+# here has a reason to need an exception.
+non_ascii_idents = "forbid"
+# Every public item is documented; `just doc` builds the API reference from it.
+missing_docs = "warn"
+# Types are `Debug`.
+missing_debug_implementations = "warn"
+# A group, so `priority = -1` lets a single lint inside it be set apart.
+rust_2018_idioms = { level = "warn", priority = -1 }
+# Visibility is stated, never accidental:
+# no `pub` item that cannot be reached, no reachable type that cannot be named.
+unreachable_pub = "warn"
+unnameable_types = "warn"
+# Noise a reader has to see through: a path longer than it needs to be, a cast where
+# a coercion would do, a numeric cast to the type the value already has.
+unused_qualifications = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
 
-# A panic under the queue's lock would poison it and leave a server that answers /healthz
-# but nothing else. Abort instead; a supervisor restarts an empty queue.
+[lints.rustdoc]
+# A link that does not resolve, or resolves to a private item, is a broken page in
+# the API reference. Rustdoc lints run only under `cargo doc`; `deny` makes a plain
+# `cargo doc` fail, not only `just doc` with its `-D warnings`.
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+# The front page says what the crate is for.
+missing_crate_level_docs = "warn"
+# A stray backtick silently mangles the rendered page.
+unescaped_backticks = "warn"
+
+[lints.clippy]
+# Groups take `priority = -1` so the single lints below override their members.
+pedantic = { level = "warn", priority = -1 }
+# The cargo group checks the package manifest.
+cargo = { level = "warn", priority = -1 }
+# Nursery lints, enabled one by one because the nursery group is not stable enough
+# to take whole: a function that can be `const` is, and a type names itself `Self`.
+missing_const_for_fn = "warn"
+use_self = "warn"
+# Restriction lints from here to cognitive_complexity; that group is never enabled
+# whole, so each is named. The panicking shortcuts: service code returns errors instead.
+# clippy.toml lifts unwrap_used, expect_used and panic in test code; unreachable,
+# todo and unimplemented have no test exemption and stay in force there.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
+todo = "warn"
+unimplemented = "warn"
+# No debugging output left behind, and no printing: only `main.rs` writes to standard output
+# and standard error, through `std::io`.
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# Public enums and structs are `#[non_exhaustive]`; a binary crate exports none.
+exhaustive_enums = "warn"
+exhaustive_structs = "warn"
+# A lint is silenced only by `#[expect(lint, reason = "...")]`, which
+# fails once the lint stops firing, never by `allow`. The gate rejects an outer
+# `#[allow]` and any `allow` without a reason; an inner
+# `#![allow(..., reason = "...")]` passes both lints, so review enforces the
+# rule for that form.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+# Layout: unit tests sit in a `#[cfg(test)]` module, and a module with children is
+# `foo.rs` beside `foo/`, never `foo/mod.rs`. Under this rule clippy 1.99's
+# restriction lint `definition_in_module_root`, which polices `mod.rs` contents, has
+# nothing to police, so it is not enabled.
+tests_outside_test_module = "warn"
+mod_module_files = "warn"
+# Determinism: iterating a hash container visits elements in an unspecified order.
+# clippy.toml's `disallowed-types` bans the std hash containers outright.
+iter_over_hash_type = "warn"
+# `.to_owned()` says what `.to_string()` on a `&str` hides: a copy, not formatting.
+str_to_string = "warn"
+# Floating point: a literal that cannot be represented exactly, and an `==` against
+# a float constant, are both silent precision bugs.
+lossy_float_literal = "warn"
+float_cmp_const = "warn"
+# An inherent method and a trait method with the same name make a call ambiguous to
+# a reader.
+same_name_method = "warn"
+# A function too tangled to review; clippy.toml sets the threshold.
+cognitive_complexity = "warn"
+# A cargo-group lint turned off: cargo-deny's bans.multiple-versions owns this check
+# and shows which crates pull in each version, so the lint would only repeat it.
+multiple_crate_versions = "allow"
+
+# A panic in the middle of a message could leave the queue half changed, so it ends the process:
+# the queue is in memory, and a supervisor restarts it empty and whole.
 [profile.dev]
 panic = "abort"
+
+# Fat LTO and one codegen unit trade build time for a smaller, faster binary.
 [profile.release]
+codegen-units = 1
+lto = "fat"
 panic = "abort"
+
+# Light optimisation keeps the property test fast.
+[profile.test]
+opt-level = 1
