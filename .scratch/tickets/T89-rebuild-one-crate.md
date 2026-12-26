@@ -90,7 +90,7 @@ status_out=$(git status --short) && [ -z "$status_out" ]; echo "exit $?"
 
 ## Hand-back notes
 
-These notes were written at `963c67c` with uncommitted changes. No baseline `just check`
+The work is in three commits: `208952a`, `963c67c` and `ff2ca22`. No baseline `just check`
 was recorded for this ticket.
 
 ### Reviews
@@ -99,29 +99,25 @@ was recorded for this ticket.
   the wire and simplicity, a fixer settled their findings, and a verifier read the result.
   Their reports were scratch files and are not in the repository. Decision 0037 records
   the behaviour they left standing.
-- **T89-2** (step 5): not run.
+- **T89-2** (step 5): two reviewers read the uncommitted diff over `963c67c`, one for the
+  truth of the handbook and one for the gates. They raised sixteen findings; fifteen were
+  fixed and a verifier confirmed each, and the sixteenth is the frozen `rust-change`
+  description under Open points. Their reports were scratch files too.
 
 ### Gates
 
-`just check`, at `963c67c` with uncommitted changes, passes gates 1 to 16 and stops at
-gate 17:
+`just check` at `ff2ca22`:
 
 ```text
-AssertionError: Lists differ: ['scripts/check-effects.sh'] != []
-error: recipe `test-ci-changes` failed on line 622 with exit code 1
-exit 1
-```
+==> just check-clean
+bg-project-check clean "$1"
+The worktree matches the check baseline.
 
-The test lists files with `git ls-files`, and the deletion of `scripts/check-effects.sh`
-was not staged. The same tree, but for these notes, committed in a scratch copy, passes:
-
-```text
-     Summary [   0.290s] 73 tests run: 73 passed, 0 skipped
 All checks passed and the worktree is unchanged.
 exit 0
 ```
 
-That commit is not in this repository, so the run at the real commit is still owed.
+`git status --short` printed nothing after it.
 
 ### `just verify-quint`
 
@@ -132,8 +128,8 @@ differ from `2ea0c5f`.
 
 ## Open points
 
-- **The status stays `todo`** until step 5 has run, the work is committed and the
-  verification is quoted at that commit.
+- **The status stays `todo`** until `just verify-quint` has run where it can and the
+  maintainer has read decision 0037's choices.
 - **`just verify-quint` is owed and has not run.** See the notes above.
 - **Decision 0037's choices** are in force but unruled; its "Choices to overrule" lists
   them for the maintainer.
