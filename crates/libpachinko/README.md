@@ -1,5 +1,14 @@
 # libpachinko
 
+Today `libpachinko` is a stub crate exporting only `version()`, while the MVP is rebuilt
+from the specification.
+
+> **Status: not implemented.** The code this page describes was removed on 2026-12-29
+> ([decision 0037](../../docs/decisions/0037-clean-slate.md)). It is kept as design input
+> for the MVP. Where it and
+> [`docs/specs/pachinko.allium`](../../docs/specs/pachinko.allium) disagree, the
+> specification wins.
+
 One queue of pockets: publishers publish keyed records with a rank into pockets, and
 a consumer leases one pocket at a time and pulls its oldest records. The library
 performs no effect; `docs/specs/pachinko.allium` defines the behaviour.

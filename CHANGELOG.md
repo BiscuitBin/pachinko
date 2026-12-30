@@ -303,6 +303,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Removed
 
+- The Rust implementation of `libpachinko` (its queue, tests, benches and third-party
+  dependencies) was removed for a clean slate before the MVP (decision 0037); the crate
+  now holds a stub exposing only `version()`.
 - BREAKING: `SettleOutcome` is removed (decision 0025 and `tickets/T51-answers.md`);
   `Queue::ack` and `Queue::nack` return `Result<Timestamp, LeaseActionError>`.
 - BREAKING: joining, by decision 0027. `Queue::publisher_joins` and
@@ -471,6 +474,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Removed
 
+- The HTTP/JSON service implementation of `pachinko` (its server, tests, `loadgen/`,
+  `fuzz/` and third-party dependencies) was removed for a clean slate before the MVP
+  (decision 0037); the crate now holds a stub `run()` and binary that print
+  `pachinko <version>` and exit.
 - BREAKING: `SettleReply` and the `{"outcome": "acked"}` / `{"outcome": "nacked"}`
   reply fields on ack and nack, replaced by `{"expires_at": <ms>}`.
 - BREAKING: the join routes, `POST /publishers/{publisher_id}` and

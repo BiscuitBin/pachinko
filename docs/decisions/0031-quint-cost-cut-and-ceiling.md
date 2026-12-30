@@ -8,6 +8,8 @@ requires: []
 
 # Decision 0031: Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI
 
+> **Status: superseded by [decision 0037](0037-clean-slate.md) (2026-12-29).**
+>
 > **Status: accepted (ruled 2026-12-15 under `tickets/T67-quint-leg-ceiling.md`, Stop 1).**
 > Supersedes [decision 0022](0022-quint-model-of-the-queue.md)'s positional cut for pass
 > shards and records how decision 0022's 20-minute per-job ceiling is enforced in CI.

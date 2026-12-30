@@ -18,23 +18,25 @@ repository that was already green.
 
 ## What it does
 
-`libpachinko` holds one queue of pockets. Publishers publish keyed, ranked records into
-pockets, each pocket holding one record per key with a higher rank superseding in place;
-a consumer leases one pocket at a time, pulls its oldest records in bounded batches and
-acks, nacks, renews or releases them under the lease; a lease that lapses returns its
-pocket to the queue, and superseded records and dead letters decay after their TTLs.
-`pachinko serve` serves that queue as an HTTP/1.1 JSON API on tokio, one owner task
-holding it in memory ([HTTP API](../reference/http-api.md)); with no argument the binary
-writes `pachinko <version>`. Everything else in the repository holds the code to one
-standard: the full Rust gate, coverage, the effects check, the specification checks, the
-handbook's checks and the API reference.
+`libpachinko` is being rebuilt from `docs/specs/pachinko.allium` as one queue of pockets.
+Publishers publish keyed, ranked records into pockets, each pocket holding one record per
+key with a higher rank superseding in place; a consumer leases one pocket at a time, pulls
+its oldest records in bounded batches and acks, nacks, renews or releases them under the
+lease; a lease that lapses returns its pocket to the queue, and superseded records and
+dead letters decay after their TTLs. The implementation was removed on 2026-12-29 for a
+clean slate before the MVP ([decision 0037](../decisions/0037-clean-slate.md)); today
+`libpachinko` exports `version()`, the `pachinko` binary writes `pachinko <version>` and
+exits, and nothing is served yet. [HTTP API](../reference/http-api.md) keeps the removed
+service's HTTP/1.1 JSON design as input for the MVP. Everything else in the repository
+holds the code to one standard: the full Rust gate, coverage, the effects check, the
+specification checks, the handbook's checks and the API reference.
 
 What the library does will be stated first in `docs/specs/`, one rule at a time, and
 built second ([decision 0002](../decisions/0002-specs-are-the-source-of-truth.md)); see
 [Specifications](../explanation/specifications.md). Today `docs/specs/` holds one
-module, `pachinko.allium`, which specifies the domain, and the library and the service
-implement it. A behaviour that no module states is not the library's yet, however obvious
-it looks; the module's open questions mark the decisions no code may answer yet.
+module, `pachinko.allium`, which specifies the domain; both crates are stubs until the
+MVP is built from it. A behaviour that no module states is not the library's yet, however
+obvious it looks; the module's open questions mark the decisions no code may answer yet.
 
 ## What it deliberately does not do
 

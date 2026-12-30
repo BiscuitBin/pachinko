@@ -17,11 +17,10 @@ features, the build a user of the crate gets.
 `.config/nextest.toml` names the minimum nextest version it needs (the pin itself is in
 `pyproject.toml` and `pixi.lock`) and holds the profiles: the default one
 stops at the first failure, and a `ci` profile, which runs everything and writes a JUnit
-report, is there for a job that wants one; no recipe selects it today. Divan is the
-library’s development dependency for benchmarks, and proptest drives the queue's
-invariant walk, as a development dependency only. Insta, the snapshot crate, arrives
-with the first test that needs it, as a development dependency only, with the note that
-[decision 0007](../decisions/0007-dependency-policy.md) asks for beside its range.
+report, is there for a job that wants one; no recipe selects it today. Insta, the snapshot
+crate, arrives with the first test that needs it, as a development dependency only, with
+the note that [decision 0007](../decisions/0007-dependency-policy.md) asks for beside its
+range.
 
 ## Layout
 
@@ -30,7 +29,7 @@ Tests live in three places, and each is deliberate.
 | Where | What |
 | --- | --- |
 | `#[cfg(test)] mod tests` at the foot of a module | Unit tests of that module, with access to its private items. |
-| `crates/libpachinko/tests/*.rs` and `crates/pachinko/tests/*.rs` | Integration tests: the crate as a caller sees it, through its public API only. |
+| `crates/<crate>/tests/*.rs` | Integration tests: the crate as a caller sees it, through its public API only. |
 | `///` examples on public items | Doctests: each example compiles and runs as a test. |
 
 Unit tests live in the module they test. This departs from the games' rule that tests are
@@ -38,26 +37,17 @@ never colocated with the code: in Rust a unit test can reach a private item only
 inside its module, and [Decision 0009](../decisions/0009-rust-quality-gate.md) records
 the deviation.
 
-libpachinko's integration tests are the queue suite under `tests/queue/`,
-`tests/records_contract.rs` and the guard `tests/testing_feature.rs`, which "Tests from
-the specifications" describes.
 `crates/pachinko/tests/binary.rs` is the binary test: it runs the built service as a user
 would, through the path Cargo hands it as `CARGO_BIN_EXE_pachinko`, and asserts that the
-process exits zero, prints `pachinko`, a space, `libpachinko::version()` and a newline,
-and writes nothing to standard error. The file opens with an `#![expect]` of `clippy::tests_outside_test_module` and its
-reason, because an integration test file is its own test module.
+process exits zero and prints `pachinko`, a space, `libpachinko::version()` and a
+newline. The file opens with an `#![expect]` of `clippy::tests_outside_test_module` and
+its reason, because an integration test file is its own test module.
 [Run the binary test](../how-to/test-and-debug.md#run-the-binary-test) says how to run it
 and how it divides from the unit test beside `run`.
 
 A helper shared between two files under `tests/` would be compiled into each, and each
 would report the functions it does not call as dead code. So each file carries the few
 helpers and fixtures it uses, and the snapshot tests, once there are any, share one file.
-
-The property test persists no regression file. Its runner is seeded, with
-`failure_persistence: None`, so a red run never writes a `proptest-regressions/` file
-into a worktree that a read-only recipe is checking for changes, and every run draws the
-same cases. A failure is reproduced from the shrunk case the output prints: the list of
-steps, which a scratch test can replay through the same walk.
 
 ## Conventions
 
@@ -81,17 +71,18 @@ test can fail loudly while the library cannot.
 
 ## Tests from the specifications
 
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
+
 A specification's clauses are what the tests prove.
 `just plan-spec <module>` prints, as JSON, the test obligations the Allium checker
 derives from one module under `docs/specs/`: what each rule, invariant, transition and
 surface clause would have a test for. It plans that one file and reads no import. The
 list is a suggestion for a ticket's test list, not a gate: nothing asserts on it and it
 sits outside `just check`. [Work with the specifications](../how-to/work-with-the-specs.md)
-covers the workflow. The design itself, rather than the code, is checked by the Quint
-model through `just verify-quint` (and in CI, `just verify-quint-part` across `quint-part`
-and `just verify-quint-join` in `quint`), which `just check` does
-not run; [decision 0022](../decisions/0022-quint-model-of-the-queue.md) says what a green
-run proves and what it does not.
+covers the workflow.
 
 The tests of `docs/specs/pachinko.allium` follow one layout.
 
@@ -194,6 +185,12 @@ These rules hold for every module the specifications add.
   would pass that divides them between files by what each proves.
 
 ## Scenario catalog
+
+> **Status: not implemented.** The code and tests this section describes were removed on
+> 2026-12-29 ([decision 0037](../decisions/0037-clean-slate.md)) and can be read at commit
+> `2ea0c5f`. The catalog is kept as design input for the MVP. Where it and
+> [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the specification
+> wins.
 
 The 115 scenarios, each with the one library test whose `// scenario:` tag pins it,
 found by `rg -n 'scenario: S0NN'`, and for the twenty-one `wire` scenarios the test that
@@ -402,7 +399,7 @@ outside the recipes are ignored.
 writing a snapshot or pending file. The snapshot gate also rejects a `.snap` file no
 test refers to. It runs the entire suite through cargo-insta with nextest and every
 feature, so every reference is seen. cargo-insta cannot pass `--locked` to nextest;
-the snapshot recipes validate all five locks first and run cargo-insta offline.
+the snapshot recipes validate both locks first and run cargo-insta offline.
 
 A changed snapshot asks whether the change was intended. The person who changed it reads
 the diff, reviews pending snapshots through `just snapshots-review` at a terminal, and
@@ -414,96 +411,24 @@ explains the commands in order.
 
 ## Benchmarks
 
-`just bench` runs two divan benches over libpachinko, with every feature. `version` is
-the harness's smoke bench over `libpachinko::version()`. `workloads` runs the queue's
-five workloads, W1 to W5, at 10, 1,000 and 100,000 pockets:
-
-| Workload | One sample |
-| --- | --- |
-| W1 publish | 10,000 publishes of fresh keys, round-robin over the pockets |
-| W2 supersede | 10,000 publishes of each pocket's one key at its rank plus one |
-| W3 pull 16, ack, release | up to 1,000 cycles of a pull with limit 16, 16 acks and a release |
-| W4 publish with every fifth op a consume step | up to 1,000 rounds of four publishes and one W3 cycle |
-| W5 pull then lapse on tick | up to 1,000 cycles of a pull, the fake clock past `lease_ttl`, and a tick |
-
-Each sample runs over one `Queue<MemoryRecords, FakeClock, CountingLeaseIds>` with
-`Config::default()`, payloads of 64 bytes and the pockets pre-created. divan's
-`with_inputs` builds the queue and the sample's publications outside the timed region.
-Every call's result passes through `divan::black_box`, and each sample asserts the
-outcomes it expects. The unit of one op is one library call on the queue, and divan's
-`ItemsCount` counter turns the table's throughput column into ops per second. The bench's
-doc comment gives each workload's call count and cycle bound. It also notes that W5's
-clock step is timed but not counted. Extra Cargo options may follow the recipe.
-[Decision 0019](../decisions/0019-service-runtime-tokio-and-http.md#evidence-from-the-mvp)
-records the figures.
+`just bench` runs `cargo bench --workspace --all-features --locked --bench '*'` with any
+extra Cargo options passed through. No benchmark target is present while the crates are
+stubs ([decision 0037](../decisions/0037-clean-slate.md)); the previous workload timings
+are recorded in
+[decision 0019](../decisions/0019-service-runtime-tokio-and-http.md#evidence-from-the-mvp).
 
 Timings depend on the machine and its load, so benchmarks run manually and never in CI
-or `just check`. Clippy still compiles the bench targets in the gate.
-
-## Load generation
-
-`just loadgen <workload>` runs the load generator in the excluded `loadgen/` crate,
-`pachinko-loadgen`, against a `pachinko serve` that is already running. It speaks HTTP
-only and names no workspace crate. Each client is a std thread with its own `ureq`
-agent, so it has its own keep-alive connection. The clients run a closed loop: send, read
-the whole reply, parse it, count it, send the next. The workloads are `publish`
-(single-record `PUT`, C=64), `batch` (batch publish, b=256 at C=8 by default), `consume`
-(an untimed fill, then pull, ack each, release, C=64), `mix` (half the clients publish,
-half consume) and `lapse`, the lapse probe. Run `just loadgen --help` for the flags and
-their defaults. The fill runs before the timed window, and each run's ids
-carry the process id and a nonce, so two runs against one service never collide.
-
-A run fails closed. A reply counts only when its status is 2xx and its body parses and
-carries the outcome the workload expects. Anything else is an error, and the run prints
-it. A run with any error prints no rate, and the process exits non-zero, so a refused
-connection or a 404 route can never produce a number. In `consume`, a `no_pocket`
-inside the window ends that consumer's loop. The `lapse` run fails in four
-cases: the probe pocket is not the front, no batch landed before `expires_at`, the claim
-takes more than 60 s, or the queue still holds a pocket after the drain.
-
-The recipe runs `cargo run --locked` against `loadgen/Cargo.lock`, which `just lock-check`
-checks beside the workspace, fuzz, pixi and Quint CLI lockfiles and the Apalache, evaluator, smolvm and Quint Studio pins. The gates `fmt-check` and `clippy` cover the crate
-by `--manifest-path`, as they cover `fuzz/`. `loadgen/Cargo.toml` copies the root lint
-table, so keep it aligned. `just test-loadgen` runs the crate's own unit tests, which
-`just test` cannot reach, and CI's `loadgen` job runs them; they are not a gate in
-`just check`. Nothing runs the load generator itself, because timings measure the
-machine.
-
-## Fuzzing
-
-`just fuzz` runs the `smoke` target for 300 seconds; `just fuzz smoke 20` selects a
-shorter run. Compilation is additional time. The target feeds arbitrary bytes to a
-local UTF-8 round-trip check and calls the library’s version function. It is a harness
-smoke test, with no claim about a domain parser. A panic fails the run and writes a
-reproducer under `fuzz/artifacts/smoke/`.
-
-The recipe uses the pinned stable toolchain with `--sanitizer none`; it does not need
-nightly and provides no sanitizer instrumentation. It checks the locks before running
-cargo-fuzz offline, since cargo-fuzz cannot take `--locked`. Run `just sync` after a
-lock update. `fuzz/` is excluded from the workspace, has its own committed lockfile and
-repeats the workspace’s unsafe-code and non-ASCII-identifier forbid levels and Clippy
-policy. Keep the copied lint levels aligned with the root table. The existing
-`fmt-check`, `clippy` and `lock-check` recipes reach it by `--manifest-path`, as do the
-matching format, fix, sync and lock operations. libfuzzer-sys compiles C++, so the gate
-needs Xcode command-line tools on macOS or a C++ compiler such as `g++` on Linux.
-The cargo-fuzz 0.13.2 macOS binary is x86 only and needs Rosetta 2 on Apple silicon;
-the recipe selects the native rustc host triple explicitly.
-
-The separate `fuzz.yml` workflow runs weekly and by hand, for 300 seconds per target,
-with crash artifacts uploaded on failure. It is outside the required CI aggregate.
-Corpora, crash artifacts, coverage output and builds are ignored; reproducer files must
-be promoted to regression tests when domain targets arrive. See
-[decision 0017](../decisions/0017-mutation-bench-and-fuzz.md) for the scope and tradeoffs.
+or `just check` ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.md)). Clippy
+compiles any bench target added to the workspace in the gate.
 
 ## What the current suite proves
 
 | Suite | Covers |
 | --- | --- |
-| In-module tests, `crates/libpachinko/src/lib.rs` | `the_version_is_the_manifests`: `version` returns the version the manifest states. |
-| Doctests | The example on `libpachinko::version`, which asserts the same value from outside the crate. |
-| In-module tests, `crates/pachinko/src/lib.rs` | `run_writes_the_name_and_the_library_version`: `run` writes `pachinko`, the library's version and a newline into a buffer. |
-| `crates/libpachinko/tests/queue/invariants.rs` | `every_invariant_holds_after_every_step_of_any_walk`: over 512 seeded walks every step's outcome and post-state are the ones the rules predict from the state before it, and all 48 invariants, `TimeNeverDecreases`, the declared transitions and the `Consuming` guarantees on batches, the held set, marks and lease ids (`LeaseIdsNeverReused`) hold after every step. `the_walk_reaches_every_state_and_every_outcome`: the same walks reach every pocket and record state, every outcome and refusal of every trigger, every row of the reconciliation at a lease's end by release and by lapse, branch A on each lease action, an idle tick, and a renew, a release and a tick with the clock behind the queue's `latest` time. |
-| `crates/pachinko/tests/binary.rs` | `the_binary_prints_its_line_and_exits_zero`: the built binary exits zero, prints that line on standard output and writes nothing to standard error. |
+| In-module tests, `crates/libpachinko/src/lib.rs` | `version_is_the_manifest_version`: `version()` returns the version the manifest states (`CARGO_PKG_VERSION`). |
+| Doctests | The example on `libpachinko::version`, which asserts `!libpachinko::version().is_empty()` from outside the crate. |
+| In-module tests, `crates/pachinko/src/lib.rs` | `run_writes_the_version`: `run` writes `pachinko`, the library's version and a newline into a buffer and returns `Ok`. |
+| `crates/pachinko/tests/binary.rs` | `binary_prints_the_version`: the built binary exits zero and prints `pachinko <version>\n` on standard output. |
 
 ## Related pages
 

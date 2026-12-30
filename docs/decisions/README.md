@@ -53,6 +53,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0031](0031-quint-cost-cut-and-ceiling.md) | Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI |
 | [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: carry per-version trace context untouched, no service spans |
 | [0036](0036-work-orders-under-scratch.md) | Work orders live under .scratch/ |
+| [0037](0037-clean-slate.md) | A clean slate before the MVP |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -73,6 +74,10 @@ pass and mutant shards (amended 2026-12-16) and enforces decision 0022's 20-minu
 per-job ceiling in CI at 1170 s. Decision 0036 amends decision
 0028's sentence on the `shell-fences` hook's scope so it keys on
 `^\.scratch/tickets/.*\.md$` while the other series under `.scratch/` stay outside it.
+Decision 0037 supersedes decisions 0021, 0022, 0024 and 0031, supersedes decision 0028
+except for the base-change guard and the `shell-fences` hook, supersedes decision 0017
+in part (removing fuzzing and load generation), and removes the implementation of
+decision 0019 while its rulings stand.
 Two recipes in the gate list decision 0009 records have records of their own: decision
 0012 holds gate 7, `just metrics`, and decision 0008 holds gate 8, `just effects`.
 
@@ -130,7 +135,10 @@ implemented (T71, ruled 2026-12-18; landed by T70).
 Decision 0036 records moving `tickets/` to `.scratch/tickets/` so every work order shares
 one home under `.scratch/`, keeping tool scope unchanged and amending decision 0028's
 sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).
-The next decision is 0037 (0034 is reserved by T52
+Decision 0037 records removing the Rust implementations, the Python double, the Quint
+model and its tooling, `loadgen/`, `fuzz/` and every third-party crate dependency to start
+from a clean slate before merging to `main` and building the MVP (ruled 2026-12-29).
+The next decision is 0038 (0034 is reserved by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one

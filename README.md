@@ -6,17 +6,18 @@ A small work queue, written in Rust and served over HTTP/JSON, that hands each c
 an exclusive lease on one *pocket* of records at a time, and lets a higher-ranked version
 of a record replace the one still waiting.
 
-**Status: early, pre-1.0.** Publishers publish keyed, ranked records into pockets; a
-higher rank supersedes the waiting record in place. A consumer pulls under a lease on one
-pocket, then acks, nacks, renews or releases. A lease left alone lapses, its pocket keeps
-its place in the queue, and repeated lapses park the pocket until a publish adds or raises a record in it.
-Superseded records and dead letters are kept for 12 hours by default, then decay. It does
-not persist anything yet: the queue lives in memory and a restart loses it. It has no
-authentication or TLS and listens on `127.0.0.1:8080` by default. One deployment is one
-queue. Superseded records and dead letters cannot be read back; who reads them is an open
-question. Neither crate is published to crates.io.
+**Status: clean slate before the MVP.** The project is being rebuilt from its Allium
+specification ([`docs/specs/pachinko.allium`](docs/specs/pachinko.allium)), and nothing is
+served yet ([decision 0037](docs/decisions/0037-clean-slate.md)). Both crates are stubs
+while the specification merges and the MVP is built; neither crate is published to
+crates.io.
 
 ## How it works
+
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](docs/decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](docs/specs/pachinko.allium) disagree, the
+> specification wins.
 
 Publishers put keyed, ranked records into pockets, and each consumer works through one
 pocket at a time under an exclusive lease.
@@ -118,21 +119,11 @@ apply
 ## Run it
 
 ```console
-$ cargo run -p pachinko --locked -- serve
-listening on 127.0.0.1:8080
-$ curl -s -X PUT http://127.0.0.1:8080/records/tenant-a/k1 \
-    -H 'content-type: application/json' \
-    -d '{"rank": 1, "payload": "aGVsbG8="}'
-{"outcome":"created"}
-$ curl -s -X POST http://127.0.0.1:8080/consumers/c1/pull \
-    -H 'content-type: application/json' -d '{"limit": 10}'
-{"outcome":"batch","lease_id":"019a5d3b-6c40-74c3-98c4-dc0c0c073800","pocket_key":"tenant-a","expires_at":1762501066784,"records":[{"record_key":"k1","rank":1,"payload":"aGVsbG8="}]}
+$ cargo run -p pachinko --locked
+pachinko 0.1.0
 ```
 
-Run the curl calls from a second terminal; if port 8080 is taken, `--listen 127.0.0.1:0`
-picks a free port and prints it. [Test and debug](docs/how-to/test-and-debug.md#run-the-service)
-adds the lease read and the health check, and
-[Build the container image](docs/how-to/build-the-container-image.md) packages the service.
+[Build the container image](docs/how-to/build-the-container-image.md) packages the binary.
 
 ## Using pachinko
 

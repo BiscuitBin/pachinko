@@ -8,6 +8,8 @@ requires: []
 
 # Decision 0024: A project-managed machine for Quint Studio
 
+> **Status: superseded by [decision 0037](0037-clean-slate.md) (2026-12-29).**
+
 ## Context
 
 [Decision 0021](0021-project-managed-quint-cli.md) left Quint Studio, Informal Systems'
@@ -199,7 +201,7 @@ supply a new release with an old release's expanded templates, from its `.smolvm
 `Library/Caches/smolvm/`, and with an old database; the templates are read from smolvm's
 source, and the upgrade was not run. Whoever moves the pin purges first,
 with the old install in place; a worktree that receives a moved pin installs it, deletes
-its machines and purges. [Maintain dependencies](../how-to/maintain-dependencies.md#moving-the-smolvm-pin)
+its machines and purges. Maintain dependencies ("Moving the smolvm pin")
 gives both orders.
 
 ### The guest's access
@@ -260,7 +262,7 @@ reaches a later test, and unless it holds exactly those four keys, once each: `u
 prints `tools/quint-studio/studio.txt: <key>: <reason>` and never reads the clock, so its
 answer does not change from day to day. It proves the pin's form, not that the hash is
 any build's. No Renovate manager reads the file; it is moved by hand, as
-[Maintain dependencies](../how-to/maintain-dependencies.md#quint-studio) describes.
+Maintain dependencies ("Quint Studio") describes.
 
 The pin names 0.3.0, reviewed on 2026-11-30. QS01 ran 0.2.11; by the time QS03 pinned,
 `stable/latest` had moved to 0.3.0. The maintainer reviewed 0.3.0 in two ways: a static
@@ -362,7 +364,7 @@ installer.
 Machine state now lives outside the worktree, and deleting a worktree leaves it behind.
 `just smolvm-purge` removes it from its own worktree, and `--orphan` removes it once the
 worktree is gone; each marker names its worktree, so an orphan can be traced.
-[Develop locally](../how-to/develop-locally.md#smolvm) says how. Lock entries and the
+Develop locally ("smolvm") says how. Lock entries and the
 parents stay for good unless removed by hand. Even `just smolvm --version` makes the
 state. smolvm's sparse templates beside the binary, of 10 GB and 20 GB apparent size,
 and its image caches in the state, take disk.
@@ -491,8 +493,8 @@ back. The guest's extraction stamp records which AppImage the extraction came fr
 compares it with the pin but does not hash the extracted tree again, so a change made to
 the tree inside the guest is not seen. When the launcher refuses every call, as with a
 failing stamp or a busy lock, a refused `up` cannot stop the machine: it says the
-machine may still be serving and names `just studio stop`. [Run Quint
-Studio](../how-to/run-quint-studio.md) is the procedure.
+machine may still be serving and names `just studio stop`. The removed page "Run Quint
+Studio" is the procedure.
 
 QS05 wires agents to Studio's MCP server by a launcher, `just studio mcp`, a command
 Claude Code starts and talks to on standard input and output. It checks this worktree's
@@ -506,8 +508,8 @@ nothing: when `CLAUDE_PROJECT_DIR`, which Claude Code sets for the server, is un
 names another directory than the worktree it runs in; when the machine or its state is
 absent, the machine is not running, or `serve` is not running as `up` started it; when
 the machine was made from other inputs; when a lock is busy; and when any other check
-fails. A refusal of the launcher's is passed on as it is. [Run Quint
-Studio](../how-to/run-quint-studio.md#connect-claude-code) quotes the lines.
+fails. A refusal of the launcher's is passed on as it is. The removed page "Run Quint
+Studio" ("Connect Claude Code") quotes the lines.
 
 The configuration is per session, by the maintainer's ruling:
 `claude --mcp-config '{"mcpServers":{"quint-studio":{"command":"just","args":["studio","mcp"]}}}'`
@@ -613,6 +615,6 @@ publishing Studio itself with a checksum, which would reopen QS03's pin.
 - [Decision 0021: A project-managed Quint CLI](0021-project-managed-quint-cli.md)
 - [Decision 0011: Tool manager](0011-tool-manager.md)
 - [Develop locally](../how-to/develop-locally.md)
-- [Run Quint Studio](../how-to/run-quint-studio.md)
+- Run Quint Studio (removed in [decision 0037](0037-clean-slate.md))
 - [Maintain dependencies](../how-to/maintain-dependencies.md)
 - [Security model](../explanation/security-model.md)

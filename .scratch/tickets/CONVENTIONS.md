@@ -191,9 +191,7 @@ As L `tickets/CONVENTIONS.md` §2 "Maintainer prerequisites": rustup installed a
 `~/.cargo/bin/cargo` first on `PATH`; pixi 0.81.0 or newer; any just; gh authenticated
 with access to `BiscuitBin`. If an agent's shell finds `~/.pixi/bin/cargo` first, every
 command is prefixed `PATH="$HOME/.cargo/bin:$PATH"`. docker is a prerequisite for
-`just image` only (T13, §12 claim 9). Since T16, `just check` also needs a C++ compiler,
-because libfuzzer-sys compiles C++ when `just clippy` builds the fuzz crate, and
-`just fuzz` on Apple silicon needs Rosetta 2 (`docs/how-to/develop-locally.md`).
+`just image` only (T13, §12 claim 9).
 
 ## 3. Target repository tree (exact paths and owners)
 
@@ -700,16 +698,14 @@ at `ccdd001`, with these changes:
   in-progress run on `main`, as L's does, by the maintainer's choice of the same day.
 
 The required check is `check`, the aggregate job, from T01 onward and never anything
-else. Every unconditional gate job (`changes`, `rust`, `coverage`, `deny`, `documents`,
-`image`, `loadgen`) must succeed; under decision 0028, `quint-part` and `quint` may both
-be skipped only on a `pull_request` where `changes` succeeded with output `quint=false`,
-and any other skip (including a skipped `changes` or only one Quint job skipped) fails
-`check`. A new gate job must both join `check`'s `needs` and add its own `!= 'success'`
-line to `check`'s `if:` expression, and branch protection stays unchanged. In wave 2,
-T13's `image` job joined `needs`, because a Dockerfile that no longer builds is a broken
-service; T14's `semver` job (a report on pull requests, as L's draft argues), the
-scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` never do.
-`audit` is never in `needs`.
+else. Every gate job (`rust`, `coverage`, `deny`, `documents`, `image`) must succeed, and
+a run started by a pull-request base-branch change fails in `check`'s first step
+(decision 0028, carried forward by decision 0037). A new gate job must both join
+`check`'s `needs` and add its own `!= 'success'` line to `check`'s `if:` expression, and
+branch protection stays unchanged. In wave 2, T13's `image` job joined `needs`, because a
+Dockerfile that no longer builds is a broken service; T14's `semver` job (a report on pull
+requests, as L's draft argues), the scheduled `mutants.yml`, and the tag-triggered
+`release.yml` never do. `audit` is never in `needs`.
 
 ## 11. Rules for tickets and lanes
 
@@ -782,28 +778,8 @@ scheduled `mutants.yml` and `fuzz.yml`, and the tag-triggered `release.yml` neve
 - **Quoted evidence names its commit.** Each quoted output is headed by the commit it ran
   at (`git rev-parse --short HEAD`, plus "with uncommitted changes" when that is true). A
   rebase, a merge of `main` or a §14 fix round after a quote makes it stale: rerun it and
-  replace it, with one carve-out for `just verify-quint` (below). CI evidence names the run
-  URL and the commit the run tested, which for a pull request is the merge commit, not the
-  branch head.
-- **The Quint verification.** Local `just verify-quint` is owed in a ticket's steps and
-  Verification block only when `just quint-needed` prints `verify-quint=true`
-  (`docs/decisions/0028-ci-quint-exempt-paths.md`, amended 2026-12-15). Every non-comment
-  line in an in-scope `.scratch/tickets/*.md` `sh` or `bash` fence that runs the exact recipe
-  `just verify-quint` (not `-part`, not `-join`, not inside a single-quoted argument) must
-  use the canonical one-line conditional so empty output, a crash or a non-zero exit never
-  reads as a skip and the exit status printed is `just verify-quint`'s real one (enforced by
-  the `shell-fences` hook through `scripts/shell_fences.py`, which checks whatever paths it
-  is passed; the hook's `files:` key in `.pre-commit-config.yaml` scopes it to
-  `.scratch/tickets/*.md` and not the other series under `.scratch/`, updated on 2026-12-17
-  under decision 0036):
-  `if v=$(just quint-needed branch <base>) && [ "$v" = "verify-quint=false" ]; then echo "verify-quint: not owed"; else just verify-quint; fi; echo "exit $?"`
-  (or `tree <commit>`, with the suffix omitted, `; echo "exit $?"`, or
-  `; rc=$?; echo "verify-quint: exit $rc"` as literal text). A quoted green
-  `just verify-quint` run at commit `C` stands for a later tree (across a §14 fix round,
-  base merge, rebase or sibling branch, with no ancestry test) when two verdicts are
-  quoted: `just quint-needed tree HEAD` printed `verify-quint=false` beside the run at `C`
-  (with no Quint input edited while `verify-quint` ran), and `just quint-needed tree <C>`
-  prints `verify-quint=false` on the later tree.
+  replace it. CI evidence names the run URL and the commit the run tested, which for a
+  pull request is the merge commit, not the branch head.
 - **Checks fail closed.** A failed read, a timeout or an empty pipe is never a pass.
   Quoted output shows each command's exit status. A check that passes by printing
   nothing is preceded by a positive control: the unfiltered command, run alone, exits 0

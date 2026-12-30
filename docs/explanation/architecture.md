@@ -29,15 +29,19 @@ package fields every crate inherits, and the `[workspace.lints]` table every cra
 into. `Cargo.lock` beside it is the pin
 ([decision 0007](../decisions/0007-dependency-policy.md)).
 
-`crates/libpachinko` is the library. It holds the domain `docs/specs/pachinko.allium`
-defines, in the modules [The library](#the-library) lists. A module may use only what its
+`crates/libpachinko` is the library. Today it is a stub exporting `version()`, until the
+MVP is built from `docs/specs/pachinko.allium`
+([decision 0037](../decisions/0037-clean-slate.md)); [The library](#the-library) keeps the
+design of the removed implementation as input for the MVP. A module may use only what its
 specification imports, in the direction
 [Layering and dependency direction](layering.md) describes;
 [Specifications](specifications.md) explains why the specification comes first.
 
 `crates/pachinko` is the service. It depends on `libpachinko` and nothing else, and
-`libpachinko` never depends on it. `src/lib.rs` holds `run()`, `src/main.rs` holds the
-binary's one-line `main`, and `tests/binary.rs` runs the built binary as a user would.
+`libpachinko` never depends on it. Today it is a stub: `src/lib.rs` holds `run()`,
+`src/main.rs` holds the binary's one-line `main`, and `tests/binary.rs` runs the built
+binary as a user would. [The service](#the-service) keeps the removed service's design as
+input for the MVP.
 
 ## A std library
 
@@ -66,11 +70,12 @@ read the environment or spawn a thread, and it will hand each implementation to 
 library through the library's trait. The library never learns which implementation it
 was given.
 
-Two traits exist: the clock and the lease-id source, described in
-[The library](#the-library). Further traits arrive with the specifications that name
-the effects: a specification change that needs another effect brings its trait, its fake
-and the service's implementation together
-([decision 0003](../decisions/0003-effects-behind-traits.md)).
+No effect trait exists in the stub today
+([decision 0037](../decisions/0037-clean-slate.md)). The removed implementation defined
+two, the clock and the lease-id source, kept as design in [The library](#the-library).
+Effect traits arrive with the specifications that name the effects: a specification
+change that needs an effect brings its trait, its fake and the service's implementation
+together ([decision 0003](../decisions/0003-effects-behind-traits.md)).
 
 Standard input and output are not on the list. The service writes its line to standard
 output, and nothing bans the library from writing to a writer it is handed.
@@ -135,6 +140,11 @@ unless every ban fires there and none fires on `crates/pachinko`.
 checks in order.
 
 ## The library
+
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
 
 `libpachinko` implements `docs/specs/pachinko.allium` behind three surfaces, one for
 each kind of reader: the crate root for the caller who drives a queue, one public module
@@ -294,6 +304,11 @@ or print it, and a new field or variant must not break a caller that matched on 
 old ones. `AGENTS.md` states this as invariant 3.
 
 ## The service
+
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
 
 `pachinko serve` is an HTTP/1.1 JSON server over one in-memory queue, built as
 [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) decided. `main` makes

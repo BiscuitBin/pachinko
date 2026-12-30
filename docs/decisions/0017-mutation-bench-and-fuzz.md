@@ -8,6 +8,9 @@ requires: []
 
 # Decision 0017: Mutation testing, benchmarks and fuzzing
 
+> **Status: superseded in part by [decision 0037](0037-clean-slate.md) (2026-12-29).**
+> Fuzzing and load generation are removed; mutation testing and `just bench` stand.
+
 ## Context
 
 Coverage records executed lines but cannot show whether assertions would notice a

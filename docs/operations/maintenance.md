@@ -33,31 +33,22 @@ fifteen minutes, raise the workflow's thirty-minute timeout before it becomes a 
 
 **Monthly.** Move the dependency pins, one kind at a time, as
 [Maintain dependencies](../how-to/maintain-dependencies.md) describes. `just lock-upgrade`
-moves all five lockfiles within the manifests' constraints — `Cargo.lock`,
-`fuzz/Cargo.lock` and `loadgen/Cargo.lock` within the caret ranges, `pixi.lock` beneath
-the exact tool pins, and `tools/quint/package-lock.json` beneath the Quint CLI's exact
-pin; run `just check` and commit all five. A tool pin itself moves in `pyproject.toml`, then
-`pixi update <name>`, then `pixi.lock` is committed; the Quint CLI's moves in
-`tools/quint/package.json`, then `just lock`, and the Apalache pin in
-`tools/quint/apalache.txt` and the evaluator pin in `tools/quint/evaluator.txt` are
-reviewed against it, since gate 2 fails until they are, as
-[The Quint CLI](../how-to/maintain-dependencies.md#the-quint-cli) describes. The smolvm pin,
-`tools/smolvm/smolvm.txt`, moves by hand, with this worktree's machine state purged
-first, as [Moving the smolvm pin](../how-to/maintain-dependencies.md#moving-the-smolvm-pin)
-describes. A line in `tools.txt` or
-`tools-source.txt` moves in Renovate's pull request once approved on the dashboard, and
-takes effect at the next `just install-tools`; a `tools-source.txt` line moves one release
-at a time, with `just check` run on each, because rustqual is a gate. A hook `rev` or a
-GitHub Action SHA moves with its version comment beside it, in Renovate's `hook revs` or
-`github actions` pull request once approved; lychee's rev and `LYCHEE_VERSION` move by
-hand.
+moves both lockfiles within the manifests' constraints — `Cargo.lock` within the caret
+ranges and `pixi.lock` beneath the exact tool pins; run `just check` and commit both. A
+tool pin itself moves in `pyproject.toml`, then `pixi update <name>`, then `pixi.lock` is
+committed. A line in `tools.txt` or `tools-source.txt` moves in Renovate's pull request
+once approved on the dashboard, and takes effect at the next `just install-tools`; a
+`tools-source.txt` line moves one release at a time, with `just check` run on each,
+because rustqual is a gate. A hook `rev` or a GitHub Action SHA moves with its version
+comment beside it, in Renovate's `hook revs` or `github actions` pull request once
+approved; lychee's rev and `LYCHEE_VERSION` move by hand.
 
 **Monthly.** Run `just check-links-online`. It is not part of the gate because it needs
 the network, so external links rot silently until someone looks.
 
 **Per toolchain release.** Renovate's `rust toolchain` pull request moves `channel` in
 `rust-toolchain.toml`, the `Dockerfile`'s build-stage `rust` tag and, on a minor release
-only, `rust-version` in the root, fuzz and loadgen `Cargo.toml`; all of them take their versions
+only, `rust-version` in the root `Cargo.toml`; all of them take their versions
 from the `rust` image's `-slim-bookworm` tags, so the toolchain waits for its image. On
 that branch run `just install-toolchain`, then `just clippy` before anything else:
 clippy's lint set moves with the release, and a lint that is new under `-D warnings`
@@ -121,13 +112,7 @@ may instead tag the existing 0.1.0 without a bump; omit `patch` during preparati
    dependent constraint update and the lockfile. No test names a version: the library's
    tests compare `version()` with its manifest, and the service's tests build their
    expected line from `libpachinko::version()`, so a bump of either crate needs no test
-   edit. cargo-release does not see the fuzz crate, which sits outside the workspace, so
-   after a library bump `fuzz/Cargo.lock` still names the old version and `lock-check`
-   fails the locked gate. Run `just lock`, which reaches the network, commit the
-   refreshed `fuzz/Cargo.lock` on the release branch, and run `just check` again before
-   pushing ([decision 0007](../decisions/0007-dependency-policy.md)). The excluded
-   `loadgen/` crate needs no such refresh: it names no workspace crate, so its
-   `loadgen/Cargo.lock` does not move with a library bump.
+   edit.
 4. Separately authorize the branch push and opening the pull request. Merge only after
    the required `check` passes. The release commit must reach main through that pull
    request. No tag is made on the release branch.

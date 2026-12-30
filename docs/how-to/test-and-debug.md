@@ -27,12 +27,6 @@ INSTA_UPDATE=no cargo nextest run -p pachinko --all-features --locked -E 'test(r
 INSTA_UPDATE=no RUST_BACKTRACE=1 cargo nextest run -p libpachinko --all-features --locked -E 'test(name)'
 ```
 
-Without `--all-features` libpachinko's integration suites compile to nothing, and a run
-of the whole crate fails on `the_testing_feature_is_on`, the guard
-[Testing](../reference/testing.md#tests-from-the-specifications) describes. A filter
-that selects other tests leaves the guard out, and then nothing says the suites did not
-run.
-
 The doctests run through cargo, not nextest, and narrow the same way:
 
 ```console
@@ -51,12 +45,9 @@ Framework configuration and conventions are described in
 
 `crates/pachinko/tests/binary.rs` runs the built service as a user would. Cargo builds
 the `pachinko` binary before it runs that crate's integration tests and hands the test
-its path as `CARGO_BIN_EXE_pachinko`. The tests assert that the binary with no argument
-exits zero, prints `pachinko`, a space, `libpachinko::version()` and one newline, and
-writes nothing to standard error; that `serve --bogus 1` exits 1 with
-`pachinko: usage: unknown flag --bogus`; and that `serve --listen 127.0.0.1:0` announces
-its address, answers `GET /healthz` with `ok` there, and exits 0 on SIGTERM and on
-SIGINT within a bounded wait. Run them alone with:
+its path as `CARGO_BIN_EXE_pachinko`. `binary_prints_the_version` asserts that the binary
+exits zero and prints `pachinko`, a space, `libpachinko::version()` and one newline. Run
+it alone with:
 
 ```console
 INSTA_UPDATE=no cargo nextest run -p pachinko --all-features --locked --test binary
@@ -66,13 +57,15 @@ The version line has two tests: the unit test beside `run` in
 `crates/pachinko/src/lib.rs` writes into a buffer, and the binary test reads the real
 standard output. A change to the line fails both, and both are updated together, as
 [Make your first change](../tutorials/first-change.md) walks through. When only the
-binary test fails, the fault is between `run` and the process: `main.rs`, its exit
-status, the signal handling, or something written to standard error. The wire tests in
-`crates/pachinko/tests/http.rs`, `batch_publish.rs` and `record_names.rs` start the server
-in-process instead; run them with `--test http`, `--test batch_publish` or `--test record_names`
-in place of `--test binary`.
+binary test fails, the fault is between `run` and the process: `main.rs` or its exit
+status.
 
 ## Run the service
+
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
 
 Start the service on a free port; it prints the address it bound:
 
@@ -135,7 +128,7 @@ Once a test takes one:
    and names the snapshot. These recipes leave no pending file.
 2. Read the diff and decide whether the interface change was intended. Keep the
    behaviour's asserting tests green; the snapshot establishes no correctness.
-3. For an intended change, run `just snapshots-accept`. It checks all five locks, reruns
+3. For an intended change, run `just snapshots-accept`. It checks both locks, reruns
    all unit and integration tests with every feature and accepts pending snapshots
    without prompting. It also deletes a `.snap` file no test refers to, such as one a
    renamed or removed test left behind. It works for an agent without a terminal as well.

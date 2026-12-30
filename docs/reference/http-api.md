@@ -8,6 +8,11 @@ requires: []
 
 # HTTP API
 
+> **Status: not implemented.** The code this page describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
+
 `pachinko serve` answers the routes below over HTTP/1.1, one per action of the
 `Publishing` and `Consuming` surfaces of `docs/specs/pachinko.allium` that the service
 exposes so far. The behaviour behind each route is the specification's; the wire shape

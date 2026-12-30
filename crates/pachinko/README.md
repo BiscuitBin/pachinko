@@ -1,5 +1,14 @@
 # pachinko
 
+Today `pachinko` is a stub crate whose binary prints `pachinko <version>` and exits;
+nothing is served yet.
+
+> **Status: not implemented.** The code this page describes was removed on 2026-12-29
+> ([decision 0037](../../docs/decisions/0037-clean-slate.md)). It is kept as design input
+> for the MVP. Where it and
+> [`docs/specs/pachinko.allium`](../../docs/specs/pachinko.allium) disagree, the
+> specification wins.
+
 `pachinko` is the service crate of the pachinko workspace: an HTTP/1.1 JSON server over
 `libpachinko`'s queue, on tokio and axum, as
 [decision 0019](../../docs/decisions/0019-service-runtime-tokio-and-http.md) decided. One

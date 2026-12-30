@@ -8,6 +8,11 @@ requires: []
 
 # Tick order
 
+> **Status: not implemented.** The code this page describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
+
 A tick samples time once (`max(now, latest)`), moves `latest` forward via
 `TickMovesTimeOn`, and processes the active leases and shed entries due at that held
 time (`expires_at <= latest`). A lapse ends the lease and frees its held records. The

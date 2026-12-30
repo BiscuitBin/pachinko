@@ -43,6 +43,11 @@ why this foundation includes an image and why it uses distroless.
 
 ## Run the service in the container
 
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). It is kept as design input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
+
 The entrypoint is the bare binary, so `serve` and its flags are run arguments. Bind
 all interfaces inside the container, because the default loopback address is
 unreachable through a published port:

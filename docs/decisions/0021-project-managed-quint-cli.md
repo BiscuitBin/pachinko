@@ -8,6 +8,8 @@ requires: []
 
 # Decision 0021: A project-managed Quint CLI
 
+> **Status: superseded by [decision 0037](0037-clean-slate.md) (2026-12-29).**
+
 ## Context
 
 Quint is an executable specification language from Informal Systems, with a simulator,

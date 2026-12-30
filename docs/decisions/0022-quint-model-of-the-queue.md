@@ -8,6 +8,8 @@ requires: []
 
 # Decision 0022: A Quint model of the queue
 
+> **Status: superseded by [decision 0037](0037-clean-slate.md) (2026-12-29).**
+>
 > **Note of 2026-12-08.** T45 dropped joining ([decision 0027](0027-no-joining.md)), and
 > the model moved with the specification. Two passages below carry a dated note of their
 > own, "What is true by representation" and "Where the Allium is silent". Every other

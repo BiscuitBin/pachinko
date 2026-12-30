@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0028: Skip CI's Quint jobs only when every changed path is exempt
 
+> **Status: superseded by [decision 0037](0037-clean-slate.md) (2026-12-29), except its
+> rule that a run whose base branch changed fails, which the `check` job now holds, and
+> the `shell-fences` hook, whose `verify-quint` rule is gone.**
+>
 > **Status: accepted (ruled 2026-12-12 under `tickets/T56-ci-run-what-changed.md`, Stop 1
 > and Stop 2).** Amends [decision 0022](0022-quint-model-of-the-queue.md)'s CI paragraph
 > and reverses QM18's non-goal against conditional Quint jobs on pull requests.

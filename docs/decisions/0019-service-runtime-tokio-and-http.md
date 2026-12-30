@@ -8,6 +8,9 @@ requires: []
 
 # Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON
 
+> **Status: stands as a decision; its implementation was removed on 2026-12-29
+> ([decision 0037](0037-clean-slate.md)).**
+
 This record supersedes [decision 0014](0014-service-runtime-deferred.md), which deferred
 the runtime until a specification named a surface the service exposes.
 

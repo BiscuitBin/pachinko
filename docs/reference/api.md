@@ -65,6 +65,12 @@ API reference.
 
 ## What the API promises
 
+> **Status: not implemented.** The code this section describes was removed on 2026-12-29
+> ([decision 0037](../decisions/0037-clean-slate.md)). Today the stub crates expose only
+> `libpachinko::version` and `pachinko::run`. The design below is kept as input for the
+> MVP. Where it and [`docs/specs/pachinko.allium`](../specs/pachinko.allium) disagree, the
+> specification wins.
+
 Every public type is `Send + Sync + 'static`, `Clone` and `Debug`, so a caller may move
 a value between threads, copy it or print it. Public structs and enums are
 `#[non_exhaustive]`, so a field or variant added later breaks no caller. These are

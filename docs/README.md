@@ -33,7 +33,6 @@ Specifications, under Understand, to see how the two relate.
 ## How to
 
 - [Develop locally](how-to/develop-locally.md)
-- [Run Quint Studio](how-to/run-quint-studio.md)
 - [Test and debug](how-to/test-and-debug.md)
 - [Work with the specifications](how-to/work-with-the-specs.md)
 - [Maintain dependencies](how-to/maintain-dependencies.md)
@@ -76,3 +75,4 @@ Specifications, under Understand, to see how the two relate.
 - [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0026: The clock model](decisions/0026-clock-model.md)
 - [Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans](decisions/0033-distributed-tracing-context-propagation.md)
+- [Decision 0037: A clean slate before the MVP](decisions/0037-clean-slate.md)

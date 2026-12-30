@@ -40,23 +40,14 @@ lapses park the pocket until a publish revives it; superseded records and dead
 letters stay visible until they decay. It imports nothing, and
 [Terminology](../project/terminology.md) holds its words.
 
-`libpachinko` implements it, and the service serves it over HTTP. Empty diagnostics
-and findings say the module is valid, not that the library does any of it: the tests
-do, each tagged `// obligation:` or `scenario:` with the clause it proves, and
-[Testing](../reference/testing.md) catalogs the scenarios. A change to the root
-updates those tests and tags each new obligation. Behaviour that outgrows the root's Scope goes in a
-module it imports, with explicit boundaries so that each behaviour has an owner.
-
-Beside the root stands a Quint model of the queue, `quint/pachinko.qnt`. It is not a
-specification and it decides nothing. It is a second text, derived from the root and from
-nothing else, in a language a model checker reads, so that the design itself can be
-checked, at small bounds, where the tests check the code. It has part of the root so far,
-and its header lists what it lacks. The model never leads the root.
-[Decision 0022](../decisions/0022-quint-model-of-the-queue.md) records what the model is
-for, what it may not decide, what follows when a check of it disagrees with the root,
-what "verified" means and how much of that a gate proves.
-[Work with the specifications](../how-to/work-with-the-specs.md) has the step that moves
-the model in the same change as the root.
+Both crates are stubs until the MVP is built from the root
+([decision 0037](../decisions/0037-clean-slate.md)). Empty diagnostics and findings say
+the module is valid, not that the code does any of it: tests derived from its clauses
+prove an implementation, each tagged `// obligation:` or `scenario:` with the clause it
+proves, and [Testing](../reference/testing.md) keeps the scenario catalog as design
+input. A change to the root updates those obligations as the MVP is built. Behaviour that
+outgrows the root's Scope goes in a module it imports, with explicit boundaries so that
+each behaviour has an owner.
 
 ## Open questions are a feature
 
@@ -99,4 +90,4 @@ library's effects boundary and the quality gate.
 
 - [Work with the specifications](../how-to/work-with-the-specs.md)
 - [Decision 0002](../decisions/0002-specs-are-the-source-of-truth.md)
-- [Decision 0022](../decisions/0022-quint-model-of-the-queue.md)
+- [Decision 0037](../decisions/0037-clean-slate.md)
