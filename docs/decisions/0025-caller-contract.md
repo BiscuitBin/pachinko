@@ -36,7 +36,7 @@ refusal carries only identifying arguments, and a refusal reveals nothing about 
 consumer's lease beyond that it is active.
 
 ```mermaid
-flowchart LR
+flowchart TB
     R["Caller request"] --> T{"Encoding, size, timing, or readiness?"}
     T -->|"Yes"| TR["Transport refusal"]
     T -->|"No"| Q{"Queue state, config, or action values?"}

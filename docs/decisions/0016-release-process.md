@@ -21,7 +21,7 @@ We will prepare releases one crate at a time with `cargo-release` using independ
 no registry upload and no binary assets.
 
 ```mermaid
-flowchart LR
+flowchart TB
     B["cargo-release bumps one crate"] --> P["Pull request passes check and merges to main"]
     P --> T["Maintainer tags merge commit"]
     T --> V[".github/workflows/release.yml verifies tag"]

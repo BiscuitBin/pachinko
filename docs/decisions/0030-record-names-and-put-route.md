@@ -22,7 +22,7 @@ the last literal `/` into `pocket_key` and `record_key` before decoding. Any enc
 (`%2F` or `%2f`) will be refused.
 
 ```mermaid
-flowchart LR
+flowchart TB
     U["Raw path: /records/a/b/k"] --> C{"Contains %2F or %2f?"}
     C -->|"Yes"| E["Refuse 400 bad_request"]
     C -->|"No"| S["Split at last literal /"]

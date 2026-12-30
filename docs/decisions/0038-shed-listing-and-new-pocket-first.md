@@ -22,7 +22,7 @@ listing for both shed queues after the MVP. Each feature will land with its spec
 code, and tests in one change, library and service together.
 
 ```mermaid
-flowchart TD
+flowchart TB
     P["Pull claims pocket (new_pocket_first = true)"] --> N{"Any new pocket waiting?"}
     N -->|"Yes"| F["Claim oldest new pocket"]
     N -->|"No"| O["Claim oldest ordinary pocket (by position)"]
