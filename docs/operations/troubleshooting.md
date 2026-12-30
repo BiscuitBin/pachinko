@@ -51,7 +51,7 @@ first move.
 | --- | --- | --- |
 | `just lint` downloads or clones | Hook environments are missing | `just install-hooks` from the primary checkout |
 | Hook still behaves as before its `rev` changed | Stale hook cache | `pixi run --frozen prek cache clean`, then `just install-hooks` from the primary checkout |
-| `ripsecrets` hook fails to install because it sees a workspace | `PREK_HOME` points inside a Cargo workspace | Point `PREK_HOME` outside any checkout, then `just install-hooks` |
+| `ripsecrets` hook fails to install because it sees a workspace | `PREK_HOME` points inside a Cargo workspace | Point `PREK_HOME` outside any checkout, then `just install-hooks` from the primary checkout |
 | `just <recipe> changed the worktree; checks must be read-only.` | The recipe is at fault, rather than your change (`changed:` names the paths); a rewritten lockfile means it resolved dependencies instead of reading the lock | Move a writing hook to `.pre-commit-fix.yaml`, or ignore a generated path |
 | `The Git worktree is not clean.` | `just check-clean` run alone needs an empty `git status` | Commit first, or run `just check`, which compares with its own start |
 | Coverage fails | Below the coverage floor | [Debug a coverage failure](../how-to/test-and-debug.md#debug-a-coverage-failure) |

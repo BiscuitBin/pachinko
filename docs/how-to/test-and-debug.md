@@ -60,35 +60,11 @@ types rule it out. Doc tests do not count towards coverage.
 
 No test takes a snapshot today. When one does:
 
-1. Check snapshots; a mismatch fails and prints both texts:
+1. Run `just snapshots-check`. On a mismatch, it fails and prints both texts.
+2. Decide whether you meant the change. If so, run `just snapshots-accept`, which accepts
+   it and deletes any `.snap` file no test uses.
+3. Read `git diff -- crates/`.
+4. Run `just snapshots-check` again, and explain the change in the pull request.
 
-   ```console
-   just snapshots-check
-   ```
-
-2. Decide whether you meant the change. If so, accept it and delete any `.snap` file no
-   test uses:
-
-   ```console
-   just snapshots-accept
-   ```
-
-3. Read the diff:
-
-   ```console
-   git diff -- crates/
-   ```
-
-4. Run the check again and explain the change in the pull request:
-
-   ```console
-   just snapshots-check
-   ```
-
-Review pending snapshots at a terminal with:
-
-```console
-just snapshots-review
-```
-
-Outside a recipe, set `INSTA_UPDATE=no`, or a mismatch may write a pending file.
+Run `just snapshots-review` to review pending snapshots at a terminal; outside a recipe,
+set `INSTA_UPDATE=no`, or a mismatch may write a pending file.
