@@ -3,7 +3,7 @@
 <desc id="desc">Timeline with Publisher, Record k1 in pachinko, and Consumer c1. Publish rank 1 creates and queues it. Publish rank 2 supersedes and replaces rank 1. Late publish rank 1 answers stale; rank 2 stays queued. Pull hands rank 2 to c1 as held. Publish rank 3 answers superseded and waits deferred. Ack marks rank 2 acked while still held. Release ends the lease, consuming rank 2 and queueing rank 3. Pull hands out rank 3.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
-@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
 text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
 text.muted { fill: var(--muted); }
 .bg { fill: var(--bg); }
@@ -18,7 +18,6 @@ text.muted { fill: var(--muted); }
 .box.dash { stroke-dasharray: 5 4; }
 .box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
 .box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
-.guide { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 4; }
 </style>
 <rect width="830" height="326" rx="8" class="bg"/>
 <text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">The newest version of a record wins</tspan></text>
@@ -27,7 +26,7 @@ text.muted { fill: var(--muted); }
 <text x="16" y="175.55" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Record k1</tspan><tspan x="16" dy="16.9">in pachinko</tspan></text>
 <line x1="16" y1="250" x2="814" y2="250" class="lane"/>
 <text x="16" y="294" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Consumer c1</tspan></text>
-<line x1="652" y1="122" x2="652" y2="232" class="guide"/>
+<line x1="652" y1="122" x2="652" y2="232" class="lane" stroke-dasharray="4 4"/>
 <rect x="138" y="188" width="96" height="44" rx="6" class="box plain"/>
 <text x="186" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="186" dy="0">rank 1</tspan><tspan x="186" dy="15.6">queued</tspan></text>
 <rect x="238" y="188" width="162" height="44" rx="6" class="box plain"/>

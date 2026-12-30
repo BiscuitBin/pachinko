@@ -3,7 +3,7 @@
 <desc id="desc">One queue in pocket order, front first: tenant-a leased by consumer c1, then queued tenant-b and tenant-c. Publishers send key, rank and payload. Each pocket holds one record per key, oldest first; in tenant-a, k1 rank 2 is held with rank 3 deferred until the lease ends, and k2 rank 1 is held and acked. Outside sit idle and parked pockets. Below sit superseded records and dead letters, kept until they expire.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
-@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
 text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
 text.muted { fill: var(--muted); }
 .bg { fill: var(--bg); }
@@ -18,10 +18,6 @@ text.muted { fill: var(--muted); }
 .box.dash { stroke-dasharray: 5 4; }
 .box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
 .box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
-.frame.soft { stroke: var(--line); stroke-width: 1.2; }
-.frame.dash { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 4; }
-.frame.accent { stroke: var(--accent); stroke-width: 1.6; }
-.edge.muted { stroke: var(--muted); stroke-width: 1.1; }
 </style>
 <rect width="830" height="412" rx="8" class="bg"/>
 <text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">One queue: pockets, records and leases</tspan></text>
@@ -36,16 +32,16 @@ text.muted { fill: var(--muted); }
 <path d="M495 80 L495 116" class="edge"/>
 <polygon points="495,116 499.5,108.0 490.5,108.0" class="head"/>
 <text x="507" y="98" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="507" dy="0">publish: key, rank, payload</tspan></text>
-<rect x="16" y="116" width="602" height="208" rx="10" class="frame soft"/>
+<rect x="16" y="116" width="602" height="208" rx="10" class="frame"/>
 <text x="104" y="134" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="104" dy="0">Pocket order, front first</tspan></text>
 <text x="606" y="134" font-size="12" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="606" dy="0">records oldest first</tspan></text>
 <rect x="28" y="150" width="254" height="162" rx="6" class="box none"/>
 <rect x="28" y="150" width="254" height="28" rx="6" class="box info"/>
 <text x="155" y="164" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="155" dy="0">tenant-a · leased</tspan></text>
-<rect x="28" y="150" width="254" height="162" rx="6" class="frame accent"/>
+<rect x="28" y="150" width="254" height="162" rx="6" class="edge accent" stroke-width="1.6"/>
 <rect x="38" y="186" width="234" height="28" rx="6" class="box info"/>
 <text x="155" y="200" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="155" dy="0">k1 rank 2 · held</tspan></text>
-<path d="M43 214 L43 239 L48 239" class="edge muted"/>
+<path d="M43 214 L43 239 L48 239" fill="none" class="lane"/>
 <rect x="48" y="217" width="224" height="46" rx="6" class="box none dash"/>
 <text x="160" y="231" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="160" dy="0">rank 3 · waiting</tspan></text>
 <text x="160" y="249" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="160" dy="0">deferred until the lease ends</tspan></text>
@@ -63,7 +59,7 @@ text.muted { fill: var(--muted); }
 <text x="532" y="164" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="532" dy="0">tenant-c · queued</tspan></text>
 <rect x="468" y="186" width="128" height="28" rx="6" class="box plain"/>
 <text x="532" y="200" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="532" dy="0">k1 rank 1</tspan></text>
-<rect x="632" y="116" width="182" height="208" rx="10" class="frame dash"/>
+<rect x="632" y="116" width="182" height="208" rx="10" class="box none dash"/>
 <text x="644" y="134" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted" font-weight="600"><tspan x="644" dy="0">Outside pocket order</tspan></text>
 <rect x="644" y="150" width="158" height="68" rx="6" class="box none dash"/>
 <text x="723" y="174" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="723" dy="0">tenant-d · idle</tspan></text>
@@ -71,7 +67,7 @@ text.muted { fill: var(--muted); }
 <rect x="644" y="230" width="158" height="82" rx="6" class="box warn"/>
 <text x="723" y="250" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="723" dy="0">tenant-e · parked</tspan></text>
 <text x="723" y="270.2" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="723" dy="0">set aside after</tspan><tspan x="723" dy="15.6">repeated lapses</tspan></text>
-<rect x="16" y="338" width="798" height="60" rx="10" class="frame soft"/>
+<rect x="16" y="338" width="798" height="60" rx="10" class="box none"/>
 <rect x="28" y="349" width="192" height="38" rx="6" class="box warn"/>
 <text x="124" y="368" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="124" dy="0">superseded records</tspan></text>
 <rect x="234" y="349" width="152" height="38" rx="6" class="box bad"/>

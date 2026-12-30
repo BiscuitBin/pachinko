@@ -3,7 +3,7 @@
 <desc id="desc">Shutdown timeline from SIGTERM or SIGINT across two windows, each up to --shutdown-grace-ms. At the signal, GET /readyz returns 503 and new connections are refused at once. In-flight requests may finish in window 1, ending early when none remain. The queue runs until window 1 ends, then stops. Remaining tasks finish in window 2; any left are aborted, then the process exits. With grace 0, window 1 is skipped and window 2 lasts 1 second.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
-@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
 text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
 text.muted { fill: var(--muted); }
 .bg { fill: var(--bg); }
@@ -18,28 +18,23 @@ text.muted { fill: var(--muted); }
 .box.dash { stroke-dasharray: 5 4; }
 .box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
 .box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
-.guide { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 4; }
-.guide.accent { stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 5 4; }
-.guide.solid { stroke: var(--fg); stroke-width: 1.4; stroke-dasharray: none; }
-.edge.muted { stroke: var(--muted); stroke-width: 1.1; }
-.head.muted { fill: var(--muted); }
 </style>
 <rect width="830" height="350" rx="8" class="bg"/>
 <text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Shutdown, step by step</tspan></text>
 <text x="212" y="88" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="212" dy="0">Serving</tspan></text>
 <text x="264" y="48" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="264" dy="0">SIGTERM or SIGINT</tspan></text>
 <text x="728" y="48" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="728" dy="0">Process exits</tspan></text>
-<path d="M270 65 L490 65" class="edge muted"/>
-<polygon points="490,65 484.0,61.5 484.0,68.5" class="head muted"/>
-<polygon points="270,65 276.0,68.5 276.0,61.5" class="head muted"/>
+<path d="M270 65 L490 65" class="edge" style="stroke: var(--muted); stroke-width: 1.1"/>
+<polygon points="490,65 484.0,61.5 484.0,68.5" class="head" style="fill: var(--muted)"/>
+<polygon points="270,65 276.0,68.5 276.0,61.5" class="head" style="fill: var(--muted)"/>
 <text x="380" y="80" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="380" dy="0">Window 1: --shutdown-grace-ms</tspan></text>
 <text x="380" y="97" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="380" dy="0">ends early if no request left</tspan></text>
-<path d="M502 65 L722 65" class="edge muted"/>
-<polygon points="722,65 716.0,61.5 716.0,68.5" class="head muted"/>
-<polygon points="502,65 508.0,68.5 508.0,61.5" class="head muted"/>
+<path d="M502 65 L722 65" class="edge" style="stroke: var(--muted); stroke-width: 1.1"/>
+<polygon points="722,65 716.0,61.5 716.0,68.5" class="head" style="fill: var(--muted)"/>
+<polygon points="502,65 508.0,68.5 508.0,61.5" class="head" style="fill: var(--muted)"/>
 <text x="612" y="80" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="612" dy="0">Window 2: --shutdown-grace-ms</tspan></text>
 <text x="612" y="97" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="612" dy="0">drain remaining tasks</tspan></text>
-<text x="16" y="128" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">GET /readyz</tspan></text>
+<text x="16" y="128" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600" style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"><tspan x="16" dy="0">GET /readyz</tspan></text>
 <line x1="164" y1="128" x2="728" y2="128" class="lane"/>
 <text x="16" y="168" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">New connections</tspan></text>
 <line x1="164" y1="168" x2="728" y2="168" class="lane"/>
@@ -49,9 +44,9 @@ text.muted { fill: var(--muted); }
 <line x1="164" y1="248" x2="728" y2="248" class="lane"/>
 <text x="16" y="288" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Remaining tasks</tspan></text>
 <line x1="164" y1="288" x2="734" y2="288" class="lane"/>
-<line x1="264" y1="60" x2="264" y2="312" class="guide accent"/>
-<line x1="496" y1="60" x2="496" y2="312" class="guide"/>
-<line x1="728" y1="60" x2="728" y2="312" class="guide solid"/>
+<line x1="264" y1="60" x2="264" y2="312" class="edge accent dash"/>
+<line x1="496" y1="60" x2="496" y2="312" class="lane" stroke-dasharray="4 4"/>
+<line x1="728" y1="60" x2="728" y2="312" class="edge"/>
 <rect x="164" y="114" width="96" height="28" rx="6" class="box plain"/>
 <text x="212" y="128" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="212" dy="0">204</tspan></text>
 <rect x="268" y="114" width="456" height="28" rx="6" class="box bad"/>

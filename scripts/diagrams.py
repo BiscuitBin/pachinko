@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-DECISION_0020 = DOCS / "decisions" / "0020"
+DECISIONS = DOCS / "decisions"
 TICK_ORDER = DOCS / "explanation" / "tick-order"
 
 LIGHT = {
@@ -28,10 +28,11 @@ LIGHT = {
     "bad": "#ffebe9", "accent": "#0969da",
 }
 DARK = {
-    "bg": "#0d1117", "fg": "#e6edf3", "muted": "#9198a1", "line": "#3d444d",
+    "bg": "#0d1117", "fg": "#e6edf3", "muted": "#a0a8b1", "line": "#3d444d",
     "box": "#151b23", "info": "#0c2d6b", "ok": "#0f3d1d", "warn": "#3b2e00",
     "bad": "#5d0f12", "accent": "#4493f8",
 }
+MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 
 
@@ -39,7 +40,7 @@ def esc(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def style(extra=()):
+def style():
     def tokens(palette):
         return " ".join(f"--{k}: {v};" for k, v in palette.items())
 
@@ -61,12 +62,11 @@ def style(extra=()):
         ".box.dash { stroke-dasharray: 5 4; }",
         ".box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }",
         ".box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }",
-        *extra,
         "</style>",
     ])
 
 
-def text(x, y, s, size=13, muted=False, anchor="start", bold=False, middle=False):
+def text(x, y, s, size=13, muted=False, anchor="start", bold=False, middle=False, mono=False):
     lines = str(s).split("\n")
     step = size * 1.3
     y0 = y - (len(lines) - 1) * step / 2 if middle else y
@@ -75,6 +75,8 @@ def text(x, y, s, size=13, muted=False, anchor="start", bold=False, middle=False
         attrs += ' class="muted"'
     if bold:
         attrs += ' font-weight="600"'
+    if mono:
+        attrs += f' style="font-family: {MONO}"'
     spans = "".join(
         f'<tspan x="{x:g}" dy="{step if i else 0:g}">{esc(line)}</tspan>' for i, line in enumerate(lines)
     )
@@ -87,6 +89,10 @@ def box(x, y, w, h, label="", fill="plain", size=13, bold=False, dash=False):
     if label:
         out += "\n" + text(x + w / 2, y + h / 2, label, size=size, anchor="middle", bold=bold, middle=True)
     return out
+
+
+def frame(x, y, w, h):
+    return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="10" class="frame"/>'
 
 
 def arrow(points, accent=False, dash=False):
@@ -112,13 +118,13 @@ def lanes(names, top, right):
     return out
 
 
-def svg(width, height, title, desc, body, extra_css=()):
+def svg(width, height, title, desc, body):
     return "\n".join([
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}"'
         ' role="img" aria-labelledby="title desc">',
         f'<title id="title">{esc(title)}</title>',
         f'<desc id="desc">{esc(desc)}</desc>',
-        style(extra_css),
+        style(),
         f'<rect width="{width}" height="{height}" rx="8" class="bg"/>',
         *body,
         "</svg>",
@@ -127,8 +133,8 @@ def svg(width, height, title, desc, body, extra_css=()):
 
 
 def defect():
-    """Diagram A: open questions 10 and 9, under the rules before decision 0020."""
-    b = [text(130, 14, "Open question 10: one version shed twice", bold=True)]
+    """Diagram A: two defects of settling a record at once, before decision 0020."""
+    b = [text(130, 14, "One version shed twice", bold=True)]
     b += lanes([("publisher", 40), ("consumer c1", 84), ("record k", 128), ("superseded queue", 176),
                 ("dead letters", 220)], 0, 750)
     b.append(arrow([(200, 90), (200, 118)]))
@@ -148,7 +154,7 @@ def defect():
     b.append(text(130, 254, "Rank 1 ends in both shed queues.", size=12, bold=True))
 
     top = 280
-    b.append(text(130, top + 14, "Open question 9: one lease handed k twice", bold=True))
+    b.append(text(130, top + 14, "One lease handed k twice", bold=True))
     b += lanes([("publisher", 40), ("consumer c1", 84), ("record k", 128)], top, 750)
     b.append(arrow([(190, top + 90), (190, top + 118)]))
     b.append(text(198, top + 104, "pull, lease L", size=12))
@@ -166,9 +172,9 @@ def defect():
     return svg(
         760, top + 210,
         "The defect before decision 0020",
-        "Two timelines under the rules before decision 0020. Open question 10: consumer c1 pulls k at "
+        "Two timelines under the rules before decision 0020. One version shed twice: consumer c1 pulls k at "
         "rank 1; a publish of rank 2 makes Supersede shed rank 1, which c1 still holds, into the superseded "
-        "queue; c1's nack then makes rank 1 a dead letter too. Open question 9: under lease L, c1 pulls k at "
+        "queue; c1's nack then makes rank 1 a dead letter too. One lease handed k twice: under lease L, c1 pulls k at "
         "rank 1 and acks it, which removes the record; a publish of rank 2 creates a new, queued record; "
         "c1 pulls again under L and is handed k a second time.",
         b,
@@ -318,6 +324,314 @@ def positions():
         "unsettled when the lease ends, it goes to the superseded queue and k rank 2 is queued at 11, its "
         "place. If k rank 1 was acked or nacked, it is consumed or becomes a dead letter, and k rank 2 is "
         "queued at 14, where it arrived, behind b and c.",
+        b,
+    )
+
+
+def effects_boundary():
+    """Decision 0003: which crate holds the trait, the fake and the real implementation."""
+    b = [frame(16, 34, 360, 176), text(30, 52, "libpachinko: performs no effect", bold=True)]
+    b.append(box(36, 104, 120, 44, "domain code", fill="info", bold=True))
+    b.append(box(236, 104, 120, 44, "effect trait", bold=True))
+    b.append(arrow([(156, 126), (236, 126)]))
+    b.append(text(196, 114, "calls", size=12, anchor="middle"))
+    b.append(box(236, 172, 120, 28, "fake", fill="ok", size=12))
+    b.append(arrow([(296, 172), (296, 148)], dash=True))
+    b.append(text(226, 186, "tests use it", size=11, muted=True, anchor="end"))
+    b += [frame(520, 34, 224, 176), text(534, 52, "pachinko: the service", bold=True)]
+    b.append(box(556, 104, 150, 44, "real implementation", fill="warn", bold=True))
+    b.append(arrow([(556, 126), (356, 126)]))
+    b.append(text(448, 114, "implements", size=12, anchor="middle"))
+    b.append(arrow([(631, 148), (631, 236)]))
+    b.append(text(641, 176, "performs", size=12))
+    b.append(box(346, 236, 398, 30, "clock · randomness · files · network · environment · threads", size=12, dash=True))
+    return svg(
+        760, 282,
+        "The effects boundary between the two crates",
+        "The library, libpachinko, holds the domain code, the effect trait it calls, and a fake that "
+        "tests use. The service, pachinko, holds the real implementation of the trait, which is the only "
+        "code that performs the effect: the clock, randomness, files, the network, the environment or threads.",
+        b,
+    )
+
+
+def owner_task():
+    """Decision 0019: one task owns the queue."""
+    b = [box(16, 92, 112, 52, "publishers\nand consumers", size=12)]
+    b += [frame(196, 28, 548, 226), text(210, 46, "pachinko, one process", bold=True)]
+    for i in (2, 1, 0):
+        b.append(box(216 + 6 * i, 92 - 6 * i, 112, 52, "" if i else "axum handlers", size=12))
+    b.append(arrow([(128, 118), (216, 118)]))
+    b.append(text(162, 98, "HTTP/1.1\nJSON", size=11, muted=True, anchor="middle", middle=True))
+    b.append(box(478, 86, 124, 64, "owner task:\nowns the queue", fill="info", bold=True))
+    b.append(arrow([(340, 104), (478, 104)]))
+    b.append(text(409, 92, "commands (bounded)", size=12, anchor="middle"))
+    b.append(arrow([(478, 134), (328, 134)], dash=True))
+    b.append(text(409, 146, "reply", size=12, anchor="middle"))
+    b.append(text(540, 70, "one order, no mutex", size=11, muted=True, anchor="middle"))
+    b.append(box(216, 194, 112, 36, "sweep timer", fill="warn", size=12))
+    b.append(arrow([(328, 212), (540, 212), (540, 150)], accent=True))
+    b.append(text(434, 200, "tick: own lane, polled first", size=12, anchor="middle"))
+    b.append(box(650, 92, 78, 52, "records\nin memory", size=12))
+    b.append(arrow([(602, 118), (650, 118)]))
+    b.append(text(689, 166, "behind the\nPocketRecords\ntrait", size=11, muted=True, anchor="middle"))
+    return svg(
+        760, 270,
+        "One task owns the queue",
+        "Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each "
+        "handler sends a command on a bounded channel to one owner task and waits for its reply. The sweep "
+        "timer sends ticks on a lane of its own, which the owner polls first. The owner applies every command "
+        "and tick in one order, without a mutex, and keeps the records in memory behind the PocketRecords trait.",
+        b,
+    )
+
+
+def late_action():
+    """Decision 0019: a late action succeeds only if the owner applies it before the tick."""
+    b = []
+    x_grant, x_due, x_first, x_second, x_end = 150, 330, 440, 590, 744
+
+    def row(top, title):
+        b.append(text(16, top, title, bold=True))
+        b.append(f'<line x1="{x_grant}" y1="{top + 92}" x2="{x_end}" y2="{top + 92}" class="lane"/>')
+        b.append(text(16, top + 57, "the lease", size=12, muted=True))
+        b.append(text(16, top + 92, "what the owner\napplies", size=12, muted=True, middle=True))
+        b.append(box(x_grant, top + 42, x_due - x_grant, 30, "active", fill="info", size=12))
+        b.append(box(x_due, top + 42, x_first - x_due, 30, "overdue", fill="warn", size=12, dash=True))
+        b.append(f'<line x1="{x_due}" y1="{top + 30}" x2="{x_due}" y2="{top + 98}" class="edge dash"/>')
+        b.append(text(x_due, top + 22, "expires_at", size=12, muted=True, anchor="middle"))
+        for x in (x_first, x_second):
+            b.append(f'<line x1="{x}" y1="{top + 72}" x2="{x}" y2="{top + 98}" class="edge"/>')
+
+    row(16, "The late action is applied first: it succeeds")
+    b.append(box(x_first, 58, x_end - x_first, 30, "extended to a new expires_at", fill="ok", size=12))
+    b.append(text(x_first, 126, "late ack", size=12, bold=True, anchor="middle"))
+    b.append(text(x_second, 126, "tick: nothing due", size=12, anchor="middle"))
+    b.append(text(x_grant, 148, "A pull, nack or renew extends the lease too. A release ends it.", size=11, muted=True))
+    row(184, "The tick is applied first: the action is too late")
+    b.append(box(x_first, 226, x_end - x_first, 30, "ended", fill="none", size=12, dash=True))
+    b.append(text(x_first, 294, "tick: lapses it", size=12, bold=True, anchor="middle"))
+    b.append(text(x_second, 294, "late ack: LeaseNotActive", size=12, anchor="middle"))
+    b.append(text(x_grant, 316, "A pull is not refused: it starts again and claims the front pocket.", size=11, muted=True))
+    return svg(
+        760, 332,
+        "A late action against the tick",
+        "Two timelines of one lease that is past its expires_at but has not lapsed. In the first, the owner "
+        "applies a late ack before the tick: the ack succeeds and extends the lease, and the tick finds nothing "
+        "due. A pull, nack or renew extends the lease too, and a release ends it. In the second, the owner "
+        "applies the tick first: the lease lapses, and the late ack is refused with LeaseNotActive. A late pull "
+        "is not refused; it claims the front pocket as a new pull.",
+        b,
+    )
+
+
+def pocket_states():
+    """Decision 0023: a pocket has a position only while queued or leased."""
+    b = [frame(124, 34, 352, 212), text(138, 52, "has a position", bold=True)]
+    b += [frame(588, 34, 156, 212), text(602, 52, "no position", bold=True)]
+    b.append(box(146, 120, 92, 40, "queued", fill="info", bold=True))
+    b.append(box(364, 120, 92, 40, "leased", fill="info", bold=True))
+    b.append(box(618, 78, 96, 40, "idle", fill="none", bold=True))
+    b.append(box(618, 172, 96, 40, "parked", fill="none", bold=True))
+    b.append(text(16, 140, "first publish", size=12))
+    b.append(arrow([(90, 140), (146, 140)]))
+    b.append(arrow([(238, 140), (364, 140)]))
+    b.append(text(301, 129, "pull: kept", size=12, anchor="middle"))
+    b.append(arrow([(400, 120), (400, 88), (202, 88), (202, 120)]))
+    b.append(text(301, 77, "release, records left: new, at the back", size=11, anchor="middle"))
+    b.append(arrow([(400, 160), (400, 196), (202, 196), (202, 160)], accent=True))
+    b.append(text(301, 209, "lapse, records left: kept", size=11, anchor="middle"))
+    b.append(arrow([(456, 132), (618, 98)]))
+    b.append(text(482, 96, "no records left:\ncleared", size=11))
+    b.append(arrow([(456, 148), (618, 190)]))
+    b.append(text(482, 188, "lapse at the\nlimit: cleared", size=11))
+    b.append('<path d="M714 98 L730 98 L730 268 M666 212 L666 268" class="edge"/>')
+    b.append(arrow([(730, 268), (172, 268), (172, 160)]))
+    b.append(text(420, 258, "a publish revives it: new, at the back", size=11, anchor="middle"))
+    return svg(
+        760, 284,
+        "When a pocket has a position",
+        "A pocket has a position only while it is queued or leased. The first publish gives it one. A pull keeps "
+        "it. A release with records left gives it a new one at the back. A lapse with records left keeps it. A "
+        "release, or a lapse below the expiry limit, that leaves no records makes the pocket idle and clears it. "
+        "A lapse at the expiry limit parks the pocket and clears it. A publish revives an idle or parked pocket "
+        "with a new position at the back.",
+        b,
+    )
+
+
+def lease_id():
+    """Decision 0025: the 128 bits of a lease id."""
+    x0, unit = 16, 728 / 128
+    fields = [
+        (48, "Unix milliseconds: the claim's held time", "info", "48 bits"),
+        (4, "7", "plain", "4"),
+        (12, "counter", "ok", "12"),
+        (2, "", "plain", "2"),
+        (62, "counter, continued", "ok", "62"),
+    ]
+    b = [text(16, 18, "A lease id: one UUID version 7, 128 bits", bold=True)]
+    x = x0
+    for bits, label, fill, size in fields:
+        b.append(box(x, 40, bits * unit, 40, label, fill=fill, size=12))
+        b.append(text(x + bits * unit / 2, 92, size, size=11, muted=True, anchor="middle"))
+        x += bits * unit
+    ver, var = x0 + 50 * unit, x0 + 65 * unit
+    b.append(text(ver, 30, "version", size=11, muted=True, anchor="middle"))
+    b.append(text(var, 30, "variant", size=11, muted=True, anchor="middle"))
+    b.append(text(16, 132, "The 74 counter bits", bold=True))
+    b.append(text(16, 166, "new millisecond", size=12))
+    b.append(box(150, 150, 34, 32, "0", size=12))
+    b.append(box(184, 150, 420, 32, "64 random bits, drawn once when the service starts", fill="warn", size=12))
+    b.append(box(604, 150, 140, 32, "000000000", size=12))
+    b.append(text(167, 194, "guard", size=11, muted=True, anchor="middle"))
+    b.append(text(674, 194, "9 bits", size=11, muted=True, anchor="middle"))
+    b.append(text(16, 226, "same millisecond", size=12))
+    b.append(box(150, 210, 594, 32, "the last id's counter + 1", fill="ok", size=12))
+    return svg(
+        760, 258,
+        "The bits of a lease id",
+        "A lease id is a UUID version 7 of 128 bits: 48 bits of Unix milliseconds, the claim's held time; "
+        "4 version bits, 7; 12 counter bits; 2 variant bits; and 62 more counter bits. In a new millisecond the "
+        "74 counter bits start from a zero guard bit, 64 random bits drawn once when the service starts, and "
+        "nine zero bits. In the same millisecond the counter is the last id's counter plus one.",
+        b,
+    )
+
+
+def clock_reading():
+    """Decision 0026: the service's clock beside the wall clock, stepped and suspended."""
+    b = []
+
+    def axes(x, title):
+        b.append(text(x, 18, title, bold=True))
+        b.append(f'<path d="M{x} 36 L{x} 214 L{x + 344} 214" class="edge"/>')
+        b.append(text(x + 8, 42, "reading", size=11, muted=True))
+        b.append(text(x + 344, 228, "true time", size=11, muted=True, anchor="end"))
+
+    axes(16, "The wall clock is stepped")
+    b.append('<path d="M46 200 L136 155 L136 187 L236 137 L236 87 L340 35" class="edge dash"/>')
+    b.append('<path d="M46 200 L346 50" class="edge accent" stroke-width="2.4"/>')
+    b.append('<circle cx="46" cy="200" r="4" class="head accent"/>')
+    b.append(text(56, 205, "read once at start", size=11, muted=True))
+    b.append(text(162, 192, "stepped back", size=11, muted=True))
+    b.append(text(228, 84, "stepped forward", size=11, muted=True, anchor="end"))
+    axes(400, "The machine is suspended")
+    b.append('<rect x="520" y="36" width="84" height="178" class="box plain" stroke="none"/>')
+    b.append(text(562, 50, "asleep", size=11, muted=True, anchor="middle"))
+    b.append('<path d="M430 200 L730 50" class="edge dash"/>')
+    b.append('<path d="M430 200 L520 155 L604 155 L730 92" class="edge accent" stroke-width="2.4"/>')
+    b.append('<circle cx="430" cy="200" r="4" class="head accent"/>')
+    b.append(text(744, 168, "behind until a restart:\na lease lasts its\nawake time", size=11, muted=True, anchor="end"))
+    b.append('<path d="M16 252 L46 252" class="edge accent" stroke-width="2.4"/>')
+    b.append(text(54, 252, "the service's clock: wall clock at start, plus monotonic time", size=12))
+    b.append('<path d="M430 252 L460 252" class="edge dash"/>')
+    b.append(text(468, 252, "the wall clock", size=12))
+    return svg(
+        760, 268,
+        "The service's clock against the wall clock",
+        "Two charts of a clock's reading against true time. In the first, the wall clock is stepped back and "
+        "later forward; the service's clock, read from the wall clock once at start and then advanced by "
+        "monotonic time, rises steadily through both steps. In the second, the machine is suspended: the "
+        "service's clock stands still while it sleeps and stays behind until a restart, so a lease lasts its "
+        "awake time.",
+        b,
+    )
+
+
+def name_split():
+    """Decision 0030: the raw path is split at its last literal slash."""
+    b = [text(16, 18, "Split the raw path at the last literal slash, then decode", bold=True)]
+    b.append(text(16, 60, "PUT /records/", size=14, muted=True, mono=True))
+    b.append(box(130, 42, 230, 36, "", fill="info"))
+    b.append(text(245, 60, "my-bucket/2026/invoices", size=14, anchor="middle", mono=True))
+    b.append(text(374, 60, "/", size=16, anchor="middle", bold=True, mono=True))
+    b.append(box(388, 42, 130, 36, "", fill="ok"))
+    b.append(text(453, 60, "receipt.pdf", size=14, anchor="middle", mono=True))
+    b.append(text(245, 94, "pocket_key", size=12, anchor="middle", mono=True))
+    b.append(arrow([(374, 106), (374, 74)], accent=True))
+    b.append(text(374, 116, "last slash", size=11, muted=True, anchor="middle"))
+    b.append(text(453, 94, "record_key", size=12, anchor="middle", mono=True))
+    b.append('<line x1="16" y1="138" x2="744" y2="138" class="lane"/>')
+    b.append(text(16, 160, "Why not decode first: an encoded slash would move the boundary", bold=True))
+    b.append(text(16, 200, "/records/", size=14, muted=True, mono=True))
+    b.append(box(98, 182, 110, 36, "", fill="plain"))
+    b.append(text(153, 200, "a/b%2Fk", size=14, anchor="middle", mono=True))
+    b.append(arrow([(208, 192), (300, 184)]))
+    b.append(arrow([(208, 208), (300, 228)], dash=True))
+    b.append(box(300, 168, 210, 32, "refused: 400 bad_request", fill="bad", size=12))
+    b.append(text(522, 184, "what we will do", size=11, muted=True))
+    b.append(box(300, 212, 210, 32, "pocket a/b, record k", fill="none", size=12, dash=True))
+    b.append(text(522, 228, "decoded first: the wrong pocket", size=11, muted=True))
+    return svg(
+        760, 258,
+        "How a record name is split",
+        "In PUT /records/my-bucket/2026/invoices/receipt.pdf the last literal slash separates the pocket key, "
+        "my-bucket/2026/invoices, from the record key, receipt.pdf. An encoded slash, as in "
+        "/records/a/b%2Fk, is refused with 400 bad_request. Decoding first would have split it into pocket "
+        "a/b and record k, the wrong pocket.",
+        b,
+    )
+
+
+def trace_context():
+    """Decision 0033: trace context travels beside the payload, as one unit."""
+    b = [box(16, 66, 120, 52, "publisher's\norigin span", fill="info", bold=True)]
+    b.append(box(624, 66, 120, 52, "consumer's\nprocess span", fill="info", bold=True))
+    b += [frame(222, 48, 316, 88), text(380, 34, "the queue keeps one opaque unit per version", bold=True, anchor="middle")]
+    b.append(box(238, 70, 130, 44, "payload bytes"))
+    b.append(box(376, 70, 146, 44, "trace_context", fill="ok"))
+    b.append(arrow([(136, 92), (222, 92)]))
+    b.append(text(179, 80, "publish", size=12, anchor="middle"))
+    b.append(arrow([(538, 92), (624, 92)]))
+    b.append(text(581, 80, "pull", size=12, anchor="middle"))
+    b.append(text(380, 152, "checked for JSON shape, length and safe ASCII, never for W3C syntax",
+                  size=11, muted=True, anchor="middle"))
+    b.append(arrow([(684, 118), (684, 186), (76, 186), (76, 118)], accent=True, dash=True))
+    b.append(text(380, 174, "a span link, never a parent", size=12, anchor="middle"))
+    b.append(text(380, 204, "If extraction fails there is no origin: the consumer never uses its own current span instead.",
+                  size=11, muted=True, anchor="middle"))
+    return svg(
+        760, 222,
+        "Trace context travels beside the payload",
+        "A publisher sends its origin span's trace context with a version. The queue keeps the payload bytes "
+        "and the trace context as one opaque unit, checked for JSON shape, length and safe ASCII but never for "
+        "W3C syntax. A pull returns it unchanged. The consumer's process span refers back to the origin with a "
+        "span link, never as a parent. If extraction fails there is no origin, and the consumer never uses its "
+        "own current span instead.",
+        b,
+    )
+
+
+def claim_order():
+    """Decision 0038: the order pulls claim pockets, with the switch off and on."""
+    b = [text(250, 20, "claimed first", size=11, muted=True)]
+    b.append(arrow([(250, 36), (744, 36)]))
+    b.append(text(744, 20, "claimed last", size=11, muted=True, anchor="end"))
+    old = [("A · 11", "plain"), ("B · 12", "plain"), ("C · 13", "plain")]
+    n1, n2 = ("new 1 · 14", "ok"), ("new 2 · 15", "ok")
+    rows = [
+        ("new_pocket_first = false", "position alone decides", [*old, n1, n2]),
+        ("new_pocket_first = true", "new pockets go first, oldest first", [n1, n2, *old]),
+        ("then new 1 is released", "records left: fresh position, at the back", [n2, *old, ("new 1 · 16", "plain")]),
+        ("or new 1's lease lapses", "keeps its standing until it parks", [n1, n2, *old]),
+    ]
+    for r, (label, note, cells) in enumerate(rows):
+        y = 54 + r * 52
+        b.append(text(16, y + 11, label, size=12, bold=True))
+        b.append(text(16, y + 28, note, size=11, muted=True))
+        for i, (cell, fill) in enumerate(cells):
+            b.append(box(250 + i * 100, y, 94, 36, cell, fill=fill, size=12))
+    b.append(text(16, 274, "Each box is a queued pocket and its position. While new pockets keep arriving, "
+                  "A, B and C can wait without a bound.", size=11, muted=True))
+    return svg(
+        760, 290,
+        "The order pulls claim pockets",
+        "Five queued pockets: A, B and C at positions 11 to 13, then new pockets 1 and 2 at 14 and 15. With "
+        "new_pocket_first false, position alone decides: A, B, C, new 1, new 2. With it true, new pockets go "
+        "first, oldest first: new 1, new 2, A, B, C. If new 1 is then released with records left it takes a "
+        "fresh position, 16, at the back. If its lease lapses it keeps its standing at the front until it "
+        "parks. While new pockets keep arriving, A, B and C can wait without a bound.",
         b,
     )
 
@@ -504,24 +818,7 @@ TICK_TIMELINES = {
 }
 
 
-MONO_CSS = "text.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }"
-ACCENT_TEXT_CSS = "text.accent { fill: var(--accent); }"
-TSPAN_MUTED_CSS = "tspan.muted { fill: var(--muted); }"
-TSPAN_ACCENT_CSS = "tspan.accent { fill: var(--accent); }"
-FRAME_SOFT_CSS = ".frame.soft { stroke: var(--line); stroke-width: 1.2; }"
-FRAME_DASH_CSS = ".frame.dash { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 4; }"
-FRAME_ACCENT_CSS = ".frame.accent { stroke: var(--accent); stroke-width: 1.6; }"
-THICK_EDGE_CSS = ".edge.thick { stroke-width: 2.6; }"
-MUTED_EDGE_CSS = ".edge.muted { stroke: var(--muted); stroke-width: 1.1; }"
-MUTED_HEAD_CSS = ".head.muted { fill: var(--muted); }"
-BRACE_CSS = ".brace { fill: none; stroke: var(--fg); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }"
-GUIDE_CSS = ".guide { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 4; }"
-GUIDE_ACCENT_CSS = ".guide.accent { stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 5 4; }"
-GUIDE_SOLID_CSS = ".guide.solid { stroke: var(--fg); stroke-width: 1.4; stroke-dasharray: none; }"
-BOX_ACCENT_CSS = ".box.accent { stroke: var(--accent); stroke-width: 1.6; }"
-
-
-def _arrowhead(x1, y1, x2, y2, length=8, half=4.5, cls="head"):
+def _arrowhead(x1, y1, x2, y2, length=8, half=4.5, cls="head", style_attr=""):
     angle = math.atan2(y2 - y1, x2 - x1)
     p1 = (
         x2 - length * math.cos(angle) + half * math.sin(angle),
@@ -531,57 +828,22 @@ def _arrowhead(x1, y1, x2, y2, length=8, half=4.5, cls="head"):
         x2 - length * math.cos(angle) - half * math.sin(angle),
         y2 - length * math.sin(angle) + half * math.cos(angle),
     )
-    return f'<polygon points="{x2:g},{y2:g} {p1[0]:.1f},{p1[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}" class="{cls}"/>'
+    extra = f' style="{style_attr}"' if style_attr else ""
+    return f'<polygon points="{x2:g},{y2:g} {p1[0]:.1f},{p1[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}" class="{cls}"{extra}/>'
 
 
-def _arrow_styled(points, cls="edge", head_cls="head", length=8, half=4.5, both=False):
+def _double_arrow(points, accent=False, muted=False, length=8, half=4.5):
     path = " ".join(("L" if i else "M") + f"{x:g} {y:g}" for i, (x, y) in enumerate(points))
-    parts = [
-        f'<path d="{path}" class="{cls}"/>',
-        _arrowhead(*points[-2], *points[-1], length=length, half=half, cls=head_cls),
-    ]
-    if both:
-        parts.append(_arrowhead(*points[1], *points[0], length=length, half=half, cls=head_cls))
-    return "\n".join(parts)
-
-
-def _frame(x, y, w, h, cls="frame", rx=10):
-    return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{rx:g}" class="{cls}"/>'
-
-
-def _line(x1, y1, x2, y2, cls="lane"):
-    return f'<line x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}" class="{cls}"/>'
-
-
-def _brace_below(x1, x2, y, depth=12):
-    mx = (x1 + x2) / 2
-    r = min(6.0, (x2 - x1) / 6, depth / 2)
-    my = y + depth / 2
-    d = (
-        f"M{x1:g} {y:g} "
-        f"Q{x1:g} {my:g} {x1 + r:g} {my:g} "
-        f"L{mx - r:g} {my:g} "
-        f"Q{mx:g} {my:g} {mx:g} {y + depth:g} "
-        f"Q{mx:g} {my:g} {mx + r:g} {my:g} "
-        f"L{x2 - r:g} {my:g} "
-        f"Q{x2:g} {my:g} {x2:g} {y:g}"
-    )
-    return f'<path d="{d}" class="brace"/>'
-
-
-def _styled_text(x, y, s, size=13, cls="", anchor="start", bold=False, middle=False):
-    lines = str(s).split("\n")
-    step = size * 1.3
-    y0 = y - (len(lines) - 1) * step / 2 if middle else y
-    attrs = f'x="{x:g}" y="{y0:g}" font-size="{size:g}" text-anchor="{anchor}" dominant-baseline="middle"'
-    if cls:
-        attrs += f' class="{cls}"'
-    if bold:
-        attrs += ' font-weight="600"'
-    spans = "".join(
-        f'<tspan x="{x:g}" dy="{step if i else 0:g}">{esc(line)}</tspan>' for i, line in enumerate(lines)
-    )
-    return f"<text {attrs}>{spans}</text>"
+    cls = "edge accent" if accent else "edge"
+    head_cls = "head accent" if accent else "head"
+    edge_style = "stroke: var(--muted); stroke-width: 1.1" if muted else ""
+    head_style = "fill: var(--muted)" if muted else ""
+    extra = f' style="{edge_style}"' if edge_style else ""
+    return "\n".join([
+        f'<path d="{path}" class="{cls}"{extra}/>',
+        _arrowhead(*points[-2], *points[-1], length=length, half=half, cls=head_cls, style_attr=head_style),
+        _arrowhead(*points[1], *points[0], length=length, half=half, cls=head_cls, style_attr=head_style),
+    ])
 
 
 def handbook_queue():
@@ -590,24 +852,24 @@ def handbook_queue():
 
     # Top row: consumer and publisher
     b.append(box(28, 46, 120, 34, "Consumer c1", fill="info", size=13, bold=True))
-    b.append(_arrow_styled([(88, 80), (88, 150)], cls="edge accent", head_cls="head accent", both=True))
+    b.append(_double_arrow([(88, 80), (88, 150)], accent=True))
     b.append(text(98, 98, "lease: one consumer, one pocket", size=12))
 
     b.append(box(444, 46, 102, 34, "Publisher", fill="plain", size=13, bold=True))
     b.append(arrow([(495, 80), (495, 116)]))
     b.append(text(507, 98, "publish: key, rank, payload", size=12))
 
-    # Main pocket order container
-    b.append(_frame(16, 116, 602, 208, cls="frame soft"))
+    # Main pocket order container (uses house frame() helper)
+    b.append(frame(16, 116, 602, 208))
     b.append(text(104, 134, "Pocket order, front first", size=13, bold=True))
     b.append(text(606, 134, "records oldest first", size=12, muted=True, anchor="end"))
 
     # Pocket tenant-a (leased)
     b.append(box(28, 150, 254, 162, fill="none"))
     b.append(box(28, 150, 254, 28, "tenant-a · leased", fill="info", size=13, bold=True))
-    b.append(_frame(28, 150, 254, 162, cls="frame accent", rx=6))
+    b.append('<rect x="28" y="150" width="254" height="162" rx="6" class="edge accent" stroke-width="1.6"/>')
     b.append(box(38, 186, 234, 28, "k1 rank 2 · held", fill="info", size=12, bold=True))
-    b.append('<path d="M43 214 L43 239 L48 239" class="edge muted"/>')
+    b.append('<path d="M43 214 L43 239 L48 239" fill="none" class="lane"/>')
     b.append(box(48, 217, 224, 46, fill="none", dash=True))
     b.append(text(160, 231, "rank 3 · waiting", size=12, anchor="middle", bold=True))
     b.append(text(160, 249, "deferred until the lease ends", size=12, muted=True, anchor="middle"))
@@ -625,7 +887,7 @@ def handbook_queue():
     b.append(box(468, 186, 128, 28, "k1 rank 1", fill="plain", size=12))
 
     # Right group: outside the pocket order
-    b.append(_frame(632, 116, 182, 208, cls="frame dash"))
+    b.append('<rect x="632" y="116" width="182" height="208" rx="10" class="box none dash"/>')
     b.append(text(644, 134, "Outside pocket order", size=12, muted=True, bold=True))
     b.append(box(644, 150, 158, 68, fill="none", dash=True))
     b.append(text(723, 174, "tenant-d · idle", size=12, anchor="middle", bold=True))
@@ -635,7 +897,7 @@ def handbook_queue():
     b.append(text(723, 278, "set aside after\nrepeated lapses", size=12, muted=True, anchor="middle", middle=True))
 
     # Bottom stores (full width for visual balance)
-    b.append(_frame(16, 338, 798, 60, cls="frame soft"))
+    b.append('<rect x="16" y="338" width="798" height="60" rx="10" class="box none"/>')
     b.append(box(28, 349, 192, 38, "superseded records", fill="warn", size=13, bold=True))
     b.append(box(234, 349, 152, 38, "dead letters", fill="bad", size=13, bold=True))
     b.append(text(404, 368, "kept until they expire", size=12, muted=True))
@@ -647,14 +909,7 @@ def handbook_queue():
         "ends, and k2 rank 1 is held and acked. Outside sit idle and parked pockets. Below sit "
         "superseded records and dead letters, kept until they expire."
     )
-    return svg(
-        830,
-        412,
-        "One queue: pockets, records and leases",
-        desc,
-        b,
-        extra_css=(FRAME_SOFT_CSS, FRAME_DASH_CSS, FRAME_ACCENT_CSS, MUTED_EDGE_CSS),
-    )
+    return svg(830, 412, "One queue: pockets, records and leases", desc, b)
 
 
 def handbook_record_life():
@@ -663,13 +918,13 @@ def handbook_record_life():
 
     # Lane headers and dividers
     b.append(text(16, 68, "Publisher", size=13, bold=True))
-    b.append(_line(16, 114, 814, 114))
+    b.append('<line x1="16" y1="114" x2="814" y2="114" class="lane"/>')
     b.append(text(16, 184, "Record k1\nin pachinko", size=13, bold=True, middle=True))
-    b.append(_line(16, 250, 814, 250))
+    b.append('<line x1="16" y1="250" x2="814" y2="250" class="lane"/>')
     b.append(text(16, 294, "Consumer c1", size=13, bold=True))
 
     # Lease-end vertical guide (stops cleanly at the bottom of the record bars)
-    b.append(_line(652, 122, 652, 232, cls="guide"))
+    b.append('<line x1="652" y1="122" x2="652" y2="232" class="lane" stroke-dasharray="4 4"/>')
 
     # Middle lane: stored state bars (sub-row 2b) and waiting bar (sub-row 2a)
     b.append(box(138, 188, 96, 44, "rank 1\nqueued", fill="plain", size=12))
@@ -727,74 +982,7 @@ def handbook_record_life():
         "superseded and waits deferred. Ack marks rank 2 acked while still held. Release ends the "
         "lease, consuming rank 2 and queueing rank 3. Pull hands out rank 3."
     )
-    return svg(
-        830,
-        326,
-        "The newest version of a record wins",
-        desc,
-        b,
-        extra_css=(GUIDE_CSS,),
-    )
-
-
-def handbook_effects_boundary():
-    """Crate dependency direction and the effects boundary between libpachinko and pachinko."""
-    b = [text(16, 22, "Every effect stays outside the library", size=15, bold=True)]
-
-    # Left crate: libpachinko
-    b.append(_frame(16, 46, 358, 214))
-    b.append(text(30, 66, "libpachinko", size=14, bold=True))
-    b.append(text(122, 66, "library", size=12, muted=True))
-    b.append(box(30, 88, 160, 64, "Domain:\nthe queue's rules", fill="plain", size=13))
-    b.append(box(30, 178, 160, 64, "Fakes,\nfor tests", fill="plain", size=13))
-
-    # Effect traits on libpachinko's right edge
-    b.append(box(280, 88, 94, 154, "Effect\ntraits", fill="plain", size=13, bold=True))
-    b.append(_frame(280, 88, 94, 154, cls="frame accent", rx=6))
-
-    b.append(arrow([(190, 120), (280, 120)]))
-    b.append(text(235, 106, "uses", size=12, muted=True, anchor="middle"))
-    b.append(arrow([(190, 210), (280, 210)], dash=True))
-    b.append(text(235, 196, "implements", size=12, muted=True, anchor="middle"))
-
-    # Dependency arrow and trait implementation across the crate boundary
-    b.append(_arrow_styled([(476, 82), (374, 82)], cls="edge thick", length=10, half=5.5))
-    b.append(text(425, 64, "depends on", size=13, anchor="middle", bold=True))
-    b.append(arrow([(490, 184), (374, 184)], dash=True))
-    b.append(text(425, 168, "implements", size=12, muted=True, anchor="middle"))
-
-    # Right crate: pachinko
-    b.append(_frame(476, 46, 168, 214))
-    b.append(text(490, 66, "pachinko", size=14, bold=True))
-    b.append(text(566, 66, "service", size=12, muted=True))
-    b.append(box(490, 134, 140, 100, "Real\nimplementations", fill="plain", size=13))
-
-    # Outside world
-    b.append(arrow([(630, 184), (678, 184)]))
-    b.append(_frame(678, 46, 136, 214, cls="frame dash"))
-    b.append(text(746, 62, "Outside world", size=12, muted=True, anchor="middle"))
-    effects = ("clock", "randomness", "filesystem", "network", "environment", "threads")
-    for i, name in enumerate(effects):
-        b.append(box(690, 76 + i * 29, 112, 24, name, fill="plain", size=12))
-
-    b.append(text(16, 280, "Design: no effect trait exists yet", size=12, muted=True))
-
-    desc = (
-        "Architecture of the two crates. The library libpachinko holds the domain rules, fakes for "
-        "tests, and effect traits on its right edge. The service pachinko depends on libpachinko, "
-        "never the reverse, and holds the real implementations. Both the fakes and the real "
-        "implementations implement the effect traits. Only pachinko reaches the outside world: "
-        "clock, randomness, filesystem, network, environment and threads. Design note: no effect "
-        "trait exists yet."
-    )
-    return svg(
-        830,
-        298,
-        "Every effect stays outside the library",
-        desc,
-        b,
-        extra_css=(FRAME_DASH_CSS, FRAME_ACCENT_CSS, THICK_EDGE_CSS),
-    )
+    return svg(830, 326, "The newest version of a record wins", desc, b)
 
 
 def handbook_one_tick():
@@ -816,7 +1004,7 @@ def handbook_one_tick():
         if order_note:
             b.append(text(x + w / 2, 124, order_note, size=12, muted=True, anchor="middle", middle=True))
 
-    b.append(_line(16, 154, 814, 154))
+    b.append('<line x1="16" y1="154" x2="814" y2="154" class="lane"/>')
 
     # Worked example on one line
     b.append(text(16, 188, "At time 60:", size=12, bold=True))
@@ -838,75 +1026,6 @@ def handbook_one_tick():
     return svg(830, 224, "What one tick does, in order", desc, b)
 
 
-def handbook_record_path():
-    """How PUT /records/{*name} splits a path at the last slash."""
-    prefix = "PUT /records/"
-    pocket = "my-bucket/2026"
-    slash = "/"
-    record = "receipt.pdf"
-    full = prefix + pocket + slash + record
-
-    width = 760
-    fs = 24
-    cw = fs * 0.602
-    total_w = len(full) * cw
-    x0 = (width - total_w) / 2
-
-    pocket_x1 = x0 + len(prefix) * cw
-    pocket_x2 = x0 + len(prefix + pocket) * cw
-    slash_cx = pocket_x2 + cw / 2
-    record_x1 = pocket_x2 + cw
-    record_x2 = x0 + total_w
-
-    b = [text(18, 22, "How PUT /records/{*name} splits a name", size=15, bold=True)]
-
-    # Marker above the last slash
-    b.append(_styled_text(slash_cx, 54, "the last / divides them", size=12, cls="accent", anchor="middle", bold=True))
-    b.append(arrow([(slash_cx, 66), (slash_cx, 88)], accent=True))
-
-    # Path bar and dividing-slash highlight
-    b.append(box(74, 88, 612, 50, fill="plain"))
-    b.append(f'<rect x="{pocket_x2:.1f}" y="94" width="{cw:.1f}" height="38" rx="4" class="box none accent"/>')
-
-    path_el = (
-        f'<text x="{x0:.1f}" y="113" font-size="{fs}" font-weight="600" '
-        f'text-anchor="start" dominant-baseline="middle" '
-        f'textLength="{total_w:.1f}" lengthAdjust="spacing" class="mono">'
-        f'<tspan class="muted">{esc(prefix)}</tspan>'
-        f"<tspan>{esc(pocket)}</tspan>"
-        f'<tspan class="accent">{esc(slash)}</tspan>'
-        f"<tspan>{esc(record)}</tspan>"
-        "</text>"
-    )
-    b.append(path_el)
-
-    # Braces and labels beneath pocket_key and record_key
-    b.append(_brace_below(pocket_x1 + 2, pocket_x2 - 2, 146, depth=12))
-    pocket_cx = (pocket_x1 + pocket_x2) / 2
-    b.append(_styled_text(pocket_cx, 176, "pocket_key", size=13, cls="mono", anchor="middle", bold=True))
-    b.append(text(pocket_cx, 194, "one or more segments", size=12, muted=True, anchor="middle"))
-
-    b.append(_brace_below(record_x1 + 2, record_x2 - 2, 146, depth=12))
-    record_cx = (record_x1 + record_x2) / 2
-    b.append(_styled_text(record_cx, 176, "record_key", size=13, cls="mono", anchor="middle", bold=True))
-    b.append(text(record_cx, 194, "one segment", size=12, muted=True, anchor="middle"))
-
-    desc = (
-        "The path PUT /records/my-bucket/2026/receipt.pdf split at its last slash. Everything "
-        "after /records/ up to the last slash, my-bucket/2026, is the pocket_key, which has one "
-        "or more segments. The final segment after the last slash, receipt.pdf, is the record_key, "
-        "which has one segment."
-    )
-    return svg(
-        width,
-        214,
-        "How PUT /records/{*name} splits a name",
-        desc,
-        b,
-        extra_css=(MONO_CSS, ACCENT_TEXT_CSS, TSPAN_MUTED_CSS, TSPAN_ACCENT_CSS, BRACE_CSS, BOX_ACCENT_CSS),
-    )
-
-
 def handbook_shutdown():
     """Timeline of graceful shutdown across the two --shutdown-grace-ms windows."""
     b = [text(16, 22, "Shutdown, step by step", size=15, bold=True)]
@@ -920,48 +1039,30 @@ def handbook_shutdown():
     b.append(text(x_sig, 48, "SIGTERM or SIGINT", size=13, anchor="middle", bold=True))
     b.append(text(x_exit, 48, "Process exits", size=13, anchor="middle", bold=True))
 
-    b.append(
-        _arrow_styled(
-            [(x_sig + 6, 65), (x_mid - 6, 65)],
-            cls="edge muted",
-            head_cls="head muted",
-            length=6,
-            half=3.5,
-            both=True,
-        )
-    )
+    b.append(_double_arrow([(x_sig + 6, 65), (x_mid - 6, 65)], muted=True, length=6, half=3.5))
     b.append(text(x_sig + 4 + win_w / 2, 80, "Window 1: --shutdown-grace-ms", size=12, anchor="middle", bold=True))
     b.append(text(x_sig + 4 + win_w / 2, 97, "ends early if no request left", size=12, muted=True, anchor="middle"))
 
-    b.append(
-        _arrow_styled(
-            [(x_mid + 6, 65), (x_exit - 6, 65)],
-            cls="edge muted",
-            head_cls="head muted",
-            length=6,
-            half=3.5,
-            both=True,
-        )
-    )
+    b.append(_double_arrow([(x_mid + 6, 65), (x_exit - 6, 65)], muted=True, length=6, half=3.5))
     b.append(text(x_mid + 4 + win_w / 2, 80, "Window 2: --shutdown-grace-ms", size=12, anchor="middle", bold=True))
     b.append(text(x_mid + 4 + win_w / 2, 97, "drain remaining tasks", size=12, muted=True, anchor="middle"))
 
     # Lane labels and baselines (ending at Process exits for lanes 1-4)
     lane_names = (
-        ("GET /readyz", 128, x_exit),
-        ("New connections", 168, x_exit),
-        ("Requests in flight", 208, x_exit),
-        ("Queue", 248, x_exit),
-        ("Remaining tasks", 288, x_exit + 6),
+        ("GET /readyz", 128, x_exit, True),
+        ("New connections", 168, x_exit, False),
+        ("Requests in flight", 208, x_exit, False),
+        ("Queue", 248, x_exit, False),
+        ("Remaining tasks", 288, x_exit + 6, False),
     )
-    for name, cy, x_end in lane_names:
-        b.append(text(16, cy, name, size=13, bold=True))
-        b.append(_line(x_serve, cy, x_end, cy))
+    for name, cy, x_end, is_mono in lane_names:
+        b.append(text(16, cy, name, size=13, bold=True, mono=is_mono))
+        b.append(f'<line x1="{x_serve}" y1="{cy}" x2="{x_end}" y2="{cy}" class="lane"/>')
 
     # Vertical timeline guides behind the state bars
-    b.append(_line(x_sig, 60, x_sig, 312, cls="guide accent"))
-    b.append(_line(x_mid, 60, x_mid, 312, cls="guide"))
-    b.append(_line(x_exit, 60, x_exit, 312, cls="guide solid"))
+    b.append(f'<line x1="{x_sig}" y1="60" x2="{x_sig}" y2="312" class="edge accent dash"/>')
+    b.append(f'<line x1="{x_mid}" y1="60" x2="{x_mid}" y2="312" class="lane" stroke-dasharray="4 4"/>')
+    b.append(f'<line x1="{x_exit}" y1="60" x2="{x_exit}" y2="312" class="edge"/>')
 
     # Lane 1: GET /readyz
     b.append(box(x_serve, 114, 96, 28, "204", fill="plain", size=12))
@@ -1003,36 +1104,36 @@ def handbook_shutdown():
         "window 2; any left are aborted, then the process exits. With grace 0, window 1 is "
         "skipped and window 2 lasts 1 second."
     )
-    return svg(
-        830,
-        350,
-        "Shutdown, step by step",
-        desc,
-        b,
-        extra_css=(GUIDE_CSS, GUIDE_ACCENT_CSS, GUIDE_SOLID_CSS, MUTED_EDGE_CSS, MUTED_HEAD_CSS),
-    )
+    return svg(830, 350, "Shutdown, step by step", desc, b)
 
 
 DECISION_DIAGRAMS = {
-    "defect.svg": defect,
-    "held-record.svg": held_record,
-    "lease-end.svg": lease_end,
-    "positions.svg": positions,
+    "0003/effects-boundary.svg": effects_boundary,
+    "0019/owner-task.svg": owner_task,
+    "0019/late-action.svg": late_action,
+    "0020/defect.svg": defect,
+    "0020/held-record.svg": held_record,
+    "0020/lease-end.svg": lease_end,
+    "0020/positions.svg": positions,
+    "0023/pocket-states.svg": pocket_states,
+    "0025/lease-id.svg": lease_id,
+    "0026/clock.svg": clock_reading,
+    "0030/name-split.svg": name_split,
+    "0033/trace-context.svg": trace_context,
+    "0038/claim-order.svg": claim_order,
 }
 
 HANDBOOK_DIAGRAMS = {
     DOCS / "project" / "terminology" / "queue.svg": handbook_queue,
     DOCS / "project" / "terminology" / "record-life.svg": handbook_record_life,
-    DOCS / "explanation" / "architecture" / "effects-boundary.svg": handbook_effects_boundary,
     DOCS / "explanation" / "tick-order" / "one-tick.svg": handbook_one_tick,
-    DOCS / "reference" / "http-api" / "record-path.svg": handbook_record_path,
     DOCS / "reference" / "http-api" / "shutdown.svg": handbook_shutdown,
 }
 
 
 def diagrams():
     for name, draw in DECISION_DIAGRAMS.items():
-        yield DECISION_0020 / name, draw()
+        yield DECISIONS / name, draw()
     for name, flow in TICK_FLOWS.items():
         yield TICK_ORDER / name, tick_flow(*flow)
     for name, timeline in TICK_TIMELINES.items():
