@@ -74,10 +74,27 @@ slate (decision 0037); they can still be read at commit `2ea0c5f`.
   `just install-allium`, `just install-hooks`, `cargo fetch` and `rustup toolchain install`
   need the network. Each is a named, authorised step in the ticket that runs it.
   `just check` must not need the network. A claim that something works with the network
-  blocked is shown under an OS-level denial: on macOS,
-  `sandbox-exec -p '(version 1)(allow default)(deny network*)' <command>`; on Linux,
-  `unshare -rn <command>`, in a namespace holding only `lo`. Inside the same denial, the
-  negative control `curl -fsS --max-time 10 https://static.rust-lang.org` and
+  blocked is shown under an OS-level denial that leaves loopback open, because a test may
+  serve and call a port on `127.0.0.1`. On macOS:
+
+  ```sh
+  profile='(version 1)(allow default)(deny network*)
+  (allow network-bind (local ip "localhost:*"))
+  (allow network-inbound (local ip "localhost:*"))
+  (allow network-outbound (remote ip "localhost:*"))'
+  sandbox-exec -p "$profile" just check
+  ```
+
+  On Linux, in a namespace holding only `lo`, which starts down:
+
+  ```sh
+  unshare -rn sh -c 'ip link set lo up && exec "$@"' sh just check
+  ```
+
+  Use the macOS profile as written: one `allow network*` rule on
+  `(local ip "localhost:*")` looks equivalent and lets outside connections through.
+  Inside the same denial, the negative control
+  `curl -fsS --max-time 10 https://static.rust-lang.org` and
   `curl --noproxy '*' -fsS --max-time 10 https://1.1.1.1` must both fail, and the
   hand-back quotes both exit codes. Proxy variables are not denial: DNS, git, rustup and
   raw sockets ignore them. A sandbox that fails to launch is not evidence. If the agent's
@@ -125,7 +142,7 @@ which this repository ships to its own contributors.
 - **When.** At each checkpoint a ticket marks: before each "Authorisation required" stop,
   after a design choice later steps build on, and before the ticket's final commit.
 - **Who reviews.** Codex with `-m gpt-6.2-sol`, or Claude Code with
-  `--model claude-opus-5-5`. Use the harness the executing agent is not, if it is on
+  `--model claude-opus-5-6`. Use the harness the executing agent is not, if it is on
   `PATH`, so that the review does not share the author's blind spots; otherwise use the
   same harness's preferred model. A weaker model is used only if neither is available,
   and the hand-back notes say so. In the agent's own harness, a fresh-context subagent on
@@ -159,7 +176,7 @@ which this repository ships to its own contributors.
   lens=conformance
   brief='Review the diff against T05.'
   mkdir -p ai_tmp/review/"$id"-"$n"
-  claude -p --model claude-opus-5-5 --permission-mode plan "$brief" \
+  claude -p --model claude-opus-5-6 --permission-mode plan "$brief" \
     > ai_tmp/review/"$id"-"$n"/findings-"$lens".md
   ```
 

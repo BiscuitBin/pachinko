@@ -498,7 +498,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 - The bootstrap sections (sections 0 to 10 and 12) of `.scratch/tickets/CONVENTIONS.md`
   were removed for the clean slate (decision 0037), keeping only the live ticket rules in
   sections 11, 13 and 14; the full bootstrap text stays in Git history at commit
-  `2ea0c5f`.
+  `2ea0c5f`. Section 11's network denial now leaves loopback open on macOS and Linux,
+  since tests may use a local port, and section 14 names `claude-opus-5-6`.
 - BREAKING: `SettleReply` and the `{"outcome": "acked"}` / `{"outcome": "nacked"}`
   reply fields on ack and nack, replaced by `{"expires_at": <ms>}`.
 - BREAKING: the join routes, `POST /publishers/{publisher_id}` and
