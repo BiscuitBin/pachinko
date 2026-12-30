@@ -21,6 +21,12 @@ default:
 
 # ------------------------------------------------------------------ setup ---
 
+# Every recipe that calls a tool from the pixi environment depends on this, so a
+# fresh worktree names the recipe to run instead of a bare `command not found`.
+[private]
+_env:
+    @test -x .pixi/envs/default/bin/bg-project-check || { printf '%s\n' 'this worktree has no tools yet; run just initialize' >&2; exit 2; }
+
 # One explicit first-run command. Never stages, commits, tags, or pushes.
 [group('setup')]
 [group('network')]
@@ -62,7 +68,7 @@ install-toolchain:
 [group('setup')]
 [group('network')]
 [doc('Install non-conda tools from tools.txt and tools-source.txt into .tools/bin')]
-install-tools:
+install-tools: _env
     pins=$(sed -e '/^#/d' -e '/^$/d' tools.txt); [ -z "$pins" ] || cargo binstall --root .tools --no-confirm --locked --disable-strategies compile $pins
     pins=$(sed -e '/^#/d' -e '/^$/d' tools-source.txt); [ -z "$pins" ] || env -u GITHUB_TOKEN -u GH_TOKEN cargo binstall --root .tools --no-confirm --locked --disable-strategies crate-meta-data --only-signed --no-discover-github-token $pins
 
@@ -71,7 +77,7 @@ install-tools:
 [group('setup')]
 [group('network')]
 [doc('Install the pinned Allium checker into .tools/bin')]
-install-allium:
+install-allium: _env
     bg-install-allium
 
 # Both Cargo.lock and pixi.lock, exactly as committed. Never rewrites either.
@@ -121,10 +127,9 @@ lock-check:
 [group('setup')]
 [group('network')]
 [doc('Install pre-commit hooks and environments; primary checkout only')]
-install-hooks:
+install-hooks: _env
     git rev-parse --is-inside-work-tree >/dev/null
     [ "$(git rev-parse --git-common-dir)" = "$(git rev-parse --git-dir)" ] || { printf '%s\n' 'install-hooks cannot run in a secondary worktree; run just install-hooks in the primary checkout instead' >&2; exit 2; }
-    test -x .pixi/envs/default/bin/prek || { printf '%s\n' 'the pixi environment is not installed; run just initialize first' >&2; exit 2; }
     prek install --overwrite --hook-type=pre-commit --prepare-hooks
     prek prepare-hooks --config .pre-commit-fix.yaml
     -RUSTUP_AUTO_INSTALL=0 prek run lychee --files README.md
@@ -155,7 +160,7 @@ image:
 # fail without a pending file, which would trip the gate's worktree check.
 [group('develop')]
 [doc('Run unit, integration, and doc tests (args filter nextest only)')]
-test *args:
+test *args: _env
     #!/bin/sh
     set -eu
     if [ "$#" -eq 0 ]; then
@@ -252,7 +257,7 @@ snapshots-accept: lock-check
 
 [group('develop')]
 [doc('Format Rust and TOML files (writes tracked files)')]
-format:
+format: _env
     cargo fmt --all
     taplo fmt
 
@@ -260,7 +265,7 @@ format:
 # fixer's first pass may itself fail on what another fixer then repairs.
 [group('develop')]
 [doc('Apply automatic repairs then run lint (writes tracked files)')]
-fix:
+fix: _env
     -prek run --all-files --config .pre-commit-fix.yaml
     prek run --all-files --config .pre-commit-fix.yaml
     just _fix-untracked
@@ -327,8 +332,7 @@ _prek-untracked config passes="1":
 # hook gate a second time over every untracked file Git does not ignore.
 [group('gate')]
 [doc('Run pre-commit hooks on tracked and unignored untracked files')]
-lint:
-    command -v prek >/dev/null || { printf '%s\n' 'prek is not installed; run just initialize' >&2; exit 2; }
+lint: _env
     prek run --all-files
     just _prek-untracked .pre-commit-config.yaml
 
@@ -339,7 +343,7 @@ fmt-check:
 
 [group('gate')]
 [doc('Check TOML formatting and lint with taplo')]
-toml-check:
+toml-check: _env
     taplo fmt --check
     taplo lint
 
@@ -403,7 +407,7 @@ features:
 # gate's worktree check.
 [group('gate')]
 [doc('Run instrumented tests and enforce the 90% line coverage floor')]
-coverage:
+coverage: _env
     INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
     cargo llvm-cov report --fail-under-lines {{coverage_floor}} --show-missing-lines
     mkdir -p target/llvm-cov
@@ -418,7 +422,7 @@ doc:
 # asserting doc examples via rustdoc JSON, probed against its fixture crate.
 [group('gate')]
 [doc('Verify public API traits, error enums, and asserting doc examples')]
-public-api:
+public-api: _env
     python -B scripts/check_public_api.py
 
 # What GitHub Pages serves: the API reference `doc` builds, from an empty
@@ -437,7 +441,7 @@ site:
 # Licences, bans and sources are answerable offline once `just sync` has run.
 [group('gate')]
 [doc('Check dependency licences, bans, and sources offline')]
-deny:
+deny: _env
     cargo deny --locked check licenses bans sources
 
 # Advisories need the RustSec database over the network, so this sits outside
@@ -445,7 +449,7 @@ deny:
 [group('report')]
 [group('network')]
 [doc('Check dependencies for RustSec security advisories')]
-audit:
+audit: _env
     cargo deny --locked check advisories
 
 # Mutation testing, a report and never a gate: it grows with the workspace towards
@@ -461,21 +465,21 @@ mutants *args:
 
 [group('gate')]
 [doc('Check for unused crate dependencies with cargo-shear')]
-deps-unused:
+deps-unused: _env
     cargo shear --locked --offline
 
 # --------------------------------------------------------------- documents ---
 
 [group('gate')]
 [doc('Check Markdown, spelling, local links, doc contract, and SVGs')]
-check-docs:
+check-docs: _env
     prek run --all-files markdownlint-cli2 typos lychee
     bg-validate-docs
     python scripts/diagrams.py --check
 
 [group('gate')]
 [doc('Test repo check scripts and run the agent, skill, and Justfile check')]
-check-agents:
+check-agents: _env
     python -B -m unittest discover -s tests/scripts
     python -B scripts/check_agents.py
 
@@ -484,12 +488,12 @@ check-agents:
 # exit code does. Waiver terms: docs/how-to/work-with-the-specs.md.
 [group('gate')]
 [doc('Verify Allium specifications report no diagnostics')]
-check-specs:
+check-specs: _env
     bg-run-allium check
 
 [group('gate')]
 [doc('Verify Allium specifications report no analysis findings')]
-analyse-specs:
+analyse-specs: _env
     bg-run-allium analyse
 
 # The test obligations allium derives from one module, as JSON: what each
@@ -511,26 +515,25 @@ plan-spec module:
 # with `--check`.
 [group('develop')]
 [doc('Redraw handbook SVGs from scripts/diagrams.py (writes tracked files)')]
-diagrams:
+diagrams: _env
     python scripts/diagrams.py
 
 [group('report')]
 [group('network')]
 [doc('Check external Markdown links with lychee')]
-check-links-online:
+check-links-online: _env
     prek run --all-files --hook-stage manual lychee-online
 
 # --------------------------------------------------------------- aggregate ---
 
 [group('gate')]
 [doc('Verify worktree is clean, or unchanged since check started')]
-check-clean baseline="":
+check-clean baseline="": _env
     bg-project-check clean "$1"
 
 # The complete gate: the recipes pyproject.toml lists, in order, with the
 # worktree snapshotted between each, then check-clean.
 [group('gate')]
 [doc('Run every read-only quality gate in order with worktree snapshots')]
-check:
-    command -v bg-project-check >/dev/null || { printf '%s\n' 'repository tools are not installed; run just initialize' >&2; exit 2; }
+check: _env
     bg-project-check run

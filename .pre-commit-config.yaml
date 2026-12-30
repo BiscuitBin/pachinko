@@ -107,7 +107,7 @@ repos:
       # The specifications, which outrank the code, held to the same standard as
       # the two contracts above. Both need the pinned binary in the gitignored
       # .tools/bin, so a worktree that has never run `just initialize` fails here
-      # until `just install-allium` puts one there. That is deliberate: a gate
+      # until `just initialize` puts one there. That is deliberate: a gate
       # that skips itself when its tool is absent asserts nothing.
       #
       # The three script hooks (`validate-docs`, `check-specs`, `analyse-specs`)
