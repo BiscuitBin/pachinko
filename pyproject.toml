@@ -37,6 +37,7 @@ cargo-shear = "==1.14.1"
 taplo = "==0.10.0"
 
 [tool.pixi.pypi-dependencies]
+alliumpy = "==3.6.1.post1"
 biscuit-games-tooling = { git = "https://github.com/steven-cutting/biscuit_games_tooling", tag = "v0.3.0" }
 
 # typos is configured in _typos.toml; a [tool.typos] here would be ignored.
