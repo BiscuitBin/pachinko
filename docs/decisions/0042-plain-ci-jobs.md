@@ -17,16 +17,27 @@ Accepted. Keeps the one required `check` job from
 
 We tried to bring CI under 30 seconds with custom code: a parallel gate runner, one cache
 archive for each job, Docker storage in memory, and a script that let `check` watch the
-other jobs through GitHub's API. It came to about 1,500 lines with its tests. A review then
-compared each part with the simplest thing that does the same job, using runs from
-2026-12-30.
+other jobs through GitHub's API. It came to about 1,500
+lines with its tests. A review then compared each part with the simplest thing that does
+the same job.
 
 | Custom part | What it saved | Problem |
 | --- | --- | --- |
-| Parallel gate runner | Nothing: 19 to 25 seconds, against 16 to 18 for the slowest plain job | Gates competed for one runner |
+| Parallel gate runner | No measurable time against separate jobs | Gates competed for one runner |
 | One cache archive for each job | About 15 seconds, 11 of them the Rust download | A standard cache step can keep the toolchain |
-| `check` watching other jobs | The 8 to 10 seconds a final job adds | Re-running one job alone could leave an old green `check` |
+| `check` watching other jobs | About 10 seconds: the wait for a final job | Re-running one job alone could leave an old green `check` |
 | Docker storage in memory | About 6 seconds of `image` | `image` was not the slowest job |
+
+We timed all three designs on 2026-12-30 with warm caches, including compiled
+dependencies, from trigger to `check` complete:
+
+| Design | Seconds, sorted | Median |
+| --- | --- | --- |
+| Before | 59, 61, 62, 63, 65 | 62 |
+| Plain jobs (this decision) | 45, 49, 49, 51, 51, 58 | 50 |
+| Custom code | 36, 39, 40, 41, 47 | 40 |
+
+The custom code was faster, but none of the designs met 30 seconds.
 
 ## Decision
 
@@ -47,5 +58,5 @@ compared each part with the simplest thing that does the same job, using runs fr
 | A re-run of any gate job also re-runs `check` | Good |
 | Each gate is a step with its own log and time | Good |
 | No job needs more than `contents: read` | Good |
-| The final `check` job adds 8 to 10 seconds | Bad |
+| The final `check` job adds about 10 seconds, most of the gap to the custom code | Bad |
 | CI does not meet the 30-second target; ticket T92 holds the next leads | Bad |

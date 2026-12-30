@@ -13,46 +13,36 @@ estimated_size: M
 ## Context
 
 On 2026-12-29 the maintainer asked for CI to finish within 30 seconds, measured from the
-trigger to the required `check` job completing, for at least nine in ten warm runs. Decision
-0042 records the design that came out of that work: three jobs, `image`, `lint` and
-`check`, that start together, with `check` watching the other two. The maintainer then
-chose to keep those gains and leave further research to this ticket.
+trigger to the required `check` job completing, for at least nine in ten warm runs. A first
+design used custom code and got close. The maintainer then chose plain jobs, which cost
+about 10 seconds more and about 1,500 fewer lines. Decision 0042 records why.
 
-Trigger to `check` complete, measured on 2026-12-30. Each sample is one push and reruns of it:
+Trigger to `check` complete, measured on 2026-12-30 on GitHub's free `ubuntu-latest`
+runners. Each row is reruns of one commit on pull request 130, with every cache already
+filled:
 
-| Case | Commit | Seconds, sorted | Within 30 s |
+| Design | Commit | Seconds, sorted | Median |
 | --- | --- | --- | --- |
-| Before the change | several on `main` and pull requests | 52 to 63 | none |
-| Warm, nothing under `crates/` changed | `ae815d3` | 25, 27, 27, 27, 27, 27, 29, 29, 30, 33 | 9 of 10 |
-| Warm, a file under `crates/` changed | `11d8640` | 28, 29, 29, 30, 36, 39 | 4 of 6 |
+| Before, `main`'s CI files | `5967a23` | 59, 61, 62, 63, 65 | 62 |
+| Plain jobs, now in use | `d713ea0` | 45, 49, 49, 51, 51, 58 | 50 |
+| Custom code, removed | `8e866df` | 36, 39, 40, 41, 47 | 40 |
 
-| Warm, after `record-queue` and its Python bindings were merged in | `c75e19f` | 46, 48, 51, 52 | 0 of 4 |
-
-So the target was met with the stub crates when the Docker image could reuse its layers. It
-is **not met** since the first external dependencies arrived: `check` now spends 21 to 29
-seconds on its gates instead of 3 to 4, because each pull request run compiles `pyo3` and
-its dependencies again. `rust-cache` saves only from `main`, so nothing was saved yet when
-these four runs were taken.
-
-A warm run is one where the tool caches already hold what the run needs. All runs used
-GitHub's free `ubuntu-latest` runners. Only the last row has external dependencies.
+These commits changed no file under `crates/`. A change there makes the Rust jobs and the
+image build slower, and that has not been timed with the plain design.
 
 ## Where the time goes
 
-Approximate figures for a warm run, measured on 2026-12-30. They predate the external
-dependencies except where a row says otherwise:
+Approximate figures from three plain runs on 2026-12-30:
 
 | Part | Seconds | Within our control |
 | --- | --- | --- |
-| GitHub starts the job | 7 to 9, and up to 12 | No |
-| `check`: job setup and checkout | 2 to 3 | Little |
-| `check`: restore one 444 MB archive and prove it | 5 to 9 | Yes |
-| `check`: Rust gates, before external dependencies | 3 to 4 | Yes |
-| `check`: Rust gates, with `pyo3` and no saved build | 21 to 29 | Yes |
-| `check`: upload `lcov.info` | 1 to 2 | Yes |
-| `check`: see that the last other job has finished, then end | 3 to 4 | Partly |
-| `image`: build when `crates/` changed | 11 to 18 | Yes |
-| `image`: build when nothing it uses changed | 2 to 13, usually under 7 | Partly |
+| GitHub starts the first jobs | 5 to 9 | No |
+| `lint`, usually the slowest job | 32 to 37 | Yes |
+| `lint`: setup, which includes the hook environments | 17 to 21 | Yes |
+| `rust` | 24 to 34 | Yes |
+| `python` and `coverage` | 17 to 27 | Yes |
+| `image` | 19 to 26 | Partly |
+| Start and run the final `check` job | 8 to 10 | Partly |
 
 ## Goal
 
@@ -69,23 +59,21 @@ and a cost for each, and one pull request with the changes the maintainer accept
 | File | Change |
 | --- | --- |
 | `.scratch/research/ci-speed/` | new: the report and the raw timings |
-| `.github/workflows/ci.yml`, `.github/actions/ci-cache/action.yml` | the accepted changes |
-| `scripts/ci-gates.sh`, `scripts/ci-toolchain.sh`, `scripts/wait_ci_jobs.py` and their tests | the accepted changes |
+| `.github/workflows/ci.yml`, `.github/actions/setup/action.yml` | the accepted changes |
 | `docs/reference/quality-gates.md`, `docs/decisions/` | whatever the accepted changes make untrue |
 
 ## Leads
 
 Each lead is an idea, not a finding, unless it says it was measured.
 
-1. **Compiled dependencies. Start here.** Time pull requests once a run on `main` has saved
-   `rust-cache`; that alone may recover much of the loss. Then look at `coverage`: it took
-   10 seconds in one run, and its instrumented build is deleted so that it never mixes with
-   the plain one, so it compiles every dependency each time. A separate cache for it, or a
-   job of its own, would keep them apart. `py-test` builds with other `pyo3` features and
-   may compile it once more.
-2. **A smaller archive for `check`.** The pixi environment carries tools that only other
-   jobs use, such as `cargo-mutants` and `cargo-semver-checks`. The toolchain carries LLVM
-   tools that no gate runs. Measure the restore time with each group left out.
+1. **The final `check` job. Start here.** It costs about 10 seconds. Requiring each gate
+   job directly in branch protection would remove the wait. The costs: the setting must
+   change whenever a job is added or renamed, and GitHub accepts a skipped required job as
+   a pass, so no gate job may use `if:` or `needs:`. It is a repository setting, so the
+   maintainer decides.
+2. **The `lint` job.** It is usually the slowest. Try moving `just check-agents` to a job
+   with time to spare, and a smaller pixi environment without tools that only other jobs
+   use, such as `cargo-mutants` and `cargo-semver-checks`.
 3. **Native parallel steps.** GitHub added `background` and `parallel` steps in June 2026.
    They could restore caches at the same time. On 2026-12-30 the pinned `actionlint` 1.7.12
    rejected the syntax and upstream support was still an open pull request
@@ -99,18 +87,16 @@ Each lead is an idea, not a finding, unless it says it was measured.
    stage that needs less of it. Saving the base image in GitHub's cache (`mode=max`) was
    tried: a partial match then took 15 to 21 seconds to fetch it, against about 3 from
    Docker Hub.
-6. **Seeing sooner that a job has finished.** GitHub's API reports a finished job a second
-   or more late. Look for an earlier signal that still fails closed.
-7. **Larger runners.** They cost money by the minute, and the maintainer ruled them out for
+6. **Larger runners.** They cost money by the minute, and the maintainer ruled them out for
    the first round. Price them only if the free options fall short.
-8. **Cold runs.** After a pin changes, one run took 105 seconds, mostly preparing hook
+7. **Cold runs.** After a pin changes, one run took 105 seconds, mostly preparing hook
    environments. When the `rustqual` pin itself changes, compiling it adds almost 3 minutes.
    The first run on `main` after such a merge is cold too. Find out what a prebuilt tool
    archive would cost to maintain.
-9. **Cache storage.** On 2026-12-30 the repository held 10.5 GB of caches, over GitHub's
-   default limit of 10 GB, partly from this work's experiments. Each new key adds about
-   730 MB for `check` and `lint` together. Check whether eviction makes warm runs cold.
-10. **CodeQL.** GitHub's default setup scans every pull request, and its Rust analysis took
+8. **Cache storage.** On 2026-12-30 the repository held 10.5 GB of caches, over GitHub's
+   default limit of 10 GB, partly from this work's experiments. Check
+   whether eviction makes warm runs cold.
+9. **CodeQL.** GitHub's default setup scans every pull request, and its Rust analysis took
    133 to 166 seconds in three runs. It is not a required check, so it does not hold up a
    merge. Moving it to pushes on `main` and a weekly run would mean a finding appears after
    the merge. That is a security setting, so the maintainer decides.
@@ -130,8 +116,7 @@ Each lead is an idea, not a finding, unless it says it was measured.
 
 - The report gives a before and after time, with run counts, for every lead it tried, and a
   reason for every lead it did not.
-- Every recipe that `just check` runs still runs in CI, and `tests/scripts/test_ci_gates.py`
-  still proves it.
+- Every recipe that `just check` runs still runs in CI, as a step or as a hook in `lint`.
 - A deliberately failed `lint` and a deliberately failed `image` each turn `check` red, shown
   by a quoted run.
 

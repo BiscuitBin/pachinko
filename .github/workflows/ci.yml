@@ -108,7 +108,6 @@ jobs:
           cache-key: lint
       # Every hook, which includes the documentation, specification, TOML,
       # format, unused-dependency and Python style checks.
-      - run: exit 1
       - run: just lint
       # For the script unit tests; its other half is also a hook.
       - run: just check-agents
