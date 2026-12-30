@@ -11,11 +11,14 @@ requires: []
 ## Context
 
 The queue timestamps leases, nacks, and shed entries, and ticks end due leases and
-entries. A wall clock can step forward or backward during adjustments. A monotonic clock
-advances steadily, ignores calendar time, and resets on restart.
+entries. [The specification](../specs/pachinko.allium) governs clock rules and leaves the
+clock source to the service.
 
-[The specification](../specs/pachinko.allium) governs clock rules and leaves the clock
-source to the service.
+| Force | Pulls towards |
+| --- | --- |
+| Wall clock steps forward or backward during time adjustments | A monotonic clock |
+| A monotonic reading has an arbitrary origin and means nothing outside the running process | A wall clock |
+| UUID version 7 lease ids require Unix millisecond timestamps | Calendar-shaped stamps |
 
 ## Decision
 
@@ -44,12 +47,12 @@ an invalid record name before reading the clock. Tests must assert `queue.latest
 than read counts. The library must apply each lapse whole, even if the store fails inside
 it.
 
-We rejected five alternatives:
+Rejected alternatives:
 
 | Option | Why rejected |
 | --- | --- |
 | Wall clock plus hold | Backward steps stretch leases; forward steps cut them short |
-| Monotonic alone | Stamps lose meaning after restart and lack Unix milliseconds |
+| Monotonic alone | Arbitrary origin; stamps mean nothing after restart or across processes |
 | Refusing actions while behind | Stops clock-reading actions and ticks until the clock catches up |
 | Tick as one all-or-nothing outcome | Needs rollback across multiple lapses and decays |
 | Guard skipping time behind latest | Silently drops a due lapse or decay |
@@ -60,19 +63,14 @@ Accepted.
 
 ## Consequences
 
-Timestamps use Unix milliseconds for UUID version 7. They look like calendar time, keep
-the wall clock's error at start until restart, and do not guarantee true calendar time.
+| Consequence | Kind |
+| --- | --- |
+| Wall-clock steps after start will never stretch or shorten active leases | Good |
+| Stamps will look like calendar time, carry the start error until restart, and give no guarantee of true calendar time | Neutral |
+| On Linux and macOS under Rust, monotonic clocks pause during suspend; leases will last awake time and stamps will fall behind | Bad |
+| Behaviour on Windows, in frozen containers, and in paused virtual machines is unestablished | Bad |
+| One process stamps one queue; durable state must store `queue.latest` because a new anchor can precede stored stamps | Neutral |
+| `just plan-spec` listed no deadline tests for the three tick-driven rules on an earlier text; write those tests directly | Bad |
 
-We accept suspend behaviour on Linux and on macOS under Rust, where the monotonic clock
-pauses during suspend. Leases last their awake time there, and stamps fall behind until
-restart. We have not established behaviour on Windows, in a frozen container, or in a
-paused virtual machine.
-
-One process stamps one queue. Durable state must store `queue.latest`, because a restart
-takes a new anchor that can precede stored stamps.
-
-`just plan-spec` listed no deadline tests for the three tick-driven rules on an earlier
-specification text, so write those tests without waiting for the planner.
-
-Revisit this decision for true calendar time, a second stamping process, a Windows
-deployment, or suspends where leases must lapse on wall time.
+Revisit for true calendar time, a second stamping process, a Windows deployment, or
+suspends where leases must lapse on wall time.

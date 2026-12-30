@@ -11,9 +11,13 @@ requires: []
 ## Context
 
 [The specification](../specs/pachinko.allium) defines queue behaviour and leaves runtime,
-transport, concurrency, and storage to `pachinko`. The service must serve concurrent
-requests, order lease actions against expiry ticks, and bound request sizes while never
-refusing for capacity.
+transport, concurrency, and storage to `pachinko`. Three forces pull against each other:
+
+| Force | Pulls towards |
+| --- | --- |
+| A lapse and a late action can race | Single owner applying actions and ticks in one order |
+| Many clients connect at once | Concurrent HTTP handlers and a bounded command channel |
+| The queue never refuses for capacity | In-memory storage and separate request-shape limits |
 
 ## Decision
 
@@ -30,9 +34,8 @@ flowchart LR
     O -->|"PocketRecords trait"| S["In-memory store"]
 ```
 
-No reason is recorded for `tokio` or HTTP/JSON. [HTTP API](../reference/http-api.md) holds
-the routes. We confirm the five `config` defaults in
-[the specification](../specs/pachinko.allium).
+[HTTP API](../reference/http-api.md) holds the routes. We confirm the five `config`
+defaults in [the specification](../specs/pachinko.allium).
 
 One owner task gives every action and tick one total order and avoids mutex lock
 poisoning (a panic making a lock unusable). Queueing ticks behind commands made lapses
@@ -59,12 +62,10 @@ sequenceDiagram
     end
 ```
 
-A late action applied after `expires_at` and before the lapse succeeds because one owner
-orders both; tests must pin both orders.
+Tests must pin both orders.
 
-The service will bound request rows, bytes, and time, and will never refuse for capacity.
-It will listen on local loopback by default, with no authentication or TLS. Batch limits
-compare with similar services:
+The service will bound request rows, bytes, and time, and will listen on local loopback by
+default with no authentication or TLS. Batch limits compare with similar services:
 
 | System | Limits |
 | --- | --- |
@@ -79,7 +80,7 @@ Rejected alternatives:
 | Option | Why rejected | Reconsider when |
 | --- | --- | --- |
 | Global mutex | Lock poisoning; no single order | Owner task p50 at low concurrency is the limiting cost |
-| Partitioning by pocket key | Pocket order needs a linearizable (globally consistent) order first | One owner task limits throughput |
+| Partitioning by pocket key | Pocket order needs linearizable (globally consistent) order first | One owner task limits throughput |
 | Arrow Flight over gRPC | No reason recorded | Columnar publishers are needed |
 | Arrow-backed store | 14.7 times slower on in-process publish | Never |
 
@@ -91,10 +92,10 @@ Accepted. Supersedes [decision 0014](0014-service-runtime-deferred.md).
 
 ## Consequences
 
-Recovery after a dead consumer will take `lease_ttl`, plus up to one sweep interval, plus
-the work in progress. Memory will be unbounded because records will live in memory without
-capacity refusals.
-
-Anyone reaching the listening address can use the queue without authentication or TLS.
-Because `deny.toml` bans `openssl-sys`, adding native TLS will require a decision record
-lifting that ban.
+| Consequence | Kind |
+| --- | --- |
+| Recovery after a dead consumer will take `lease_ttl`, plus up to one sweep interval, plus work in progress | Bad |
+| Memory will stay unbounded because records will live in memory without capacity refusals | Bad |
+| Anyone reaching the listening address will be able to use the queue without authentication or TLS | Bad |
+| `deny.toml` bans `openssl-sys`, so native TLS will need a decision lifting that ban | Neutral |
+| No reason is recorded for choosing `tokio` or HTTP/JSON | Neutral |
