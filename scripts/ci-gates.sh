@@ -5,15 +5,13 @@
 # with ::error::), then a table of gate, seconds and status. Takes no secrets.
 set -eu
 
-# Single source of truth for hooks skipped by `lint-other` because they run on
-# `lint-markdownlint` (in job `markdown`) or as `fmt-check` / `deps-unused` (in `check`).
-LINT_MARKDOWNLINT_HOOK='markdownlint-cli2'
-LINT_CHECK_HOOKS='fmt-check,deps-unused'
-LINT_SKIP_HOOKS="${LINT_MARKDOWNLINT_HOOK},${LINT_CHECK_HOOKS}"
+# Single source of truth for hooks skipped by `lint-no-rust` because they need
+# the pinned Rust toolchain and run as separate gates in `check`.
+LINT_SKIP_HOOKS='fmt-check,deps-unused'
 
 is_known_gate() {
     case "$1" in
-        lint-markdownlint | lint-other | script-tests | coverage | fmt-check | deps-unused | \
+        lint-no-rust | script-tests | coverage | fmt-check | deps-unused | \
             lock-check | metrics | deny | clippy | features | test | test-doc-default | \
             snapshots-check | doc | effects | public-api) return 0 ;;
         *) return 1 ;;
@@ -24,10 +22,7 @@ is_integer() { case "$1" in '' | *[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
 run_gate_cmd() {
     case "$1" in
-        # A fresh CI checkout has no untracked files and check-clean proves it
-        # at the end of the job, so the tracked pass is enough here.
-        lint-markdownlint) env -u PREK_SKIP prek run --all-files "$LINT_MARKDOWNLINT_HOOK" ;;
-        lint-other) PREK_SKIP="$LINT_SKIP_HOOKS" just lint ;;
+        lint-no-rust) PREK_SKIP="$LINT_SKIP_HOOKS" just lint ;;
         script-tests) python -B -m unittest discover -s tests/scripts ;;
         coverage)
             cov_rc=0; just coverage || cov_rc=$?

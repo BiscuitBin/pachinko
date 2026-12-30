@@ -43,6 +43,30 @@ def job(name: str, status: str = "completed", conclusion: object = "success", *,
     return {"name": name, "status": status, "conclusion": conclusion, "run_attempt": attempt}
 
 
+def parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, bool]]:
+    """Parse top-level jobs under `jobs:` and note whether each declares `needs:`."""
+    jobs: dict[str, dict[str, bool]] = {}
+    in_jobs = False
+    current: str | None = None
+    for line in workflow_text.splitlines():
+        if line.startswith("jobs:"):
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line and not line[0].isspace() and not line.startswith("#"):
+            break
+        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+            name = line.strip()[:-1]
+            if name and not name.startswith("#"):
+                current = name
+                jobs[current] = {"has_needs": False}
+                continue
+        if current is not None and line.startswith("    needs:"):
+            jobs[current]["has_needs"] = True
+    return jobs
+
+
 class WaitCiJobsTests(unittest.TestCase):
     def _wait(self, fetcher, *, attempt: int = 1, deadline: float = 10.0) -> tuple[bool, str, FakeClock]:
         fake = FakeClock()
@@ -65,14 +89,12 @@ class WaitCiJobsTests(unittest.TestCase):
                 job("check", status="in_progress", conclusion=None, attempt=2),
                 job("semver", status="completed", conclusion="failure", attempt=2),
                 job("lint", status="in_progress", conclusion=None, attempt=2),
-                job("markdown", status="completed", conclusion="success", attempt=2),
                 job("image", status="completed", conclusion="success", attempt=2),
             ]),
             encode_payload([
                 job("check", status="in_progress", conclusion=None, attempt=2),
                 job("semver", status="completed", conclusion="failure", attempt=2),
                 job("lint", status="completed", conclusion="success", attempt=2),
-                job("markdown", status="completed", conclusion="success", attempt=2),
                 job("image", status="completed", conclusion="success", attempt=2),
             ]),
         ]
@@ -93,7 +115,6 @@ class WaitCiJobsTests(unittest.TestCase):
         self.assertEqual(clock.sleeps, [1.0])
         self.assertIn("image=success", detail)
         self.assertIn("lint=success", detail)
-        self.assertIn("markdown=success", detail)
 
     def test_wrong_run_attempt_retries_and_fails_at_deadline(self) -> None:
         for bad_attempt in (1, 3, None, "2", True):
@@ -101,7 +122,6 @@ class WaitCiJobsTests(unittest.TestCase):
                 def fetcher(_url: str, att: object = bad_attempt) -> bytes:
                     return encode_payload([
                         job("lint", attempt=2),
-                        job("markdown", attempt=2),
                         job("image", attempt=att),
                     ])
 
@@ -115,7 +135,6 @@ class WaitCiJobsTests(unittest.TestCase):
             return encode_payload([
                 job("check", status="in_progress", conclusion=None),
                 job("lint"),
-                job("markdown"),
                 job("image"),
                 job("new-gate", conclusion="failure"),
             ])
@@ -132,7 +151,6 @@ class WaitCiJobsTests(unittest.TestCase):
                     return encode_payload([
                         job("check", status="in_progress", conclusion=None),
                         job("lint", conclusion=bad),
-                        job("markdown", status="in_progress", conclusion=None),
                         job("image", status="in_progress", conclusion=None),
                     ])
 
@@ -142,12 +160,10 @@ class WaitCiJobsTests(unittest.TestCase):
                 self.assertIn("lint", detail)
 
     def test_duplicate_job_names_are_judged_individually(self) -> None:
-        # One passing and one failing duplicate must fail at once (never collapse to success).
         def dup_fail(_url: str) -> bytes:
             return encode_payload([
                 job("lint", conclusion="success"),
                 job("lint", conclusion="failure"),
-                job("markdown"),
                 job("image"),
             ])
 
@@ -156,12 +172,10 @@ class WaitCiJobsTests(unittest.TestCase):
         self.assertEqual(clock.sleeps, [])
         self.assertIn("lint", detail)
 
-        # One passing and one in-progress duplicate must keep waiting (and time out if stuck).
         def dup_pending(_url: str) -> bytes:
             return encode_payload([
                 job("lint", conclusion="success"),
                 job("lint", status="in_progress", conclusion=None),
-                job("markdown"),
                 job("image"),
             ])
 
@@ -171,7 +185,7 @@ class WaitCiJobsTests(unittest.TestCase):
         self.assertIn("waiting for job(s)", detail2)
 
     def test_missing_required_job_retries_and_fails_at_deadline(self) -> None:
-        all_req = ("lint", "markdown", "image")
+        all_req = ("lint", "image")
         for missing in all_req:
             with self.subTest(missing=missing):
                 present = [job(n) for n in all_req if n != missing]
@@ -185,21 +199,20 @@ class WaitCiJobsTests(unittest.TestCase):
                 self.assertIn(missing, detail)
 
     def test_missing_or_invalid_total_count_and_truncated_listing_retry_then_fail(self) -> None:
-        for bad_total in (_OMIT, "3", None, -1, True):
+        for bad_total in (_OMIT, "2", None, -1, True):
             with self.subTest(bad_total=bad_total):
                 def fetcher(_url: str, total: object = bad_total) -> bytes:
-                    return encode_payload([job("lint"), job("markdown"), job("image")], total_count=total)
+                    return encode_payload([job("lint"), job("image")], total_count=total)
 
                 ok, detail, clock = self._wait(fetcher, deadline=2.0)
                 self.assertFalse(ok)
                 self.assertEqual(clock.sleeps, [1.0, 1.0])
                 self.assertIn("total_count", detail)
 
-        # Fewer jobs arrive than total_count (page 2 returns empty list).
         def truncated(url: str) -> bytes:
             if url.endswith("&page=1"):
-                return encode_payload([job("lint"), job("markdown"), job("image")], total_count=4)
-            return encode_payload([], total_count=4)
+                return encode_payload([job("lint"), job("image")], total_count=3)
+            return encode_payload([], total_count=3)
 
         ok2, detail2, clock2 = self._wait(truncated, deadline=2.0)
         self.assertFalse(ok2)
@@ -211,7 +224,7 @@ class WaitCiJobsTests(unittest.TestCase):
             wait_ci_jobs.ApiError("HTTP 404"),
             b"not-json",
             b'{"wrong": 1}',
-            encode_payload([job("lint"), job("markdown"), job("image")]),
+            encode_payload([job("lint"), job("image")]),
         ]
         idx = 0
 
@@ -235,9 +248,9 @@ class WaitCiJobsTests(unittest.TestCase):
     def test_pagination_does_not_hide_jobs_on_later_pages(self) -> None:
         def fetcher(url: str) -> bytes:
             if url.endswith("&page=1"):
-                return encode_payload([job("lint"), job("markdown")], total_count=4)
+                return encode_payload([job("lint")], total_count=3)
             if url.endswith("&page=2"):
-                return encode_payload([job("image"), job("hidden-on-page-2", conclusion="failure")], total_count=4)
+                return encode_payload([job("image"), job("hidden-on-page-2", conclusion="failure")], total_count=3)
             raise AssertionError(f"unexpected URL: {url}")
 
         ok, detail, clock = self._wait(fetcher)
@@ -249,7 +262,6 @@ class WaitCiJobsTests(unittest.TestCase):
         def pending(_url: str) -> bytes:
             return encode_payload([
                 job("lint", status="in_progress", conclusion=None),
-                job("markdown"),
                 job("image"),
             ])
 
@@ -275,36 +287,11 @@ class WaitCiJobsTests(unittest.TestCase):
                 f"gate job '{name}' must not declare `needs` (waiter could miss unscheduled jobs)",
             )
 
-        # Negative control: parser detects both an unlisted job and `needs:`.
         sample = "jobs:\n  lint:\n    needs: [image]\n    runs-on: ubuntu-latest\n  extra:\n    runs-on: ubuntu-latest\n"
         parsed = parse_workflow_jobs(sample)
         self.assertEqual(set(parsed), {"lint", "extra"})
         self.assertTrue(parsed["lint"]["has_needs"])
         self.assertFalse(parsed["extra"]["has_needs"])
-
-
-def parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, bool]]:
-    """Parse top-level jobs under `jobs:` and note whether each declares `needs:`."""
-    jobs: dict[str, dict[str, bool]] = {}
-    in_jobs = False
-    current: str | None = None
-    for line in workflow_text.splitlines():
-        if line.startswith("jobs:"):
-            in_jobs = True
-            continue
-        if not in_jobs:
-            continue
-        if line and not line[0].isspace() and not line.startswith("#"):
-            break
-        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
-            name = line.strip()[:-1]
-            if name and not name.startswith("#"):
-                current = name
-                jobs[current] = {"has_needs": False}
-                continue
-        if current is not None and line.startswith("    needs:"):
-            jobs[current]["has_needs"] = True
-    return jobs
 
 
 if __name__ == "__main__":

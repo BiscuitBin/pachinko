@@ -112,7 +112,7 @@ class CiGatesTests(unittest.TestCase):
             root = Path(td)
             for args in (
                 ["bogus-gate"],
-                ["lint-other,bogus-gate"],
+                ["lint-no-rust,bogus-gate"],
                 [""],
                 ["--collect", str(root), "bogus-gate"],
             ):
@@ -126,9 +126,9 @@ class CiGatesTests(unittest.TestCase):
             state = root / "state"
             state.mkdir()
 
-            (state / "lint-other.secs").write_text("3\n", encoding="utf-8")
-            (state / "lint-other.status").write_text("0\n", encoding="utf-8")
-            (state / "lint-other.log").write_text("lint ok\n", encoding="utf-8")
+            (state / "lint-no-rust.secs").write_text("3\n", encoding="utf-8")
+            (state / "lint-no-rust.status").write_text("0\n", encoding="utf-8")
+            (state / "lint-no-rust.log").write_text("lint ok\n", encoding="utf-8")
 
             (state / "clippy.secs").write_text("2\n", encoding="utf-8")
             (state / "clippy.status").write_text("1\n", encoding="utf-8")
@@ -151,12 +151,12 @@ class CiGatesTests(unittest.TestCase):
 
             res = run_sh(
                 GATES_SCRIPT,
-                ["--collect", str(state), "clippy,lint-other,test", "deny,metrics,doc"],
+                ["--collect", str(state), "clippy,lint-no-rust,test", "deny,metrics,doc"],
                 cwd=root,
             )
             self.assertEqual(res.returncode, 1)
 
-            pos_lint = res.stdout.index("::group::lint-other (PASS, 3s)")
+            pos_lint = res.stdout.index("::group::lint-no-rust (PASS, 3s)")
             pos_doc = res.stdout.index("::group::doc (PASS, 4s)")
             pos_clippy = res.stdout.index("::group::clippy (FAIL: exit 1, 2s)")
             pos_test = res.stdout.index("::group::test (FAIL: signal 9 (exit 137), 1s)")
@@ -231,7 +231,7 @@ class CiGatesTests(unittest.TestCase):
                 res_fail.stdout.index("::group::clippy (FAIL: exit 7,"),
             )
 
-    def test_split_lint_hooks_are_all_covered_across_lint_markdown_and_check(self) -> None:
+    def test_split_lint_hooks_are_all_covered_across_lint_and_check(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
             root = Path(td)
             fake_bin = root / "bin"
@@ -242,50 +242,30 @@ class CiGatesTests(unittest.TestCase):
                 fake_bin / "just",
                 f'#!/bin/sh\nprintf "just|%s|PREK_SKIP=%s\\n" "$*" "${{PREK_SKIP:-}}" >> "{calls}"\nexit 0\n',
             )
-            write_executable(
-                fake_bin / "prek",
-                f'#!/bin/sh\nprintf "prek|%s|PREK_SKIP=%s\\n" "$*" "${{PREK_SKIP:-}}" >> "{calls}"\nexit 0\n',
-            )
 
             env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}", "PREK_SKIP": "caller-leak"}
-            res = run_sh(GATES_SCRIPT, ["lint-markdownlint", "lint-other"], cwd=root, env=env)
+            res = run_sh(GATES_SCRIPT, ["lint-no-rust"], cwd=root, env=env)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
             lines = calls.read_text(encoding="utf-8").splitlines()
             just_lines = [line for line in lines if line.startswith("just|lint|")]
             self.assertEqual(len(just_lines), 1, lines)
             skipped = {h for h in just_lines[0].split("PREK_SKIP=", 1)[1].split(",") if h}
-            self.assertTrue(skipped, "lint-other must skip split hooks")
+            self.assertTrue(skipped, "lint-no-rust must skip the Rust-dependent hooks")
 
-            prek_lines = [line for line in lines if line.startswith("prek|")]
-            self.assertEqual(len(prek_lines), 1, lines)
-            _, cmd_args, skip_part = prek_lines[0].split("|")
-            self.assertEqual(skip_part, "PREK_SKIP=", "lint-markdownlint must unset PREK_SKIP")
-            tokens = cmd_args.split()
-            md_hooks = set(tokens[tokens.index("--all-files") + 1 :])
-
-            # Verify ci.yml schedules lint-other in `lint`, lint-markdownlint in `markdown`,
-            # and every remaining skipped hook in `check`.
+            # Verify ci.yml schedules lint-no-rust in `lint` and every skipped hook in `check`.
             ci_jobs = extract_ci_gates_for_jobs(CI_WORKFLOW.read_text(encoding="utf-8"))
-            self.assertIn("lint-other", ci_jobs.get("lint", set()))
-            self.assertIn("lint-markdownlint", ci_jobs.get("markdown", set()))
+            self.assertIn("lint-no-rust", ci_jobs.get("lint", set()))
 
             precommit_entries = extract_precommit_hook_entries(PRECOMMIT_CFG.read_text(encoding="utf-8"))
             check_gates = ci_jobs.get("check", set())
-            covered_in_check: set[str] = set()
-            for hook in skipped - md_hooks:
-                self.assertIn(hook, check_gates, f"hook '{hook}' is skipped in lint-other but not run in check")
+            for hook in skipped:
+                self.assertIn(hook, check_gates, f"hook '{hook}' is skipped in lint-no-rust but not run in check")
                 self.assertEqual(
                     precommit_entries.get(hook),
                     f"just {hook}",
                     f"hook '{hook}' entry in .pre-commit-config.yaml must match `just {hook}` run in check",
                 )
-                covered_in_check.add(hook)
-
-            for hook in md_hooks:
-                self.assertIn(hook, precommit_entries, f"hook '{hook}' missing from .pre-commit-config.yaml")
-
-            self.assertEqual(md_hooks | covered_in_check, skipped)
 
     def test_every_pyproject_recipe_is_covered_by_ci(self) -> None:
         py = tomllib.loads(PYPROJECT_TOML.read_text(encoding="utf-8"))
@@ -294,7 +274,7 @@ class CiGatesTests(unittest.TestCase):
         workflow_text = CI_WORKFLOW.read_text(encoding="utf-8")
         job_lines = split_workflow_jobs(workflow_text)
         ci_gates = extract_ci_gates_for_jobs(workflow_text)
-        required_jobs = ("check", "lint", "markdown")
+        required_jobs = ("check", "lint")
         all_ci_gates = set().union(*(ci_gates.get(j, set()) for j in required_jobs))
 
         # Direct `just <recipe>` steps in required jobs (e.g. check-clean).
@@ -303,19 +283,13 @@ class CiGatesTests(unittest.TestCase):
             text = "\n".join(job_lines.get(job_name, []))
             direct_steps[job_name] = set(re.findall(r"\bjust\s+([a-zA-Z0-9_-]+)", text))
 
-        # Hooks actually executed by CI: all hooks in .pre-commit-config.yaml minus
-        # LINT_SKIP_HOOKS, plus the hook run by lint-markdownlint in `markdown`.
+        # Hooks executed by `lint-no-rust`: all hooks in .pre-commit-config.yaml minus LINT_SKIP_HOOKS.
         all_hooks = set(extract_precommit_hook_entries(PRECOMMIT_CFG.read_text(encoding="utf-8")))
         gates_src = GATES_SCRIPT.read_text(encoding="utf-8")
-        m_md = re.search(r"^LINT_MARKDOWNLINT_HOOK='([^']+)'", gates_src, re.MULTILINE)
-        m_chk = re.search(r"^LINT_CHECK_HOOKS='([^']+)'", gates_src, re.MULTILINE)
-        self.assertIsNotNone(m_md)
-        self.assertIsNotNone(m_chk)
-        md_hook = m_md.group(1) if m_md else ""
-        skipped_in_lint_other = {md_hook} | set((m_chk.group(1) if m_chk else "").split(","))
-        hooks_run_in_ci = (all_hooks - skipped_in_lint_other) | (
-            {md_hook} if "lint-markdownlint" in ci_gates.get("markdown", set()) else set()
-        )
+        m_skip = re.search(r"^LINT_SKIP_HOOKS='([^']+)'", gates_src, re.MULTILINE)
+        self.assertIsNotNone(m_skip)
+        skipped_in_lint = set((m_skip.group(1) if m_skip else "").split(","))
+        hooks_run_in_lint = all_hooks - skipped_in_lint
 
         # Explicit coverage rules for recipes run via another gate, hook, or named step.
         indirect_hooks: dict[str, set[str]] = {
@@ -335,18 +309,18 @@ class CiGatesTests(unittest.TestCase):
                     self.assertIn("sh scripts/ci-toolchain.sh verify", ci_cache_action)
                     self.assertIn("just check-toolchain", TOOLCHAIN_SCRIPT.read_text(encoding="utf-8"))
                 elif recipe == "lint":
-                    self.assertIn("lint-other", ci_gates.get("lint", set()))
-                    self.assertIn("lint-markdownlint", ci_gates.get("markdown", set()))
+                    self.assertIn("lint-no-rust", ci_gates.get("lint", set()))
+                    self.assertTrue(skipped_in_lint.issubset(ci_gates.get("check", set())))
                 elif recipe == "test-doc":
                     self.assertIn("test", ci_gates.get("check", set()))
                     self.assertIn("cargo test --doc", JUSTFILE.read_text(encoding="utf-8"))
                 elif recipe in indirect_hooks:
                     self.assertTrue(
-                        indirect_hooks[recipe].issubset(hooks_run_in_ci),
-                        f"recipe '{recipe}' missing hook(s): {sorted(indirect_hooks[recipe] - hooks_run_in_ci)}",
+                        indirect_hooks[recipe].issubset(hooks_run_in_lint),
+                        f"recipe '{recipe}' missing hook(s): {sorted(indirect_hooks[recipe] - hooks_run_in_lint)}",
                     )
                     if recipe == "check-agents":
-                        self.assertIn("script-tests", ci_gates.get("markdown", set()))
+                        self.assertIn("script-tests", ci_gates.get("lint", set()))
                 else:
                     covered = recipe in all_ci_gates or any(recipe in direct_steps[j] for j in required_jobs)
                     self.assertTrue(covered, f"pyproject.toml recipe '{recipe}' is not run by CI")

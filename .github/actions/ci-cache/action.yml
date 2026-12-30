@@ -10,14 +10,10 @@ inputs:
   profile:
     description: "Cache profile: 'check' (pixi + toolchain + .tools) or 'lint' (pixi + /dev/shm/prek)."
     required: true
-  save:
-    description: "Whether to save the cache on a miss ('true' or 'false')."
-    required: false
-    default: 'true'
 
 outputs:
   has-external-crates:
-    description: "Whether Cargo.lock contains any external crate (`source = `)."
+    description: "Whether Cargo.lock contains any external crate (`source =`)."
     value: ${{ steps.prep.outputs.has-external-crates }}
 
 runs:
@@ -118,18 +114,18 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
       run: just install-tools
 
-    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'lint' && inputs.save == 'true'
+    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'lint'
       shell: sh
       run: |
         set -eu
         just install-hooks
         rm -rf "$PREK_HOME/cache" "$PREK_HOME/tools/go"
 
-    - if: steps.restore.outputs.cache-hit != 'true' && inputs.save == 'true'
+    - if: steps.restore.outputs.cache-hit != 'true'
       shell: sh
       run: '[ -x "$HOME/.pixi/bin/pixi" ] || { printf "ci-cache: expected pixi at %s\n" "$HOME/.pixi/bin/pixi" >&2; exit 1; }'
 
-    - if: steps.restore.outputs.cache-hit != 'true' && inputs.save == 'true'
+    - if: steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.prep.outputs.paths }}

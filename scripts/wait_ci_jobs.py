@@ -2,8 +2,8 @@
 
 Polls `GET /repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` until
 every required sibling job completes with conclusion `success`, failing closed:
-- `lint`, `markdown`, and `image` must all be present, and every job entry in
-  the attempt except `check` and `semver` must be `completed` with `success`.
+- `lint` and `image` must both be present, and every job entry in the attempt
+  except `check` and `semver` must be `completed` with `success`.
 - Every entry must have `run_attempt == current_attempt`; any other value,
   missing/invalid `total_count`, or truncated listing raises `ApiError` and
   retries until the deadline.
@@ -25,7 +25,7 @@ from typing import Any
 import urllib.error
 import urllib.request
 
-REQUIRED_JOBS = frozenset({"lint", "markdown", "image"})
+REQUIRED_JOBS = frozenset({"lint", "image"})
 EXEMPT_JOBS = frozenset({"check", "semver"})
 PER_PAGE = 100
 MAX_PAGES = 50

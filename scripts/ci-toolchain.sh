@@ -2,6 +2,7 @@
 # CI helper for the cached Rust toolchain.
 #
 # Subcommands:
+#   image-os    Print the runner image OS label (for cache keys).
 #   cache-env   Print image-os, toolchain-dir and toolchain-hash for GITHUB_OUTPUT.
 #   prune       Remove share/doc and share/man from the pinned toolchain (CI only).
 #   verify      Prove pinned toolchain and components offline; on failure, delete,
