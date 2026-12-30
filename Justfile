@@ -362,7 +362,8 @@ check-docs:
     python scripts/diagrams.py --check
 
 check-agents:
-    bg-validate-agents
+    python -m unittest discover -s tests/scripts -p 'test_check_agents.py'
+    python scripts/check_agents.py
 
 # The specifications, checked mechanically: every module must report an empty
 # `diagnostics` array. The wrapper asserts that, because neither subcommand's

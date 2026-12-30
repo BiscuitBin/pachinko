@@ -59,12 +59,16 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # Named by path rather than through `pixi run` so an `always_run` hook
+      # runs offline without starting an environment install, and `always_run`
+      # so a deleted skill, nested instruction file, or stale recipe link in
+      # any checked file cannot slip past a `files` filter.
       - id: validate-agents
         name: Agent instruction contract
-        entry: pixi run --frozen bg-validate-agents
+        entry: .pixi/envs/default/bin/python scripts/check_agents.py
         language: system
         pass_filenames: false
-        files: ^(AGENTS\.md|CLAUDE\.md|\.agents/|\.claude/|\.codex/|\.github/copilot-instructions\.md|skills-lock\.json$|pyproject\.toml$)
+        always_run: true
 
       # The specifications, which outrank the code, held to the same standard as
       # the two contracts above. Both need the pinned binary in the gitignored
@@ -72,9 +76,10 @@ repos:
       # until `just install-allium` puts one there. That is deliberate: a gate
       # that skips itself when its tool is absent asserts nothing.
       #
-      # The four script hooks above and below run through pixi as their
-      # activator, because a git hook does not inherit the Justfile's PATH and
-      # the recipe that could provide it (check-docs) runs prek inside prek.
+      # The three script hooks (`validate-docs`, `check-specs`, `analyse-specs`)
+      # run through pixi as their activator, because a git hook does not inherit
+      # the Justfile's PATH and the recipe that could provide it (check-docs)
+      # runs prek inside prek.
       # `--frozen` because a bare `pixi run` may rewrite pixi.lock from inside a
       # commit; pixi resolves the manifest upward from the hook's working
       # directory, so the environment used is the committing worktree's own.
