@@ -63,7 +63,7 @@ release's std documentation is the list to compare.
 **Per Allium release.** The checker's version and its checksums live in the
 `biscuit-games-tooling` package, not here; moving that package's pin in `pyproject.toml`
 moves the checker, and `just install-allium` installs it, as
-[Moving the Allium binary](../how-to/maintain-dependencies.md#moving-the-allium-binary)
+[Maintain dependencies](../how-to/maintain-dependencies.md)
 describes. A moved checker re-verifies every module under `docs/specs/`. The modules carry
 one waiver today, `allium.externalEntity.missingSourceHint` on `external entity Consumer`
 in `pachinko.allium`; it, and any waiver added later, is valid only against the version it
@@ -74,7 +74,7 @@ pull request opens only when it is approved there, except a vulnerability fix, w
 opens unasked once vulnerability alerts are enabled. Nothing merges on its own. What no
 rule moves, lychee's `LYCHEE_VERSION` beside its rev, the allium checksums inside the
 tooling package and `requires-python` beside the `python` pin, still moves by hand as
-[Maintain dependencies](../how-to/maintain-dependencies.md#what-the-updater-proposes-and-what-stays-manual)
+[Maintain dependencies](../how-to/maintain-dependencies.md)
 describes.
 
 ## Cut a release
