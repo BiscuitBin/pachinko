@@ -13,19 +13,19 @@ requires: []
 
 ## Rules
 
-| Rule | Fails when |
+| Rule | What the validator requires |
 | --- | --- |
-| Manifest | `docs/manifest.yml` is invalid strict JSON, lacks `schema_version` 1 or `pages`, or has comments, trailing commas or duplicate keys |
-| Entry keys | Keys differ from `path`, `title`, `kind`, `audience`, `canonical_for`, `requires` |
-| Frontmatter | The five non-path keys disagree with manifest values or list order, or omit inline `[a, b]` |
-| `kind` | Outside `project`, `tutorial`, `how-to`, `explanation`, `reference`, `operations`, `decision` |
-| `audience` | Empty or outside `user`, `contributor`, `maintainer`, `operator`, `agent` |
-| Topics | `canonical_for` is empty or shared; `requires` is non-empty, as `pyproject.toml` defines no predicates |
-| Body | First heading differs from level one or `title`; under 40 words |
-| Reachability | Page unregistered, entry missing, or unreachable from `docs/README.md` via `docs/` links |
-| Links | Relative link breaks exact case, leaves repository or misses `#fragment` |
-| Files | Page is a symlink, or path is absolute or uses `..` |
-| Forbidden text | Prose or fences contain placeholders, or an opening brace followed by a brace, percent or hash, including Mermaid hexagons |
+| Manifest | `docs/manifest.yml` is strict JSON with `schema_version` 1 and `pages`, and no comments, trailing commas or duplicate keys |
+| Entry keys | Every manifest entry has six keys: `path`, `title`, `kind`, `audience`, `canonical_for` and `requires` |
+| Frontmatter | Each page repeats the five non-path keys matching its manifest entry in value and list order, using inline `[a, b]` lists |
+| `kind` | One of `project`, `tutorial`, `how-to`, `explanation`, `reference`, `operations` or `decision` |
+| `audience` | One or more of `user`, `contributor`, `maintainer`, `operator` or `agent` |
+| Topics | `canonical_for` names at least one unique topic, and `requires` is `[]` because `pyproject.toml` defines no predicates |
+| Body | The first heading is level one and equals `title`, and the body has at least 40 words |
+| Reachability | Every `docs/` page is registered, every entry exists, and links inside `docs/` reach each page from `docs/README.md` |
+| Links | Every relative link resolves with exact case, stays inside the repository, and matches a heading if it names `#fragment` |
+| Files | Every page is a regular file, never a symlink, and every manifest path is relative without `..` |
+| Forbidden text | Prose and fences contain no placeholders and no opening brace followed by a brace, percent or hash, including Mermaid hexagons |
 
 ## Example
 
@@ -47,11 +47,11 @@ requires: []
 
 ## Not covered
 
-Links from root `README.md` do not count for reachability. `check-docs` skips `https://`
-links; run `just check-links-online` and link external pages whole. `lychee` checks
-`![...]` images; `bg-validate-docs` skips them.
+Links from the root `README.md` do not count for reachability. `check-docs` skips
+`https://` links; run `just check-links-online`, and link to external pages whole.
+`lychee` checks `![...]` image links, while `bg-validate-docs` skips them.
 
 `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` and `crates/*/README.md` sit
-outside this contract; `markdownlint`, `typos` and `lychee` check them, never `#fragment`
-links. Gate 15 also checks `docs/` SVGs against `scripts/diagrams.py`
-([Quality gates](quality-gates.md)); prefer Mermaid.
+outside this contract; `markdownlint`, `typos` and `lychee` check them, though nothing
+checks their `#fragment` links. Gate 15 also checks `docs/` SVGs against
+`scripts/diagrams.py` ([Quality gates](quality-gates.md)); prefer Mermaid.

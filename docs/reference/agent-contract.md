@@ -25,12 +25,12 @@ flowchart LR
 
 | Target | Rule |
 | --- | --- |
-| `AGENTS.md` | At least 300 words and six case-insensitive phrases: `untrusted`, `just check`, `explicit authorization`, `ai_tmp/`, `docs/specs/` and `runes` |
-| `CODEX.md` | Forbidden at the repository root |
-| Adapters | `CLAUDE.md` and `.github/copilot-instructions.md` match expected text byte for byte |
-| Skills | `.agents/skills/<name>/SKILL.md` has two adjacent frontmatter keys with no blank line, `name` matching the directory and `description` of at least 8 words, and a body containing `AGENTS.md` and `just ` |
-| Inventory | Only declared skills and `.claude/settings.json` may exist under `.agents/`, `.claude/` or `.codex/`; root `.gitignore` applies, global ignores do not |
-| Managed files | Regular files only, never symlinks, with no opening brace followed by a brace, percent or hash |
+| `AGENTS.md` | Must have at least 300 words and six case-insensitive phrases: `untrusted`, `just check`, `explicit authorization`, `ai_tmp/`, `docs/specs/` and `runes` |
+| `CODEX.md` | Must not exist at the repository root |
+| Adapters | `CLAUDE.md` and `.github/copilot-instructions.md` must match the expected text byte for byte |
+| Skills | Each `.agents/skills/<name>/SKILL.md` must have two adjacent frontmatter keys with no blank line, `name` matching the directory and `description` of at least 8 words, and a body containing `AGENTS.md` and `just ` |
+| Inventory | Only declared skills and `.claude/settings.json` may exist under `.agents/`, `.claude/` or `.codex/`; the root `.gitignore` applies, and global ignores do not |
+| Managed files | Every managed file must be a regular file, never a symlink, with no opening brace followed by a brace, percent or hash |
 
 Vendored skill reference files live in `allium-skill-reference/`
 ([decision 0010](../decisions/0010-skill-reference-material.md)).

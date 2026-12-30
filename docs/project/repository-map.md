@@ -31,15 +31,9 @@ CONTRIBUTING.md           Where a contributor starts
 target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Ignored by Git; never commit
 ```
 
-## Boundaries and tooling layout
-
 `pachinko` depends on `libpachinko`, never the reverse
 ([`AGENTS.md`](../../AGENTS.md) invariant 5;
 [decision 0001](../decisions/0001-library-and-service.md)).
-
-Unit tests live in the module they test under `#[cfg(test)]`, integration tests live in
-`crates/*/tests/`, and public items carry doctests ([`AGENTS.md`](../../AGENTS.md);
-[decision 0009](../decisions/0009-rust-quality-gate.md)).
 
 `.pixi/` and `.tools/` belong to one worktree, so each new worktree runs `just initialize`
 ([`.scratch/tickets/README.md`](../../.scratch/tickets/README.md)). The `bg-*` checkers
@@ -47,4 +41,4 @@ come from `biscuit-games-tooling` in [`pyproject.toml`](../../pyproject.toml), o
 `scripts/`.
 
 Root configuration files are listed in [Configuration](../reference/configuration.md), and
-`Justfile` recipes in [Commands](../reference/commands.md).
+`Justfile` recipes are listed in [Commands](../reference/commands.md).
