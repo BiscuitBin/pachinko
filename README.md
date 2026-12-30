@@ -1,52 +1,52 @@
 # pachinko
 
-[![CI](https://github.com/BiscuitBin/pachinko/actions/workflows/ci.yml/badge.svg)](https://github.com/BiscuitBin/pachinko/actions/workflows/ci.yml)
+> **Not usable yet.** The binary only prints its version, and no crate or image is
+> published. This page describes the design. The
+> [specification](docs/specs/pachinko.allium) wins where they differ.
 
-A Rust workspace with two crates: `libpachinko`, the library, and `pachinko`, a minimal
-service built around it. The library performs no effects itself; as specifications
-introduce effects, it will define traits and fakes, and the service will supply their
-real implementations.
+Pachinko is a work queue over HTTP/JSON. Publishers put records into named pockets, such
+as one pocket for each tenant. Each consumer works on one pocket at a time, under an
+exclusive lease, and a newer version of a record replaces the one still waiting.
 
-The domain is not defined yet. The Allium specifications under `docs/specs/` decide
-behaviour; today they contain one placeholder module with no declarations. The library
-exposes `version()`, and the service writes `pachinko <version>` and exits. Neither
-crate is published to crates.io.
+![A queue holds pockets, records, an active lease, superseded records and dead letters.](docs/project/terminology/queue.svg)
 
-## Quick start
+## Ranks and leases
 
-After cloning, follow the prerequisites in `docs/how-to/develop-locally.md`
-([Develop locally](docs/how-to/develop-locally.md)), including putting rustup's
-`~/.cargo/bin` ahead of `~/.pixi/bin` on `PATH`. From the repository root:
+The publisher gives each version a rank, a signed 64-bit integer. The highest rank wins:
+a lower one is answered `stale`, and an equal one is refused.
 
-```console
-just initialize
-just check
-```
+**An ack does not finish the job.** An acked record leaves the queue only when the lease
+ends, and nobody else can work on the pocket until then. A consumer that pulls and acks in
+a loop must also release.
 
-Initialization needs the network. It installs the pinned tools and dependencies and,
-from the primary checkout, the shared pre-commit hook. In a secondary worktree it skips
-hook installation. The full check is read-only. It runs offline after this worktree's
-tools are installed and the primary checkout has prepared the shared hook environments.
+![Ranks 1, 2 and 3 of one record are published, pulled, acked and released.](docs/project/terminology/record-life.svg)
 
-## Working on a ticket
+A lease lapses when its consumer goes quiet: by default, 5 minutes after the last pull,
+ack, nack or renew, at the next periodic check. If the pocket still holds records, it
+keeps its place in the order. After 3 lapses (by default) with no ack, nack or
+release between them, pachinko parks the pocket until a publish adds or raises a record.
 
-Read [AGENTS.md](AGENTS.md), the ticket under `tickets/`, and the sections of
-`tickets/CONVENTIONS.md` it cites. Use the ticket's branch in its own worktree, initialize
-that worktree, and run `just check` before editing. Install the shared hook from the
-primary checkout only. Each ticket names its verification and review requirements.
+A record that was neither acked nor nacked is handed out again after a release or a lapse,
+so consumers must tolerate repeats.
 
-`just fix` applies automatic repairs; `just check` verifies the result. `just --list`
-lists the recipes, and [Commands](docs/reference/commands.md) explains them.
+## When to use pachinko
+
+| Use it when | Look elsewhere when |
+| --- | --- |
+| Only the newest state per key matters | Every version must be processed: a replaced version is never delivered |
+| One tenant's work must run in one place | Many consumers share one key at once |
+| Publishers can republish after a restart | You need durability: state lives in memory |
+| It runs privately or behind a proxy | You need built-in authentication or TLS |
+| One queue per deployment is enough | You need topics, pools or priorities: run separate deployments |
+| | You must read or replay dead letters: nothing can yet |
 
 ## Documentation
 
-Start at the [handbook](docs/README.md) for development, architecture, specifications
-and operations. The [API reference for main](https://biscuitbin.github.io/pachinko/)
-documents both crates; `just doc` builds it locally.
-
-See [CHANGELOG.md](CHANGELOG.md) for changes and [SECURITY.md](SECURITY.md) for private
-vulnerability reporting.
-
-## Licence
-
-Both crates are licensed under Apache-2.0. See [LICENSE](LICENSE).
+- [API reference](https://biscuitbin.github.io/pachinko/): rustdoc built from `main`.
+- [HTTP API](docs/reference/http-api.md): routes, replies and error codes.
+- [Configuration](docs/reference/configuration.md): flags and defaults.
+- [Security model](docs/explanation/security-model.md): exposure and proxy needs.
+- [Specification](docs/specs/pachinko.allium): formal queue behaviour.
+- [Security policy](SECURITY.md): vulnerability reporting.
+- [Contributing](CONTRIBUTING.md): local setup and workflow.
+- [LICENSE](LICENSE): Apache-2.0.

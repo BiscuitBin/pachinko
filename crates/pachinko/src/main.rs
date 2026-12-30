@@ -1,7 +1,7 @@
-//! The pachinko binary: one call to [`pachinko::run`] on standard output.
+//! The `pachinko` binary.
 
-use std::process::ExitCode;
+use std::io;
 
-fn main() -> ExitCode {
-    pachinko::run(&mut std::io::stdout().lock()).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS)
+fn main() -> io::Result<()> {
+    pachinko::run(&mut io::stdout())
 }

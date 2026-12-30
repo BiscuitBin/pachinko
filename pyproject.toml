@@ -55,6 +55,7 @@ recipes = [
   "test-doc",
   "coverage",
   "doc",
+  "public-api",
   "deny",
   "deps-unused",
   "check-docs",
@@ -62,5 +63,6 @@ recipes = [
   "check-specs",
   "analyse-specs",
   "snapshots-check",
+  "test-doc-default",
 ]
 predicates = {}

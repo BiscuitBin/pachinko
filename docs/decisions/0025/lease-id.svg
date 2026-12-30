@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 258" width="760" height="258" role="img" aria-labelledby="title desc">
+<title id="title">The bits of a lease id</title>
+<desc id="desc">A lease id is a UUID version 7 of 128 bits: 48 bits of Unix milliseconds, the claim's held time; 4 version bits, 7; 12 counter bits; 2 variant bits; and 62 more counter bits. In a new millisecond the 74 counter bits start from a zero guard bit, 64 random bits drawn once when the service starts, and nine zero bits. In the same millisecond the counter is the last id's counter plus one.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="258" rx="8" class="bg"/>
+<text x="16" y="18" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">A lease id: one UUID version 7, 128 bits</tspan></text>
+<rect x="16" y="40" width="273" height="40" rx="6" class="box info"/>
+<text x="152.5" y="60" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="152.5" dy="0">Unix milliseconds: the claim's held time</tspan></text>
+<text x="152.5" y="92" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="152.5" dy="0">48 bits</tspan></text>
+<rect x="289" y="40" width="22.75" height="40" rx="6" class="box plain"/>
+<text x="300.375" y="60" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="300.375" dy="0">7</tspan></text>
+<text x="300.375" y="92" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="300.375" dy="0">4</tspan></text>
+<rect x="311.75" y="40" width="68.25" height="40" rx="6" class="box ok"/>
+<text x="345.875" y="60" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="345.875" dy="0">counter</tspan></text>
+<text x="345.875" y="92" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="345.875" dy="0">12</tspan></text>
+<rect x="380" y="40" width="11.375" height="40" rx="6" class="box plain"/>
+<text x="385.688" y="92" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="385.688" dy="0">2</tspan></text>
+<rect x="391.375" y="40" width="352.625" height="40" rx="6" class="box ok"/>
+<text x="567.688" y="60" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="567.688" dy="0">counter, continued</tspan></text>
+<text x="567.688" y="92" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="567.688" dy="0">62</tspan></text>
+<text x="300.375" y="30" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="300.375" dy="0">version</tspan></text>
+<text x="385.688" y="30" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="385.688" dy="0">variant</tspan></text>
+<text x="16" y="132" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">The 74 counter bits</tspan></text>
+<text x="16" y="166" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="16" dy="0">new millisecond</tspan></text>
+<rect x="150" y="150" width="34" height="32" rx="6" class="box plain"/>
+<text x="167" y="166" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="167" dy="0">0</tspan></text>
+<rect x="184" y="150" width="420" height="32" rx="6" class="box warn"/>
+<text x="394" y="166" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="394" dy="0">64 random bits, drawn once when the service starts</tspan></text>
+<rect x="604" y="150" width="140" height="32" rx="6" class="box plain"/>
+<text x="674" y="166" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="674" dy="0">000000000</tspan></text>
+<text x="167" y="194" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="167" dy="0">guard</tspan></text>
+<text x="674" y="194" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="674" dy="0">9 bits</tspan></text>
+<text x="16" y="226" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="16" dy="0">same millisecond</tspan></text>
+<rect x="150" y="210" width="594" height="32" rx="6" class="box ok"/>
+<text x="447" y="226" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="447" dy="0">the last id's counter + 1</tspan></text>
+</svg>

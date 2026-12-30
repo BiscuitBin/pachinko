@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290" role="img" aria-labelledby="title desc">
+<title id="title">The order pulls claim pockets</title>
+<desc id="desc">Five queued pockets: A, B and C at positions 11 to 13, then new pockets 1 and 2 at 14 and 15. With new_pocket_first false, position alone decides: A, B, C, new 1, new 2. With it true, new pockets go first, oldest first: new 1, new 2, A, B, C. If new 1 is then released with records left it takes a fresh position, 16, at the back. If its lease lapses it keeps its standing at the front until it parks. While new pockets keep arriving, A, B and C can wait without a bound.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="290" rx="8" class="bg"/>
+<text x="250" y="20" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="250" dy="0">claimed first</tspan></text>
+<path d="M250 36 L744 36" class="edge"/>
+<polygon points="744,36 736.0,31.5 736.0,40.5" class="head"/>
+<text x="744" y="20" font-size="11" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="744" dy="0">claimed last</tspan></text>
+<text x="16" y="65" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">new_pocket_first = false</tspan></text>
+<text x="16" y="82" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">position alone decides</tspan></text>
+<rect x="250" y="54" width="94" height="36" rx="6" class="box plain"/>
+<text x="297" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="297" dy="0">A · 11</tspan></text>
+<rect x="350" y="54" width="94" height="36" rx="6" class="box plain"/>
+<text x="397" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="397" dy="0">B · 12</tspan></text>
+<rect x="450" y="54" width="94" height="36" rx="6" class="box plain"/>
+<text x="497" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="497" dy="0">C · 13</tspan></text>
+<rect x="550" y="54" width="94" height="36" rx="6" class="box ok"/>
+<text x="597" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="597" dy="0">new 1 · 14</tspan></text>
+<rect x="650" y="54" width="94" height="36" rx="6" class="box ok"/>
+<text x="697" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="697" dy="0">new 2 · 15</tspan></text>
+<text x="16" y="117" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">new_pocket_first = true</tspan></text>
+<text x="16" y="134" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">new pockets go first, oldest first</tspan></text>
+<rect x="250" y="106" width="94" height="36" rx="6" class="box ok"/>
+<text x="297" y="124" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="297" dy="0">new 1 · 14</tspan></text>
+<rect x="350" y="106" width="94" height="36" rx="6" class="box ok"/>
+<text x="397" y="124" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="397" dy="0">new 2 · 15</tspan></text>
+<rect x="450" y="106" width="94" height="36" rx="6" class="box plain"/>
+<text x="497" y="124" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="497" dy="0">A · 11</tspan></text>
+<rect x="550" y="106" width="94" height="36" rx="6" class="box plain"/>
+<text x="597" y="124" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="597" dy="0">B · 12</tspan></text>
+<rect x="650" y="106" width="94" height="36" rx="6" class="box plain"/>
+<text x="697" y="124" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="697" dy="0">C · 13</tspan></text>
+<text x="16" y="169" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">then new 1 is released</tspan></text>
+<text x="16" y="186" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">records left: fresh position, at the back</tspan></text>
+<rect x="250" y="158" width="94" height="36" rx="6" class="box ok"/>
+<text x="297" y="176" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="297" dy="0">new 2 · 15</tspan></text>
+<rect x="350" y="158" width="94" height="36" rx="6" class="box plain"/>
+<text x="397" y="176" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="397" dy="0">A · 11</tspan></text>
+<rect x="450" y="158" width="94" height="36" rx="6" class="box plain"/>
+<text x="497" y="176" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="497" dy="0">B · 12</tspan></text>
+<rect x="550" y="158" width="94" height="36" rx="6" class="box plain"/>
+<text x="597" y="176" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="597" dy="0">C · 13</tspan></text>
+<rect x="650" y="158" width="94" height="36" rx="6" class="box plain"/>
+<text x="697" y="176" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="697" dy="0">new 1 · 16</tspan></text>
+<text x="16" y="221" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">or new 1's lease lapses</tspan></text>
+<text x="16" y="238" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">keeps its standing until it parks</tspan></text>
+<rect x="250" y="210" width="94" height="36" rx="6" class="box ok"/>
+<text x="297" y="228" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="297" dy="0">new 1 · 14</tspan></text>
+<rect x="350" y="210" width="94" height="36" rx="6" class="box ok"/>
+<text x="397" y="228" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="397" dy="0">new 2 · 15</tspan></text>
+<rect x="450" y="210" width="94" height="36" rx="6" class="box plain"/>
+<text x="497" y="228" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="497" dy="0">A · 11</tspan></text>
+<rect x="550" y="210" width="94" height="36" rx="6" class="box plain"/>
+<text x="597" y="228" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="597" dy="0">B · 12</tspan></text>
+<rect x="650" y="210" width="94" height="36" rx="6" class="box plain"/>
+<text x="697" y="228" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="697" dy="0">C · 13</tspan></text>
+<text x="16" y="274" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">Each box is a queued pocket and its position. While new pockets keep arriving, A, B and C can wait without a bound.</tspan></text>
+</svg>

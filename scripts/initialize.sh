@@ -23,12 +23,12 @@ just check-toolchain
 
 # What conda-forge lacks, from `tools.txt` and `tools-source.txt` into
 # `.tools/bin` through the environment's cargo-binstall, the second list built
-# from source: one of the two network downloads in the first-run path that no
+# from source: one of the network downloads in the first-run path that no
 # lockfile accounts for.
 just install-tools
 
-# The other one. The Allium checker for docs/specs/, pinned and checksummed in
-# the biscuit-games-tooling package that pyproject.toml pins, landing in the
+# Another. The Allium checker for docs/specs/, pinned and checksummed in the
+# biscuit-games-tooling package that pyproject.toml pins, landing in the
 # gitignored .tools/bin. `just check-specs` and `just analyse-specs` run it, and
 # both the hook gate and `just check` run those, so a worktree without it cannot
 # reach a green gate.

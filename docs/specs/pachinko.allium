@@ -7,22 +7,33 @@
 --   into pockets; a pocket keeps one record per record key and a higher
 --   rank supersedes in place; a consumer leases one pocket at a time,
 --   pulls its oldest records in bounded batches, and acks, nacks, renews
---   or releases. Elicited from the maintainer on 2026-10-30.
+--   or releases. Elicited from the maintainer on 2026-10-30; the held set
+--   and its reconciliation when the lease ends were decided on 2026-11-13.
 --
 -- Includes
---   Publisher, Consumer, Pocket, Record, Lease, SupersededRecord,
---   DeadLetter; publish and supersede; claim, pull, ack, nack, renew,
---   release and lease expiry; parking after consecutive expiries;
---   decay of superseded records and dead letters.
+--   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
+--   DeadLetter; deployment start and configuration bounds; publish and
+--   supersede; claim, pull, ack, nack, renew, release and lease expiry;
+--   parking after consecutive expiries; decay of superseded records and
+--   dead letters; the clock, the queue's time, which never decreases,
+--   and the tick that applies the lapses and the decays in a stated
+--   order and reports them.
 --
 -- Excludes
 --   - Storage, snapshots, replication and recovery: implementation.
---   - Transport, wire format and client authentication: the spike
---     decision 0014 names, triggered by the surfaces below.
---   - Memory bounds, disk spill and autoscaling: deployment; see the
---     capacity open question.
+--   - Transport, wire format and client authentication: decisions 0019,
+--     0027, 0030 and 0033 record them, triggered by the surfaces below.
+--   - The clock's source and how often a tick comes: implementation.
+--     The module states what the rules do with a reading and names no
+--     source; decision 0026 records the implementations' source.
+--   - Memory bounds, disk spill and autoscaling: deployment. The module
+--     bounds no Record and refuses no publish for capacity; see
+--     NeverRefusedForCapacity.
 --   - Topics: a deployment is one queue; separate concerns run separate
 --     deployments.
+--   - Worker pools and priority classes (standard against high-memory
+--     workers, spot against reserved): each pool or class runs as its own
+--     deployment; a pocket carries neither.
 --   - Reading the superseded and dead-letter queues: open question.
 --
 -- Dependencies
@@ -30,87 +41,162 @@
 --
 -- Vocabulary
 --   Pocket: one entry of the queue, named by a pocket key; owns its records.
+--     valid_pocket_key(pocket_key) is a black box defined by reference as
+--     valid_record_name(pocket_key, "x"). PocketKeyValid rests on the
+--     assumption that whenever valid_record_name(pocket_key, record_key) holds,
+--     valid_record_name(pocket_key, "x") also holds, which the grammar below
+--     gives because "x" is one non-empty byte with no '/', NUL, CR, LF or dot
+--     segment (so any valid record_key is at least as long). Decided by the
+--     maintainer on 2026-12-15 (by-reference form, decision 0030; grammar on
+--     2026-12-10).
 --   Record: the one slot a record key has in a pocket, carrying the latest
---     rank and payload. Never message.
+--     rank and payload. valid_record_name(pocket_key, record_key) is a
+--     black box: whether both keys have a UTF-8 encoding, pocket_key is
+--     one or more non-empty '/' segments, record_key is one non-empty
+--     segment containing no '/', pocket_key + '/' + record_key is at most
+--     1,024 UTF-8 bytes, neither contains NUL, CR or LF, no segment of
+--     either is '.' or '..', and nothing is normalised (it is false when
+--     either key has no UTF-8 encoding). Percent-encoding on the wire is
+--     outside this module. Decided by the maintainer on 2026-12-10
+--     (grammar) and 2026-12-15 (UTF-8 encodability, decision 0030). Never
+--     message.
 --   Rank: the publisher-supplied order between the versions of one key;
---     higher wins. A version is one publish of a key and its rank orders
---     it; the rank itself is never called a version.
+--     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
+--     a black box: whether rank is between -9223372036854775808 and
+--     9223372036854775807 inclusive (-2^63 to 2^63 - 1). A rank's form on
+--     the wire is outside this module and may differ from this bound.
+--     Decided by the maintainer on 2026-12-05. A version is one publish
+--     of a key and its rank orders it; the rank itself is never called a
+--     version.
 --   Supersede: a higher rank replaces a record's rank and payload in place.
 --     Never duel.
---   Superseded record: a payload that lost a supersede, or arrived with a
---     lower rank than stored (stale), kept visible until it decays. Never
---     dropped.
---   Dead letter: a nacked payload, kept visible until it decays.
+--   Superseded record: a version no consumer acked or nacked that lost a
+--     supersede, or arrived with a lower rank than stored (stale), kept
+--     visible until it decays. Never dropped.
+--   Dead letter: a nacked version, created when the lease it was nacked
+--     under ends and kept visible until it decays.
 --   Lease: a consumer's exclusive, renewable claim on one pocket. A batch
 --     names the lease it was pulled under; ack, nack, renew and release
---     carry that lease and act only while it is active.
---   Consumer: the party that pulls, acks, nacks, renews and releases.
---     Never holder, subscriber or worker.
+--     carry the lease's id and act only while that lease is active.
+--   Consumer: the party that pulls, acks, nacks, renews and releases,
+--     named by the consumer id it sends with each of them. Nothing
+--     registers an id. Never holder, subscriber or worker.
 --   Publisher: the party that publishes. Never producer.
---   Payload: the opaque bytes a record carries; pachinko never reads them.
---     Typed String below because Allium 3 has no byte type; the
---     implementation stores bytes.
---   Batch: what a pull hands back, the lease, the pocket key and zero or
---     more records.
+--   Payload: a version's opaque content: the payload bytes plus the
+--     optional trace context sent with them. Pachinko never interprets
+--     either; payload and held_payload carry both as one unit across
+--     every rule, including on Record, SupersededRecord and DeadLetter.
+--     A version published without a trace context carries none and never
+--     inherits the trace context of a replaced or held version. The wire
+--     form, bounds and ignored HTTP headers of trace context sit outside
+--     this module (decision 0033). Typed String below because Allium 3
+--     has no byte type; the String stands for the whole content. Decided
+--     by the maintainer on 2026-12-18 (decision 0033).
+--   Batch: what a pull that claims or holds a lease hands back, the lease,
+--     the pocket key, the lease's expires_at and zero or more records.
 --   Queue: the deployment's one queue, which owns the pocket order and
 --     hands out positions.
 --   Position: where a pocket stands in the pocket order and a record in its
 --     pocket: the queue's counter when it entered or re-entered, smallest
---     first. A supersede keeps it; a deferral, release or revival takes a
---     fresh one. Never timestamp.
+--     first. A pocket carries a position only while queued or leased; an
+--     idle or parked pocket has none. A supersede keeps a record's position;
+--     a release with records left or a revival gives a pocket a fresh one.
+--     The first version deferred behind a
+--     held one is given the counter's value when it arrives, its arrival
+--     position; a version that supersedes it while it waits inherits that
+--     position. The record takes it when the lease ends only if the held
+--     version was acked or nacked. Never timestamp.
 --   Queued, leased, idle, parked: a pocket's states. Idle has no records;
 --     parked was set aside after consecutive lease expiries.
---   Queued, held, deferred: a record's states. Deferred means a newer
---     version arrived while the key was held and the held version has been
---     acked or nacked; it restarts at the back with a fresh position and
---     is pullable again once the lease ends.
+--   Queued, held: a record's states. A held record is unsettled, acked or
+--     nacked: an ack or a nack marks it, and it stays held until its lease
+--     ends.
+--   Held set: the records handed out under a lease, each at the rank and
+--     payload it was handed out with. A record joins it when it is pulled
+--     and leaves it only when the lease ends, by release or by lapse.
+--   Deferred: said of a newer version that arrived while its key was held.
+--     It waits behind the held version in the same record and is not
+--     pullable under that lease. A higher rank supersedes it at once, like
+--     any version nobody holds; the one still waiting when the lease ends
+--     is queued then.
 --   Never primary queue or secondary queue: say the pocket order and the
 --     pocket's records.
+--   Due: said of an active lease, a superseded record or a dead letter
+--     whose expires_at is at or before a tick's time.
+--   Tick: the only way time acts on the queue. At one time it applies
+--     every lapse due, then every decay due.
+--   Outcome: one trigger that is processed, with every rule its chain
+--     reaches. A rejected action is no outcome.
+--   Latest time: the queue's time, starting at a floor at or before
+--     every clock reading and thereafter the latest clock reading a
+--     rule has used. A rule that reads the clock stamps from it, never
+--     from an earlier reading.
 
 ------------------------------------------------------------
--- Given
+-- Enumerations
 ------------------------------------------------------------
 
--- The deployment's one queue, the Scope's "one queue of pockets".
-given {
-    queue: Queue
-}
+-- What a publish answers: the outcome that Published carries.
+enum PublishOutcome { created | new_key | superseded | stale }
+
+-- What becomes of a released lease's pocket: the pocket that Released
+-- carries.
+enum PocketFate { queued | idle }
 
 ------------------------------------------------------------
 -- Entities
 ------------------------------------------------------------
 
 -- The deployment's queue. next_position is the insertion position the next
--- pocket or record to enter an order takes; every rule that assigns one
+-- pocket or record to enter an order takes; every rule that allots one
 -- takes next_position and advances it, so positions are unique and the
--- order of assignment is the order of the queue.
+-- order of allotment is the order of the queue. A deferred version's
+-- arrival position is allotted the same way when it arrives, and the two
+-- rules that queue it there when the lease ends assign that position
+-- without advancing the counter again.
+--
+-- latest is the latest time. Every rule that reads the clock takes the
+-- greater of now and latest, stamps from that and sets latest to it,
+-- so latest never decreases (see Clock). StartDeployment sets latest
+-- to earliest_timestamp(), a floor at or before every clock reading,
+-- next_position to 0 and last_lease_id to 0.
 entity Queue {
     next_position: Integer
+    latest: Timestamp
+    -- The id of the lease granted last, as a number, or 0 immediately
+    -- after a fresh start before any lease has been granted. Every lease
+    -- granted after it takes an id above it, so no id is given twice,
+    -- whether or not the lease that had it is still kept.
+    last_lease_id: Integer
 }
 
-entity Publisher {
+-- The party the Consuming surface faces, named by the consumer id it
+-- sends. A party is governed outside this module, which creates none;
+-- leases and dead letters carry the id.
+-- The reminder asks for a governing import; such a party has none.
+-- allium-ignore allium.externalEntity.missingSourceHint
+external entity Consumer {
     id: String
-}
-
-entity Consumer {
-    id: String
-
-    leases: Lease with consumer = this
-    active_leases: leases where status = active
 }
 
 -- Queued pockets are ordered by position, smallest first. That order is
--- the pocket order; nothing else positions a pocket.
+-- the pocket order; nothing else positions a pocket. A leased pocket
+-- keeps its position so a lapse below the threshold restores its place;
+-- an idle or parked pocket has no position.
 entity Pocket {
     key: String
+    queue: Queue
     status: queued | leased | idle | parked
-    position: Integer
+    position: Integer when status = queued | leased
     consecutive_expiries: Integer
 
     records: Record with pocket = this
     queued_records: records where status = queued
     held_records: records where status = held
-    deferred_records: records where status = deferred
+    -- The records a lease's end removes: held, acked or nacked, and with no
+    -- newer version deferred behind them. Every other record is queued
+    -- once the lease has ended.
+    ending_records: records where status = held and mark != unsettled and deferred_position = null
     leases: Lease with pocket = this
     active_leases: leases where status = active
 
@@ -123,12 +209,21 @@ entity Pocket {
         parked -> queued
     }
 
+    invariant PocketKeyValid {
+        valid_pocket_key(key)
+    }
+
     invariant LeasedHasOneActiveLease {
         status = leased implies active_leases.count = 1
     }
 
     invariant UnleasedHasNoActiveLease {
         status != leased implies active_leases.count = 0
+    }
+
+    -- Decided by the maintainer on 2026-11-13.
+    invariant QueuedHasRecords {
+        status = queued implies records.count > 0
     }
 
     invariant IdleHasNoRecords {
@@ -142,29 +237,79 @@ entity Pocket {
 
 -- One record per key per pocket. Queued records are ordered by position,
 -- smallest first. A supersede changes rank and payload and leaves position
--- alone; deferral takes a fresh position, which is the back.
+-- alone. While a record is held, held_rank and held_payload are the
+-- version the consumer was handed and mark is what the consumer has said
+-- of it. rank and payload move on when a newer version is deferred behind
+-- the held one. deferred_position is the position the first such version
+-- was given when it arrived, which a version that supersedes it inherits,
+-- so deferred_position != null says a version is deferred; the rules read
+-- that, and the two invariants on it tie it to held_rank < rank.
+-- nacked_at is when the nack that marked the record was processed.
 entity Record {
     pocket: Pocket
     key: String
     rank: Integer
     payload: String
     position: Integer
-    status: queued | held | deferred
+    status: queued | held
     held_rank: Integer when status = held
     held_payload: String when status = held
+    mark: unsettled | acked | nacked when status = held
+    nacked_at: Timestamp? when status = held
+    deferred_position: Integer? when status = held
 
     transitions status {
         queued -> held
         held -> queued
-        held -> deferred
-        deferred -> queued
+    }
+
+    invariant RecordNameValid {
+        valid_record_name(pocket.key, key)
+    }
+
+    invariant RecordRankInRange {
+        valid_rank(rank)
+    }
+
+    invariant HeldRankInRange {
+        status = held implies valid_rank(held_rank)
     }
 
     invariant HeldVersionNotNewer {
         status = held implies held_rank <= rank
     }
+
+    invariant NackedHasItsTime {
+        status = held and mark = nacked implies nacked_at != null
+    }
+
+    invariant OnlyNackedHasNackTime {
+        status = held and mark != nacked implies nacked_at = null
+    }
+
+    invariant DeferredHasArrivalPosition {
+        status = held and held_rank < rank implies deferred_position != null
+    }
+
+    invariant OnlyDeferredHasArrivalPosition {
+        status = held and held_rank = rank implies deferred_position = null
+    }
+
+    invariant DeferredArrivedAfterHeld {
+        status = held and deferred_position != null implies deferred_position > position
+    }
+
+    -- With nothing deferred, the held version is the record's version, and
+    -- its two copies agree, trace context included.
+    invariant HeldCopiesAgree {
+        status = held and deferred_position = null implies held_payload = payload
+    }
 }
 
+-- shed_at is the time the version was shed, and it does not order a
+-- key's versions: a held version is shed at its lease's end, after
+-- versions published later were shed, and a stale publish is shed as it
+-- arrives. rank orders a key's versions.
 entity SupersededRecord {
     pocket: Pocket
     key: String
@@ -173,6 +318,14 @@ entity SupersededRecord {
     reason: superseded | stale
     shed_at: Timestamp
     expires_at: Timestamp
+
+    invariant SupersededRecordNameValid {
+        valid_record_name(pocket.key, key)
+    }
+
+    invariant SupersededRankInRange {
+        valid_rank(rank)
+    }
 
     invariant ShedBeforeExpiry {
         shed_at <= expires_at
@@ -184,18 +337,38 @@ entity DeadLetter {
     key: String
     rank: Integer
     payload: String
-    nacked_by: Consumer
+    nacked_by: String
     nacked_at: Timestamp
     expires_at: Timestamp
+
+    invariant DeadLetterRecordNameValid {
+        valid_record_name(pocket.key, key)
+    }
+
+    invariant DeadLetterRankInRange {
+        valid_rank(rank)
+    }
 
     invariant NackedBeforeExpiry {
         nacked_at <= expires_at
     }
 }
 
+-- id names the lease to its consumer: a batch carries it and every ack,
+-- nack, renew and release presents it. It is a UUIDv7 (RFC 9562), held
+-- here as its 128-bit value; its text form is the wire's. It is unique
+-- for the deployment's life and never given to a second lease. A lease
+-- may be forgotten once the outcome that ends it is over: the rule that
+-- ends it and the rules that answer its Freed are one outcome, and those
+-- rules read its pocket and its consumer. Outside that outcome every rule
+-- that acts under a lease requires it to be active, so an id that names
+-- no active lease is refused as LeaseNotActive whether or not its lease
+-- is still kept (LeaseActionRefusals). Decided by the maintainer on
+-- 2026-11-24 and 2026-12-07.
 entity Lease {
+    id: Integer
     pocket: Pocket
-    consumer: Consumer
+    consumer: String
     status: active | released | expired
     granted_at: Timestamp
     expires_at: Timestamp
@@ -220,8 +393,14 @@ entity Lease {
 -- Config
 ------------------------------------------------------------
 
--- The defaults are the maintainer's sketch's, except max_pull_batch, a
--- placeholder nobody has chosen; a deployment sets its own.
+-- The five defaults are the maintainer's, confirmed for the MVP by
+-- decision 0019; a deployment sets its own.
+--
+-- lease_ttl is one fixed value and is never derived from observed lease
+-- durations. It is a liveness timeout: a live consumer renews, and a
+-- deployment that wants fast recovery after a consumer dies sets a short
+-- lease_ttl. Decided by the maintainer on 2026-11-23, closing open
+-- question 5.
 config {
     lease_ttl: Duration = 5.minutes
     max_consecutive_expiries: Integer = 3
@@ -234,32 +413,174 @@ config {
 -- Rules
 ------------------------------------------------------------
 
--- Identity -------------------------------------------------
+-- Start ----------------------------------------------------
+-- A deployment starts once, creating the one Queue, only when all five
+-- configuration bounds hold: ExpiryLimitPositive
+-- (max_consecutive_expiries >= 1), PullBatchPositive
+-- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
+-- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
+-- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
+-- whose config breaks any bound is refused as ConfigRefused and creates
+-- no Queue (see StartRefusals). A start that succeeds answers nothing.
+--
+-- earliest_timestamp() is a black box: a Timestamp at or before every
+-- clock reading. Starting a deployment reads no clock, so the first
+-- rule that reads the clock stamps its own reading and holds nothing
+-- back. Decided by the maintainer on 2026-12-10.
+--
+-- next_position and last_lease_id both start at 0 on a fresh
+-- deployment. A future write-ahead log is meant to make leases, and
+-- other state, durable across a restart; restoring the counter,
+-- last_lease_id, leases and other state on recovery is left to the
+-- recovery ticket, and Excludes keeps recovery outside this module.
+-- Decided by the maintainer on 2026-12-11.
 
-rule PublisherJoins {
-    when: PublisherJoins(publisher_id)
-    requires: not exists Publisher{id: publisher_id}
-    ensures: Publisher.created(id: publisher_id)
+rule StartDeployment {
+    when: Start()
+    -- Structural singleton guard: Start is a one-time deployment boundary
+    -- event with no named refusal for a repeat start.
+    requires: Queues.count = 0
+    requires: config.max_consecutive_expiries >= 1
+    requires: config.max_pull_batch >= 1
+    requires: config.lease_ttl >= 0.seconds
+    requires: config.superseded_ttl >= 0.seconds
+    requires: config.dead_letter_ttl >= 0.seconds
+    ensures: Queue.created(
+        next_position: 0,
+        latest: earliest_timestamp(),
+        last_lease_id: 0
+    )
 }
 
-rule ConsumerJoins {
-    when: ConsumerJoins(consumer_id)
-    requires: not exists Consumer{id: consumer_id}
-    ensures: Consumer.created(id: consumer_id)
-}
+-- Clock ----------------------------------------------------
+-- now is the deployment's clock, read when a trigger is processed. The
+-- module names no source for it. A reading can be earlier than one
+-- before it; the queue's time never is. The queue holds the latest
+-- time, queue.latest, and every rule that reads the clock takes
+-- at = max(now, queue.latest), stamps from at and sets queue.latest to
+-- it: a reading behind the latest time is held at the latest time, and
+-- no action is rejected for its time. max is a black box, the greater
+-- of two times. Three things follow, decided by the maintainer on
+-- 2026-11-24.
+--
+-- The queue's time never decreases. A rule's at is at or after the at
+-- of every such rule before it. So a renewal never moves expires_at
+-- back, and GrantedBeforeExpiry, EndedAfterGrant and NackedBeforeExpiry
+-- rest on it. The invariants under "Latest time" say what queue.latest
+-- bounds.
+--
+-- It may repeat. Two outcomes can share a time, so two timestamps can
+-- be equal. Every comparison of two times in the module is <= or >=,
+-- no rule depends on a resolution, and each implementation chooses
+-- its own.
+--
+-- A rejected action is no outcome. It stamps nothing and changes
+-- nothing, queue.latest included, so it does not move time on: a rule
+-- after it takes the greater of its own reading and queue.latest,
+-- whatever the clock read when the rejected action arrived. On an
+-- existing Queue, a rule that reads no clock leaves queue.latest alone
+-- too; StartDeployment sets latest to earliest_timestamp() with no
+-- clock read and no at timestamp.
+--
+-- Every clocked outcome has one time: a chained rule takes the at of
+-- the rule that emitted its trigger, which carries it.
+--
+-- Time acts on the queue only in a tick: no action lapses a lease or
+-- decays an entry. A tick has one time, the greater of its reading
+-- and queue.latest, and "due" is judged against it. It applies
+-- LeaseLapses to every active lease due at that time, and then
+-- SupersededRecordDecays and DeadLetterDecays to every entry due at
+-- it, read from the state the lapses left. When the tick ends nothing
+-- is due at its time. A lapse ends its own lease, makes no other lease
+-- due and can make only shed entries due, those whose TTL is 0, and
+-- the decays come after it; a decay removes its entry and makes
+-- nothing due. So one pass of the lapses and then one of the decays is
+-- enough, and an entry a lapse creates with a zero TTL decays in the
+-- tick that made it. No action is processed inside a tick: one that
+-- granted a lease or shed an entry there could leave something due at
+-- the tick's time, when the TTL is 0. An action processed after the
+-- tick at the same time can make something due at it again, and the
+-- next tick takes it. The three temporal rules fire only so. Allium 3
+-- has no form that binds them into one tick, so the tick is stated
+-- here.
+--
+-- Each lapse, with the expiry rule and the Freed rules its chain
+-- reaches, is one outcome, and each decay is one outcome, all at the
+-- tick's time; the invariants hold after each. Every tick moves time
+-- on, with or without something due: TickMovesTimeOn answers the Tick
+-- itself, which is one outcome more, the only one of a tick with
+-- nothing due.
+--
+-- A tick's lapses and decays come in one order. The lapses go earliest
+-- expires_at first, and leases that share an expires_at in the order
+-- they were granted, the lease granted first lapsing first. Grants
+-- are processed one at a time, so that order is total where
+-- granted_at ties. Each lapse is a lease end of its own, so the shed
+-- entries of an earlier lapse are created before those of a later
+-- one, and those of one lapse as the Lease end comment says. The
+-- decays take the due superseded records first and then the due dead
+-- letters, each kind earliest expires_at first, and entries that
+-- share an expires_at in the order they were created. Allium 3 has no
+-- ordered form for the firing of a temporal rule, so the order is
+-- stated here and in TickAppliesInOrder. It is no tie-break for
+-- NeverRefusedForCapacity.
+--
+-- A tick reports the leases it lapsed, in the order it lapsed them,
+-- the number of superseded records it removed and the number of dead
+-- letters it removed, and nothing else (TickReportsLeasesAndCounts).
+-- A pull's rule emits its answer; a tick's report spans the tick's
+-- outcomes and no one rule does, so no rule can emit it and it is
+-- stated on the surface.
+--
+-- Decided by the maintainer: on 2026-12-07 the reading held at the
+-- latest time, a tick's several outcomes and that every tick moves
+-- time on; on 2026-12-08 the tick's rule, its order and its report.
 
 -- Publish --------------------------------------------------
--- Four rules share the trigger with disjoint guards. No rule covers
--- rank = stored rank: the checker treats that publish as rejected, which
--- is a placeholder, not a decision; see the first open question.
+-- Five rules share the trigger with disjoint guards. No rule covers
+-- rank = stored rank, so that publish is refused as EqualRank and
+-- changes nothing, whatever its payload (PublishRefusals). Decided by
+-- the maintainer on 2026-11-16, closing open question 1: an equal rank
+-- stays refused (named EqualRank by decision 0025).
+--
+-- Every Publish rule requires valid_rank(rank) and
+-- valid_record_name(pocket_key, record_key) (both defined under
+-- Vocabulary), checked in that order. A publish with a rank outside the
+-- signed 64-bit range matches no rule and is refused as RankOutOfRange,
+-- and a publish whose rank is in range and whose keys do not form a valid
+-- record name matches no rule and is refused as InvalidRecordName, each
+-- before any success rule (including DropStalePublish) and before
+-- EqualRank, leaving the queue and queue.latest unchanged
+-- (PublishRefusals). Decided by the maintainer on 2026-12-05 (rank
+-- bound), 2026-12-10 (rank guard first, T48 Stop 1; record-name grammar
+-- and InvalidRecordName, decision 0030) and 2026-12-15 (guard form,
+-- decision 0030).
+--
+-- The stored rank is record.rank whatever the record's state: queued, or
+-- held and unsettled, acked or nacked. A key acked or nacked under a lease
+-- keeps its record until that lease ends, so a publish of that key, its
+-- rank in range (valid_rank) and its record name valid
+-- (valid_record_name), is judged against the kept record like any other:
+-- a higher rank is deferred behind the held version, an equal rank is
+-- refused as EqualRank (PublishRefusals), and a lower rank is stale.
+-- The key is therefore not pullable again under that lease. Decided by
+-- the maintainer on 2026-11-13, closing open question 9.
+--
+-- The stored rank is the newest version's, not the held one's. Publishing
+-- again at the held rank is therefore refused as EqualRank when nothing
+-- is deferred behind the held version, since it equals the stored rank,
+-- and stale when a newer version is deferred, since it is below it.
 
 rule PublishIntoNewPocket {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(queue, pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     requires: not exists Pocket{key: pocket_key}
     let pocket_position = queue.next_position
     let record_position = queue.next_position + 1
     ensures: Pocket.created(
         key: pocket_key,
+        queue: queue,
         status: queued,
         position: pocket_position,
         consecutive_expiries: 0
@@ -273,13 +594,26 @@ rule PublishIntoNewPocket {
         status: queued
     )
     ensures: queue.next_position = record_position + 1
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.created
+    )
 }
 
--- Every publish into an existing pocket emits PocketTouched; the two
--- revive rules below answer it only when the pocket is idle or parked.
+-- A publish into an existing pocket that adds or raises a record emits
+-- PocketTouched: PublishNewKey, Supersede and DeferBehindHeldVersion. The
+-- two revive rules below answer it only when the pocket is idle or
+-- parked. A stale publish changes no record and does not touch the
+-- pocket, so a parked pocket stays parked and keeps its
+-- consecutive_expiries, as it does when a publish at the stored rank is
+-- refused as EqualRank (PublishRefusals). Decided by the maintainer on
+-- 2026-11-16, closing open question 11.
 
 rule PublishNewKey {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(queue, pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: not exists Record{pocket: pocket, key: record_key}
@@ -293,16 +627,30 @@ rule PublishNewKey {
         status: queued
     )
     ensures: queue.next_position = position + 1
-    ensures: PocketTouched(pocket_key: pocket_key)
+    ensures: PocketTouched(queue: queue, pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.new_key
+    )
 }
 
+-- The loser is a version no consumer holds: the record is queued, or it
+-- is held with a newer version already deferred behind the held one, and
+-- that deferred version is the loser. It is shed at once. A deferred
+-- version's arrival position stays with the record, as a queued record's
+-- position does.
 rule Supersede {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(queue, pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
+    let at = max(now, queue.latest)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: rank > record.rank
+    requires: record.status = queued or (record.status = held and record.deferred_position != null)
     let old_rank = record.rank
     let old_payload = record.payload
     ensures: SupersededRecord.created(
@@ -311,16 +659,55 @@ rule Supersede {
         rank: old_rank,
         payload: old_payload,
         reason: superseded,
-        shed_at: now,
-        expires_at: now + config.superseded_ttl
+        shed_at: at,
+        expires_at: at + config.superseded_ttl
     )
     ensures: record.rank = rank
     ensures: record.payload = payload
-    ensures: PocketTouched(pocket_key: pocket_key)
+    ensures: PocketTouched(queue: queue, pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.superseded
+    )
+    ensures: queue.latest = at
+}
+
+-- The loser is the held version. It is not shed and nothing about it
+-- changes: it stays in the held set, at held_rank and held_payload,
+-- whatever its mark, until the lease ends, and the rules under "Lease
+-- end" decide then where it goes. The newer version is deferred behind it
+-- and is given the counter's value as its arrival position. Decided by
+-- the maintainer on 2026-11-13, closing open question 10.
+rule DeferBehindHeldVersion {
+    when: Publish(queue, pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
+    let pocket = Pocket{key: pocket_key}
+    requires: exists pocket
+    let record = Record{pocket: pocket, key: record_key}
+    requires: exists record
+    requires: rank > record.rank
+    requires: record.status = held
+    requires: record.deferred_position = null
+    let position = queue.next_position
+    ensures: record.rank = rank
+    ensures: record.payload = payload
+    ensures: record.deferred_position = position
+    ensures: queue.next_position = position + 1
+    ensures: PocketTouched(queue: queue, pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.superseded
+    )
 }
 
 rule DropStalePublish {
-    when: Publish(publisher, pocket_key, record_key, rank, payload)
+    when: Publish(queue, pocket_key, record_key, rank, payload)
+    requires: valid_rank(rank)
+    requires: valid_record_name(pocket_key, record_key)
+    let at = max(now, queue.latest)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
@@ -332,14 +719,25 @@ rule DropStalePublish {
         rank: rank,
         payload: payload,
         reason: stale,
-        shed_at: now,
-        expires_at: now + config.superseded_ttl
+        shed_at: at,
+        expires_at: at + config.superseded_ttl
     )
-    ensures: PocketTouched(pocket_key: pocket_key)
+    ensures: Published(
+        pocket_key: pocket_key,
+        record_key: record_key,
+        outcome: PublishOutcome.stale
+    )
+    ensures: queue.latest = at
 }
 
+-- Only a publish revives a parked pocket: ReviveParkedPocket answers
+-- PocketTouched, which the three rules named above PublishNewKey alone
+-- emit. No operator action and no cooldown revives one, and time alone
+-- leaves it parked. Decided by the maintainer on 2026-11-23, closing open
+-- question 7.
+
 rule ReviveIdlePocket {
-    when: PocketTouched(pocket_key)
+    when: PocketTouched(queue, pocket_key)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: pocket.status = idle
@@ -351,7 +749,7 @@ rule ReviveIdlePocket {
 }
 
 rule ReviveParkedPocket {
-    when: PocketTouched(pocket_key)
+    when: PocketTouched(queue, pocket_key)
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: pocket.status = parked
@@ -368,52 +766,105 @@ rule ReviveParkedPocket {
 -- count and none when n is not positive. min_by and min are black boxes:
 -- the element with the smallest key, and the smaller of two integers.
 --
+-- new_lease_id(at, last) is a black box: a UUIDv7 (RFC 9562) as its
+-- 128-bit value, above last. Its timestamp is at (the claim's held
+-- time, max(now, queue.latest)), and never a second reading of the
+-- clock. Where no id stamped at would be above last, it is stamped with
+-- last's timestamp or the next one; granted_at and queue.latest stay at.
+--
 -- A pull emits Handed for each record of the batch and HoldRecord moves
 -- that record to held; the whole pull is one outcome, the chain is how a
 -- per-record transition is written. Release and expiry emit Freed the
--- same way. Batch names the lease the records were handed under;
+-- same way, for each record of the held set. Batch names the lease the
+-- records were handed under;
 -- PullClaimsFrontPocket creates that lease in the same rule, so its
 -- emission looks the lease up, which reads the resulting state.
 
+-- PullWithinLease extends the lease whatever the batch holds, an empty
+-- batch included: a consumer that pulls in a loop keeps its pocket after
+-- acking or nacking every record, as long as each pull is processed
+-- before the lease lapses (see the Lease expiry comment), and releasing
+-- it is the consumer's action. That is intended. Its acked and nacked
+-- records stay in the held set meanwhile, one per key, and are not
+-- handed out again. Only a pull inside a lease answers an empty batch
+-- for a limit below 1 (and reaches oldest with a count that is not
+-- positive): a pull with limit < 1 by a consumer with no active lease
+-- claims no pocket and is answered NothingClaimed by PullClaimsNothing,
+-- whether or not a pocket is queued, because claiming a pocket while
+-- handing out no record would keep its queued records from every other
+-- consumer until the lease ended. Decided by the maintainer on
+-- 2026-11-24 and 2026-12-07; the rule's name, PullClaimsNothing, on
+-- 2026-12-10. No lease is granted on an empty pocket:
+-- PullClaimsFrontPocket claims only a queued pocket, every rule that
+-- makes a pocket queued creates a record, requires one that outlasts the
+-- lease or answers a publish that leaves one, and a pocket loses records
+-- only when a lease ends, in the rules under "Lease end" — the
+-- reachability argument supporting QueuedHasRecords (decided by the
+-- maintainer on 2026-11-13).
 rule PullWithinLease {
-    when: Pull(consumer, limit)
+    when: Pull(queue, consumer, limit)
+    let at = max(now, queue.latest)
     let lease = Lease{consumer: consumer, status: active}
     requires: exists lease
     let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
+    -- leased, so this cannot fail in a state the invariants hold in.
     requires: pocket.status = leased
     let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
-    ensures: lease.expires_at = now + config.lease_ttl
-    ensures:
-        for record in batch:
-            Handed(pocket: pocket, record_key: record.key)
-    ensures: Batch(consumer: consumer, lease: lease, pocket: pocket, records: batch)
-}
-
-rule PullClaimsFrontPocket {
-    when: Pull(consumer, limit)
-    requires: not exists Lease{consumer: consumer, status: active}
-    let free = Pockets where status = queued
-    requires: free.count > 0
-    let pocket = min_by(free, p => p.position)
-    requires: pocket.status = queued
-    let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
-    ensures: Lease.created(
-        pocket: pocket,
-        consumer: consumer,
-        status: active,
-        granted_at: now,
-        expires_at: now + config.lease_ttl
-    )
-    ensures: pocket.status = leased
+    ensures: lease.expires_at = at + config.lease_ttl
     ensures:
         for record in batch:
             Handed(pocket: pocket, record_key: record.key)
     ensures: Batch(
         consumer: consumer,
-        lease: Lease{pocket: pocket, consumer: consumer, status: active},
+        lease: lease,
         pocket: pocket,
+        expires_at: at + config.lease_ttl,
         records: batch
     )
+    ensures: queue.latest = at
+}
+
+rule PullClaimsFrontPocket {
+    when: Pull(queue, consumer, limit)
+    let at = max(now, queue.latest)
+    requires: not exists Lease{consumer: consumer, status: active}
+    -- A real guard, not a restatement: a pull with limit < 1 and no
+    -- active lease fails it even with a pocket queued, and is answered
+    -- by PullClaimsNothing.
+    requires: limit >= 1
+    let free = Pockets where status = queued
+    requires: free.count > 0
+    let pocket = min_by(free, p => p.position)
+    -- Restates the selection: pocket is one of the queued pockets, so
+    -- this cannot fail.
+    requires: pocket.status = queued
+    let batch = oldest(pocket.queued_records, r => r.position, min(limit, config.max_pull_batch))
+    let lease_id = new_lease_id(at, queue.last_lease_id)
+    -- Restates new_lease_id: the id it gives is above the last id
+    -- granted, so this cannot fail.
+    requires: lease_id > queue.last_lease_id
+    ensures: Lease.created(
+        id: lease_id,
+        pocket: pocket,
+        consumer: consumer,
+        status: active,
+        granted_at: at,
+        expires_at: at + config.lease_ttl
+    )
+    ensures: pocket.status = leased
+    ensures: queue.last_lease_id = lease_id
+    ensures:
+        for record in batch:
+            Handed(pocket: pocket, record_key: record.key)
+    ensures: Batch(
+        consumer: consumer,
+        lease: Lease{id: lease_id},
+        pocket: pocket,
+        expires_at: at + config.lease_ttl,
+        records: batch
+    )
+    ensures: queue.latest = at
 }
 
 rule HoldRecord {
@@ -424,295 +875,589 @@ rule HoldRecord {
     ensures: record.status = held
     ensures: record.held_rank = record.rank
     ensures: record.held_payload = record.payload
+    ensures: record.mark = unsettled
+    ensures: record.nacked_at = null
+    ensures: record.deferred_position = null
 }
 
 rule PullFindsNoPocket {
-    when: Pull(consumer, limit)
+    when: Pull(queue, consumer, limit)
     requires: not exists Lease{consumer: consumer, status: active}
+    requires: limit >= 1
     let free = Pockets where status = queued
     requires: free.count = 0
     ensures: NoPocketAvailable(consumer: consumer)
 }
 
+rule PullClaimsNothing {
+    when: Pull(queue, consumer, limit)
+    requires: not exists Lease{consumer: consumer, status: active}
+    requires: limit < 1
+    ensures: NothingClaimed(consumer: consumer)
+}
+
 -- Ack and nack ---------------------------------------------
--- Ack, nack, renew and release name the lease they act under and require
--- it to be active and the consumer's. An action meant for a lease that has
--- ended is rejected, even when the same consumer holds the same pocket
--- again under a new lease and the same key at a newer rank.
+-- Ack, nack, renew and release carry the id of the lease they act under,
+-- look it up and require it to exist, to be active and to be the
+-- consumer's. An action naming an ended lease or an id never issued is
+-- refused as LeaseNotActive, even when the same consumer holds the same
+-- pocket again under a new lease and the same key at a newer rank, and an
+-- action naming another consumer's active lease is refused as
+-- LeaseNotYours (LeaseActionRefusals).
+--
+-- Ack and nack also carry pocket_key beside record_key and require
+-- pocket.key = pocket_key (the lease's own pocket): under the caller's
+-- own active lease, an ack or nack naming another pocket, even for a
+-- record_key the lease holds, matches no rule and is refused as
+-- RecordNotHeld, leaving the mark and expires_at unchanged
+-- (LeaseActionRefusals). Decided by the maintainer on 2026-12-10 and
+-- 2026-12-15 (decision 0030).
+--
+-- An ack or a nack marks the held record and removes nothing. The record
+-- stays in the held set, at the rank and payload it was handed out with,
+-- until the lease ends, and the rules under "Lease end" act on the mark
+-- then. The first mark stands: under the caller's own active lease, for a
+-- held record named by its own pocket, a repeat of it succeeds and
+-- changes nothing but the lease's expires_at, and no rule covers an ack
+-- of a nacked record or a nack of an acked one, so that action is refused
+-- as MarkConflict (LeaseActionRefusals). Decided by the maintainer on
+-- 2026-11-13.
+--
+-- An ack or a nack is progress: AckMarksRecord and NackMarksRecord reset
+-- the pocket's consecutive_expiries to 0 when they are processed, so
+-- lapses are consecutive only while no ack, nack, release or revive comes
+-- between them. The count catches pockets that keep killing consumers,
+-- and a nack is part of the expected lifecycle of a record. AckRepeats
+-- and NackRepeats need no reset: the count rises only when a lease
+-- lapses, so under the lease of the first mark it is still 0. A renew
+-- and a pull leave the count. Decided by the maintainer on 2026-11-13,
+-- for the ack in T32 and for the nack in T32's close-out.
 
-rule AckSettlesRecord {
-    when: Ack(consumer, lease, record_key)
+rule AckMarksRecord {
+    when: Ack(queue, consumer, lease_id, pocket_key, record_key)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    requires: pocket.key = pocket_key
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: record.status = held
-    requires: record.held_rank = record.rank
-    ensures: lease.expires_at = now + config.lease_ttl
-    ensures: not exists record
-}
-
-rule AckDefersNewerVersion {
-    when: Ack(consumer, lease, record_key)
-    requires: lease.status = active
-    requires: lease.consumer = consumer
-    let pocket = lease.pocket
-    let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: record.status = held
-    requires: record.held_rank < record.rank
-    let position = queue.next_position
-    ensures: lease.expires_at = now + config.lease_ttl
-    ensures: record.status = deferred
-    ensures: record.position = position
-    ensures: record.held_rank = null
-    ensures: record.held_payload = null
-    ensures: queue.next_position = position + 1
-}
-
-rule NackSettlesRecord {
-    when: Nack(consumer, lease, record_key)
-    requires: lease.status = active
-    requires: lease.consumer = consumer
-    let pocket = lease.pocket
-    let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: record.status = held
-    requires: record.held_rank = record.rank
-    let held_rank = record.held_rank
-    let held_payload = record.held_payload
-    ensures: lease.expires_at = now + config.lease_ttl
-    ensures: DeadLetter.created(
-        pocket: pocket,
-        key: record_key,
-        rank: held_rank,
-        payload: held_payload,
-        nacked_by: consumer,
-        nacked_at: now,
-        expires_at: now + config.dead_letter_ttl
+    requires: record.mark = unsettled
+    ensures: lease.expires_at = at + config.lease_ttl
+    ensures: pocket.consecutive_expiries = 0
+    ensures: record.mark = acked
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
     )
-    ensures: not exists record
+    ensures: queue.latest = at
 }
 
-rule NackDefersNewerVersion {
-    when: Nack(consumer, lease, record_key)
+rule AckRepeats {
+    when: Ack(queue, consumer, lease_id, pocket_key, record_key)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    requires: pocket.key = pocket_key
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: record.status = held
-    requires: record.held_rank < record.rank
-    let held_rank = record.held_rank
-    let held_payload = record.held_payload
-    let position = queue.next_position
-    ensures: lease.expires_at = now + config.lease_ttl
-    ensures: DeadLetter.created(
-        pocket: pocket,
-        key: record_key,
-        rank: held_rank,
-        payload: held_payload,
-        nacked_by: consumer,
-        nacked_at: now,
-        expires_at: now + config.dead_letter_ttl
+    requires: record.mark = acked
+    ensures: lease.expires_at = at + config.lease_ttl
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
     )
-    ensures: record.status = deferred
-    ensures: record.position = position
-    ensures: record.held_rank = null
-    ensures: record.held_payload = null
-    ensures: queue.next_position = position + 1
+    ensures: queue.latest = at
+}
+
+rule NackMarksRecord {
+    when: Nack(queue, consumer, lease_id, pocket_key, record_key)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
+    requires: lease.status = active
+    requires: lease.consumer = consumer
+    let pocket = lease.pocket
+    requires: pocket.key = pocket_key
+    let record = Record{pocket: pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = unsettled
+    ensures: lease.expires_at = at + config.lease_ttl
+    ensures: pocket.consecutive_expiries = 0
+    ensures: record.mark = nacked
+    ensures: record.nacked_at = at
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
+    )
+    ensures: queue.latest = at
+}
+
+rule NackRepeats {
+    when: Nack(queue, consumer, lease_id, pocket_key, record_key)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
+    requires: lease.status = active
+    requires: lease.consumer = consumer
+    let pocket = lease.pocket
+    requires: pocket.key = pocket_key
+    let record = Record{pocket: pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = nacked
+    ensures: lease.expires_at = at + config.lease_ttl
+    ensures: Marked(
+        consumer: consumer,
+        lease: lease,
+        record_key: record_key,
+        expires_at: at + config.lease_ttl
+    )
+    ensures: queue.latest = at
 }
 
 -- Renew and release ----------------------------------------
+-- A release ends the lease and emits Freed for each record of the held
+-- set, with the lease and the time it ended; the rules under "Lease end"
+-- answer it. The pocket is queued again when a record outlasts the lease
+-- and idle when none does: the records the lease's end removes are the
+-- pocket's ending_records.
 
 rule Renew {
-    when: Renew(consumer, lease)
+    when: Renew(queue, consumer, lease_id)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
-    ensures: lease.expires_at = now + config.lease_ttl
+    ensures: lease.expires_at = at + config.lease_ttl
+    ensures: Renewed(
+        consumer: consumer,
+        lease: lease,
+        expires_at: at + config.lease_ttl
+    )
+    ensures: queue.latest = at
 }
 
 rule ReleaseRequeuesPocket {
-    when: Release(consumer, lease)
+    when: Release(queue, consumer, lease_id)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease: an active lease's pocket is
+    -- leased, so this cannot fail in a state the invariants hold in.
     requires: pocket.status = leased
-    requires: pocket.records.count > 0
+    requires: pocket.records.count > pocket.ending_records.count
     let position = queue.next_position
     ensures: lease.status = released
-    ensures: lease.ended_at = now
+    ensures: lease.ended_at = at
     ensures:
         for record in pocket.held_records:
-            Freed(pocket: pocket, record_key: record.key)
-        for record in pocket.deferred_records:
-            Freed(pocket: pocket, record_key: record.key)
+            Freed(lease: lease, record_key: record.key, ended_at: at)
     ensures: pocket.status = queued
     ensures: pocket.position = position
     ensures: pocket.consecutive_expiries = 0
     ensures: queue.next_position = position + 1
+    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.queued)
+    ensures: queue.latest = at
 }
 
-rule RequeueHeldRecord {
-    when: Freed(pocket, record_key)
-    let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: record.status = held
-    ensures: record.status = queued
-    ensures: record.held_rank = null
-    ensures: record.held_payload = null
-}
-
-rule RequeueDeferredRecord {
-    when: Freed(pocket, record_key)
-    let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: record.status = deferred
-    ensures: record.status = queued
-}
-
+-- Empty once the lease has ended: every record the pocket has is held,
+-- acked or nacked, with no newer version deferred behind it, and the
+-- Freed each one is sent removes it.
 rule ReleaseIdlesEmptyPocket {
-    when: Release(consumer, lease)
+    when: Release(queue, consumer, lease_id)
+    let at = max(now, queue.latest)
+    let lease = Lease{id: lease_id}
+    requires: exists lease
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
     requires: pocket.status = leased
-    requires: pocket.records.count = 0
+    requires: pocket.records.count = pocket.ending_records.count
     ensures: lease.status = released
-    ensures: lease.ended_at = now
+    ensures: lease.ended_at = at
+    ensures:
+        for record in pocket.held_records:
+            Freed(lease: lease, record_key: record.key, ended_at: at)
     ensures: pocket.status = idle
+    ensures: pocket.position = null
     ensures: pocket.consecutive_expiries = 0
+    ensures: Released(consumer: consumer, lease: lease, pocket: PocketFate.idle)
+    ensures: queue.latest = at
 }
 
 -- Lease expiry ---------------------------------------------
--- The clock emits LeaseLapsed once per active lease whose expires_at has
--- passed; the three rules below process it with disjoint guards. The
--- lapse is handled in the same stream as the consumer's actions: a
--- release processed first ends the lease, a renewal, ack, nack or pull
--- processed first moves expires_at, and either way the lapse stops at
--- its guards. Whether such a late action should succeed at all is the
--- eighth open question. position is untouched on the queued path, so
--- the pocket keeps its place at the front.
+-- A lease lapses only in a tick (see Clock). The tick applies
+-- LeaseLapses to each active lease due at its time, earliest
+-- expires_at first and then in grant order, and LeaseLapses and the
+-- expiry rule that answers its LeaseLapsed are one outcome at that one
+-- time. So the lease an expiry rule reads is the lease LeaseLapses
+-- found, active and due; the three rules below answer with disjoint
+-- guards.
+--
+-- A tick and the consumers' actions are processed in one serialized
+-- stream (decision 0019). So a pull, ack, nack, renew or release
+-- processed after expires_at but before the tick that would lapse its
+-- lease succeeds, as long as its other guards hold: a release ends the
+-- lease, and a pull, ack, nack or renew moves expires_at to its own
+-- time plus lease_ttl. The tick then finds the lease ended, or not
+-- due, unless that new expires_at is also at or before the tick's
+-- time, as it always is when lease_ttl is 0. Arrival order does not
+-- decide: a tick may be processed ahead of an action that arrived
+-- before it, and that action then finds the lease ended. position is
+-- untouched on the queued path, so the pocket keeps its place at the
+-- front.
 
 rule LeaseLapses {
-    when: lease: Lease.expires_at <= now
+    when: lease: Lease.expires_at <= max(now, lease.pocket.queue.latest)
+    let queue = lease.pocket.queue
+    let at = max(now, queue.latest)
     requires: lease.status = active
-    ensures: LeaseLapsed(lease: lease)
+    ensures: LeaseLapsed(lease: lease, at: at)
+    ensures: queue.latest = at
 }
 
 rule LeaseExpiryParksPocket {
-    when: LeaseLapsed(lease)
+    when: LeaseLapsed(lease, at)
+    -- Both restate LeaseLapses: it and this rule are one outcome at one
+    -- time, at, so the lease it found active and due is still both, and
+    -- neither can fail.
     requires: lease.status = active
-    requires: lease.expires_at <= now
+    requires: lease.expires_at <= at
     let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
     requires: pocket.status = leased
     requires: pocket.consecutive_expiries + 1 >= config.max_consecutive_expiries
     ensures: lease.status = expired
-    ensures: lease.ended_at = now
+    ensures: lease.ended_at = at
     ensures:
         for record in pocket.held_records:
-            Freed(pocket: pocket, record_key: record.key)
-        for record in pocket.deferred_records:
-            Freed(pocket: pocket, record_key: record.key)
+            Freed(lease: lease, record_key: record.key, ended_at: at)
     ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     ensures: pocket.status = parked
+    ensures: pocket.position = null
 }
 
 rule LeaseExpiryKeepsPocketAtFront {
-    when: LeaseLapsed(lease)
+    when: LeaseLapsed(lease, at)
+    -- Both restate LeaseLapses, as in LeaseExpiryParksPocket.
     requires: lease.status = active
-    requires: lease.expires_at <= now
+    requires: lease.expires_at <= at
     let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
     requires: pocket.status = leased
     requires: pocket.consecutive_expiries + 1 < config.max_consecutive_expiries
-    requires: pocket.records.count > 0
+    requires: pocket.records.count > pocket.ending_records.count
     ensures: lease.status = expired
-    ensures: lease.ended_at = now
+    ensures: lease.ended_at = at
     ensures:
         for record in pocket.held_records:
-            Freed(pocket: pocket, record_key: record.key)
-        for record in pocket.deferred_records:
-            Freed(pocket: pocket, record_key: record.key)
+            Freed(lease: lease, record_key: record.key, ended_at: at)
     ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     ensures: pocket.status = queued
 }
 
 -- The expiry decision was shown for a pocket with records. A pocket whose
--- records were all acked or nacked before its lease lapses follows the
--- release rule and goes idle, the state of a pocket with no records; at the
--- parking threshold it parks instead, since parking has no records guard.
+-- records were all acked or nacked before its lease lapses, with no newer
+-- version deferred behind any of them, has none once the lapse is
+-- processed. It follows the release rule and goes idle, the state of a
+-- pocket with no records; at the parking threshold it parks instead,
+-- since parking has no records guard, and its nacked records still become
+-- dead letters. No lease is granted on an empty pocket, and a pocket
+-- loses records only when a lease ends (see PullWithinLease), so such a
+-- pocket still has a record, and every record it has was marked under
+-- this lease. An ack or a nack resets the count, so it is 0 before the
+-- lapse (MarkedPocketHasNoExpiries), and such a pocket parks only when
+-- max_consecutive_expiries is 1.
 rule LeaseExpiryIdlesEmptyPocket {
-    when: LeaseLapsed(lease)
+    when: LeaseLapsed(lease, at)
+    -- Both restate LeaseLapses, as in LeaseExpiryParksPocket.
     requires: lease.status = active
-    requires: lease.expires_at <= now
+    requires: lease.expires_at <= at
     let pocket = lease.pocket
+    -- Restates UnleasedHasNoActiveLease, as in ReleaseRequeuesPocket.
     requires: pocket.status = leased
     requires: pocket.consecutive_expiries + 1 < config.max_consecutive_expiries
-    requires: pocket.records.count = 0
+    requires: pocket.records.count = pocket.ending_records.count
     ensures: lease.status = expired
-    ensures: lease.ended_at = now
+    ensures: lease.ended_at = at
+    ensures:
+        for record in pocket.held_records:
+            Freed(lease: lease, record_key: record.key, ended_at: at)
     ensures: pocket.consecutive_expiries = pocket.consecutive_expiries + 1
     ensures: pocket.status = idle
+    ensures: pocket.position = null
+}
+
+-- Lease end ------------------------------------------------
+-- A lease ends by release or by lapse, and either way it emits Freed for
+-- each record of its held set. That is the only time a held record is
+-- removed and the only time the version a consumer holds becomes a
+-- SupersededRecord or a DeadLetter. The rule that ends a lease and the
+-- rules that answer its Freed are one outcome, as a pull and its
+-- HoldRecord are, so the invariants hold after the whole of it. Six rules
+-- answer Freed with disjoint guards, one per row:
+--
+--   held version | newer deferred | held version goes to | record afterwards
+--   unsettled    | no             | nowhere              | queued, same position
+--   unsettled    | yes            | superseded queue     | newer version queued at
+--                |                |                      |   the held version's position
+--   acked        | no             | nowhere: consumed    | removed
+--   acked        | yes            | nowhere: consumed    | newer version queued at
+--                |                |                      |   its arrival position
+--   nacked       | no             | dead letters         | removed
+--   nacked       | yes            | dead letters         | newer version queued at
+--                |                |                      |   its arrival position
+--
+-- The rules read the mark and never how the lease ended, so a lapse keeps
+-- every ack and nack. A key no consumer acked or nacked keeps its place
+-- in the pocket's order; behind an acked or nacked version the newer
+-- version is a new arrival and stands where it arrived. Freed carries
+-- ended_at, the timestamp the rule that ended the lease wrote to
+-- lease.ended_at, and the three rules that create an entry stamp it from
+-- that, not from their own now: a dead letter keeps the time its nack
+-- was processed as nacked_at and decays dead_letter_ttl after the
+-- lease's end, and a superseded record made here has shed_at at the
+-- lease's end. Decided by the maintainer on 2026-11-13.
+--
+-- One lease end sends Freed for its held records smallest position
+-- first, so the SupersededRecords and the DeadLetters that end creates
+-- are created in that order (HeldRecordsOldestFirst). Allium 3 has no
+-- ordered form for the loop that sends them, so the order is stated
+-- here. Decided by the maintainer on 2026-11-24. The lapses of one tick
+-- are lease ends one after another, in the tick's order (see Clock),
+-- so every entry of an earlier lapse is created before any of a later
+-- one. Decided by the maintainer on 2026-12-08.
+
+rule RequeueUnsettledRecord {
+    when: Freed(lease, record_key, ended_at)
+    let record = Record{pocket: lease.pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = unsettled
+    requires: record.deferred_position = null
+    ensures: record.status = queued
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nacked_at = null
+    ensures: record.deferred_position = null
+}
+
+rule SupersedeUnsettledHeldVersion {
+    when: Freed(lease, record_key, ended_at)
+    let pocket = lease.pocket
+    let record = Record{pocket: pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = unsettled
+    requires: record.deferred_position != null
+    let held_rank = record.held_rank
+    let held_payload = record.held_payload
+    ensures: SupersededRecord.created(
+        pocket: pocket,
+        key: record_key,
+        rank: held_rank,
+        payload: held_payload,
+        reason: superseded,
+        shed_at: ended_at,
+        expires_at: ended_at + config.superseded_ttl
+    )
+    ensures: record.status = queued
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nacked_at = null
+    ensures: record.deferred_position = null
+}
+
+rule ConsumeAckedRecord {
+    when: Freed(lease, record_key, ended_at)
+    let record = Record{pocket: lease.pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = acked
+    requires: record.deferred_position = null
+    ensures: not exists record
+}
+
+rule ConsumeAckedVersionQueueDeferred {
+    when: Freed(lease, record_key, ended_at)
+    let record = Record{pocket: lease.pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = acked
+    requires: record.deferred_position != null
+    let arrival_position = record.deferred_position
+    ensures: record.status = queued
+    ensures: record.position = arrival_position
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nacked_at = null
+    ensures: record.deferred_position = null
+}
+
+rule DeadLetterNackedRecord {
+    when: Freed(lease, record_key, ended_at)
+    let pocket = lease.pocket
+    let record = Record{pocket: pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = nacked
+    requires: record.deferred_position = null
+    let held_rank = record.held_rank
+    let held_payload = record.held_payload
+    let nacked_at = record.nacked_at
+    ensures: DeadLetter.created(
+        pocket: pocket,
+        key: record_key,
+        rank: held_rank,
+        payload: held_payload,
+        nacked_by: lease.consumer,
+        nacked_at: nacked_at,
+        expires_at: ended_at + config.dead_letter_ttl
+    )
+    ensures: not exists record
+}
+
+rule DeadLetterNackedVersionQueueDeferred {
+    when: Freed(lease, record_key, ended_at)
+    let pocket = lease.pocket
+    let record = Record{pocket: pocket, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.mark = nacked
+    requires: record.deferred_position != null
+    let held_rank = record.held_rank
+    let held_payload = record.held_payload
+    let nacked_at = record.nacked_at
+    let arrival_position = record.deferred_position
+    ensures: DeadLetter.created(
+        pocket: pocket,
+        key: record_key,
+        rank: held_rank,
+        payload: held_payload,
+        nacked_by: lease.consumer,
+        nacked_at: nacked_at,
+        expires_at: ended_at + config.dead_letter_ttl
+    )
+    ensures: record.status = queued
+    ensures: record.position = arrival_position
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nacked_at = null
+    ensures: record.deferred_position = null
 }
 
 -- Decay ----------------------------------------------------
+-- An entry decays only in a tick, after the tick's lapses (see Clock).
+-- The tick applies SupersededRecordDecays to every superseded record
+-- due and then DeadLetterDecays to every dead letter due, each
+-- earliest expires_at first and then in the order the entries were
+-- created.
+
+-- Every tick moves the latest time on, with or without something due.
+rule TickMovesTimeOn {
+    when: Tick(queue)
+    let at = max(now, queue.latest)
+    ensures: queue.latest = at
+}
 
 rule SupersededRecordDecays {
-    when: shed: SupersededRecord.expires_at <= now
+    when: shed: SupersededRecord.expires_at <= max(now, shed.pocket.queue.latest)
+    let queue = shed.pocket.queue
+    let at = max(now, queue.latest)
     ensures: not exists shed
+    ensures: queue.latest = at
 }
 
 rule DeadLetterDecays {
-    when: letter: DeadLetter.expires_at <= now
+    when: letter: DeadLetter.expires_at <= max(now, letter.pocket.queue.latest)
+    let queue = letter.pocket.queue
+    let at = max(now, queue.latest)
     ensures: not exists letter
+    ensures: queue.latest = at
 }
 
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
 
--- The model is defined for max_consecutive_expiries >= 1: a pocket parks on
--- its max_consecutive_expiries-th consecutive lapse, and at 0 the parking
--- rule would raise consecutive_expiries above the limit.
+-- StartDeployment requires max_consecutive_expiries >= 1 before creating
+-- a Queue, and no rule changes config: once a Queue exists, a pocket
+-- parks on its max_consecutive_expiries-th consecutive lapse, and at 0
+-- the parking rule would raise consecutive_expiries above the limit.
 invariant ExpiryLimitPositive {
-    config.max_consecutive_expiries >= 1
+    Queues.count > 0 implies config.max_consecutive_expiries >= 1
 }
 
--- The model is defined for max_pull_batch >= 1: below that no pull can
--- hand out a record, so no record ever leaves queued. The figure itself
--- is a deployment's to choose.
+-- StartDeployment requires max_pull_batch >= 1 before creating a Queue,
+-- and no rule changes config: below that no pull can hand out a record,
+-- so no record ever leaves queued. The figure itself is a deployment's
+-- to choose.
 invariant PullBatchPositive {
-    config.max_pull_batch >= 1
+    Queues.count > 0 implies config.max_pull_batch >= 1
 }
 
--- The model is defined for non-negative TTLs: each stamps an expires_at at
--- or after the timestamp it is measured from, which GrantedBeforeExpiry,
--- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is admitted;
--- expires_at then equals that timestamp and the three hold with equality.
--- A positive floor is the maintainer's to set.
+-- StartDeployment requires non-negative TTLs before creating a Queue,
+-- and no rule changes config: each stamps an expires_at at or after the
+-- timestamp it is measured from, which GrantedBeforeExpiry,
+-- ShedBeforeExpiry and NackedBeforeExpiry assert. A zero TTL is
+-- admitted; expires_at then equals that timestamp. A dead letter's
+-- expires_at is measured from its lease's end, which is at or after its
+-- nacked_at because the queue's time never decreases (see Clock), so
+-- NackedBeforeExpiry holds with equality only when dead_letter_ttl is 0
+-- and the nack and the lease's end share a timestamp. A lease's
+-- expires_at moves with each renewal, ack, nack and pull while
+-- granted_at stays, so GrantedBeforeExpiry holds with equality at a zero
+-- lease_ttl only until the first of them at a later timestamp. A
+-- positive floor is the maintainer's to set.
 invariant LeaseTtlNonNegative {
-    config.lease_ttl >= 0.seconds
+    Queues.count > 0 implies config.lease_ttl >= 0.seconds
 }
 
 invariant SupersededTtlNonNegative {
-    config.superseded_ttl >= 0.seconds
+    Queues.count > 0 implies config.superseded_ttl >= 0.seconds
 }
 
 invariant DeadLetterTtlNonNegative {
-    config.dead_letter_ttl >= 0.seconds
+    Queues.count > 0 implies config.dead_letter_ttl >= 0.seconds
 }
 
-invariant UniquePublisherId {
-    for a in Publishers:
-        for b in Publishers:
+-- Over the leases that are kept. That an id is never given to a second
+-- lease, kept or forgotten, is the LeaseIdsNeverReused guarantee.
+invariant UniqueLeaseId {
+    for a in Leases:
+        for b in Leases:
             a != b implies a.id != b.id
 }
 
-invariant UniqueConsumerId {
-    for a in Consumers:
-        for b in Consumers:
-            a != b implies a.id != b.id
+-- Over the leases that are kept: none has an id above the last granted.
+invariant LeaseIdsBelowLast {
+    for q in Queues:
+        for l in Leases:
+            l.id <= q.last_lease_id
 }
 
 invariant OnePocketPerKey {
@@ -735,19 +1480,31 @@ invariant OneActiveLeasePerPocket {
 }
 
 invariant OneActiveLeasePerConsumer {
-    for c in Consumers:
-        c.active_leases.count <= 1
+    for a in Leases:
+        for b in Leases:
+            a != b and a.status = active and b.status = active
+                implies a.consumer != b.consumer
 }
 
 invariant OutstandingOnlyWhileLeased {
     for r in Records:
-        r.status in {held, deferred} implies r.pocket.status = leased
+        r.status = held implies r.pocket.status = leased
+}
+
+-- An ack or a nack resets its pocket's consecutive_expiries, and the
+-- count rises only when a lease lapses, which ends the lease and clears
+-- every mark. So while a held record is marked its pocket's count is 0.
+invariant MarkedPocketHasNoExpiries {
+    for r in Records:
+        r.status = held and r.mark != unsettled
+            implies r.pocket.consecutive_expiries = 0
 }
 
 invariant UniquePocketPosition {
     for a in Pockets:
         for b in Pockets:
-            a != b implies a.position != b.position
+            a != b and a.status in {queued, leased} and b.status in {queued, leased}
+                implies a.position != b.position
 }
 
 invariant UniqueRecordPosition {
@@ -757,41 +1514,163 @@ invariant UniqueRecordPosition {
 }
 
 invariant PocketPositionsBelowNext {
-    for p in Pockets:
-        p.position < queue.next_position
+    for q in Queues:
+        for p in Pockets:
+            p.status in {queued, leased} implies p.position < q.next_position
 }
 
 invariant RecordPositionsBelowNext {
-    for r in Records:
-        r.position < queue.next_position
+    for q in Queues:
+        for r in Records:
+            r.position < q.next_position
+}
+
+-- A deferred version's arrival position came from the same counter as
+-- every position, so no record stands there and no two deferred versions
+-- share one. A record that takes its arrival position when the lease ends
+-- therefore keeps UniqueRecordPosition. A record's arrival position
+-- against its own position is DeferredArrivedAfterHeld's, so the pair
+-- here is of two records. Decided by the maintainer on 2026-11-24.
+invariant ArrivalPositionUnoccupied {
+    for a in Records:
+        for b in Records:
+            a != b and a.status = held and a.deferred_position != null
+                implies a.deferred_position != b.position
+}
+
+invariant UniqueArrivalPosition {
+    for a in Records:
+        for b in Records:
+            a != b and a.status = held and b.status = held
+                and a.deferred_position != null and b.deferred_position != null
+                implies a.deferred_position != b.deferred_position
+}
+
+invariant ArrivalPositionsBelowNext {
+    for q in Queues:
+        for r in Records:
+            r.status = held and r.deferred_position != null
+                implies r.deferred_position < q.next_position
+}
+
+-- Latest time. No stamp of a past event is later than queue.latest:
+-- each was written from the at of a rule that set queue.latest to it,
+-- or from an ended_at that was, and queue.latest never decreases. An
+-- expires_at is a time plus a TTL and is later by design, so none of
+-- these covers it.
+invariant GrantedNotAfterLatest {
+    for q in Queues:
+        for l in Leases:
+            l.granted_at <= q.latest
+}
+
+invariant EndedNotAfterLatest {
+    for q in Queues:
+        for l in Leases:
+            l.status in {released, expired} implies l.ended_at <= q.latest
+}
+
+invariant ShedNotAfterLatest {
+    for q in Queues:
+        for s in SupersededRecords:
+            s.shed_at <= q.latest
+}
+
+invariant HeldNackNotAfterLatest {
+    for q in Queues:
+        for r in Records:
+            r.status = held and r.mark = nacked implies r.nacked_at <= q.latest
+}
+
+invariant DeadLetterNackNotAfterLatest {
+    for q in Queues:
+        for d in DeadLetters:
+            d.nacked_at <= q.latest
 }
 
 ------------------------------------------------------------
 -- Surfaces
 ------------------------------------------------------------
 
-surface Publishing {
-    facing publisher: Publisher
-
+-- The boundary with whatever starts a deployment.
+surface Deployment {
     provides:
-        PublisherJoins(publisher_id)
-        Publish(publisher, pocket_key, record_key, rank, payload)
+        Start()
+
+    @guarantee StartRefusals
+        -- Starting a deployment is a one-time boundary event: once a
+        -- Queue exists, the structural guard Queues.count = 0 prevents
+        -- a second Queue from being created and carries no named
+        -- refusal. A start whose config breaks one or more of its five
+        -- bounds is refused as ConfigRefused and creates no Queue. The
+        -- refusal lists every bound the config breaks, in the order
+        -- the module declares them: ExpiryLimitPositive,
+        -- PullBatchPositive, LeaseTtlNonNegative,
+        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative. A
+        -- start that succeeds creates the Queue and answers nothing.
+}
+
+surface Publishing {
+    context queue: Queue
+
+    -- payload carries the version's opaque content as one unit: its
+    -- payload bytes plus the optional trace context sent with them
+    -- (see Payload in Vocabulary; decision 0033).
+    provides:
+        Publish(queue, pocket_key, record_key, rank, payload)
 
     @guarantee NeverRefusedForCapacity
         -- A publish is never rejected because the deployment is full.
         -- When space must be reclaimed, SupersededRecords and DeadLetters
-        -- are removed before their expires_at; a Record is never removed
-        -- for capacity. Which of them go first is the capacity open question.
+        -- are removed before their expires_at: SupersededRecords first,
+        -- oldest shed_at first, and DeadLetters only when no
+        -- SupersededRecord is left, oldest nacked_at first. A Record is
+        -- never removed for capacity, and the number of Records is not
+        -- bounded. Decided by the maintainer on 2026-11-24, closing open
+        -- question 3.
+
+    @guarantee PublishRefusals
+        -- A publish no rule accepts is refused and changes nothing. The
+        -- refusals are checked in this order and the first that applies
+        -- is the one the caller is told. RankOutOfRange: the publish's
+        -- rank is outside the range a rank may take (valid_rank(rank)
+        -- does not hold). InvalidRecordName: the publish's pocket key
+        -- and record key do not form a valid record name
+        -- (valid_record_name(pocket_key, record_key) does not hold).
+        -- EqualRank: the pocket has a record for the key and the
+        -- publish's rank equals its rank. A refusal tells the caller its
+        -- name and the arguments that identify what it refused, and
+        -- nothing else. Decided by the maintainer on 2026-12-05 and
+        -- 2026-12-07 (decision 0025), 2026-12-10 and 2026-12-15
+        -- (InvalidRecordName, decision 0030); the wording of the last
+        -- sentence on 2026-12-10 (tickets/T51-answers.md, Q9).
 
     @guarantee EveryDropIsVisible
-        -- A payload that loses a supersede or arrives with a lower rank
-        -- than stored becomes a SupersededRecord before it is forgotten.
-        -- Nothing is dropped silently.
+        -- A version leaves its pocket in one of three ways, and nothing
+        -- leaves silently. Acked, it is consumed and recorded nowhere.
+        -- Nacked, it becomes a DeadLetter when its lease ends. Neither,
+        -- and it loses a supersede or arrives with a valid record name
+        -- (valid_record_name) and a rank in range (valid_rank) lower than
+        -- stored, it becomes a SupersededRecord: at once when no consumer
+        -- holds it, and when the lease ends when a consumer does. So a
+        -- SupersededRecord is a version no consumer acked or nacked, and
+        -- one publish of a key ends in at most one of the two shed queues.
+        -- Each SupersededRecord and DeadLetter keeps the version's whole
+        -- payload, its trace context included, for as long as the entry
+        -- exists (decision 0033).
 
     @guarantee OldestSlotNewestPayload
-        -- A key's unprocessed record keeps the position of its first
-        -- publish however many times it is superseded; only its rank and
-        -- payload change.
+        -- A key no consumer has acked or nacked keeps the position of its
+        -- first publish however many times it is superseded, held or not;
+        -- only its rank and payload change. A higher-ranked publish
+        -- replaces the record's latest payload whole and leaves
+        -- held_payload alone; one without a trace context carries none
+        -- and never inherits a replaced or held version's context
+        -- (decision 0033).
+        -- Once a held version is acked or nacked, a newer version
+        -- deferred behind it is a new arrival: when the lease ends it is
+        -- queued at the position it was given when it arrived, the first
+        -- such arrival's if it was superseded while it waited.
 
     @guidance
         -- Throughput over latency. Batch and defer where it raises the
@@ -799,80 +1678,233 @@ surface Publishing {
 }
 
 surface Consuming {
-    facing consumer: Consumer
+    facing party: Consumer
+    context queue: Queue
 
     -- Zero or one lease by the invariant; iterating avoids a null read.
-    let leases = Leases where consumer = consumer and status = active
+    let leases = Leases where consumer = party.id and status = active
 
+    -- record.held_payload carries the held version's opaque content as
+    -- one unit: its payload bytes plus the optional trace context sent
+    -- with that version. Each record of a Batch carries the content of
+    -- the version it is handed out at, likewise whole (see Payload in
+    -- Vocabulary; decision 0033).
     exposes:
         for lease in leases:
+            lease.id
             lease.pocket.key
             lease.expires_at
             for record in lease.pocket.held_records:
                 record.key
                 record.held_rank
                 record.held_payload
+                record.mark
 
     provides:
-        ConsumerJoins(consumer_id)
-        Pull(consumer, limit)
-        for lease in leases:
-            Ack(consumer, lease, record_key)
-            Nack(consumer, lease, record_key)
-            Renew(consumer, lease)
-            Release(consumer, lease)
+        Pull(queue, party.id, limit)
+        Ack(queue, party.id, lease_id, pocket_key, record_key)
+        Nack(queue, party.id, lease_id, pocket_key, record_key)
+        Renew(queue, party.id, lease_id)
+        Release(queue, party.id, lease_id)
+
+    @guarantee ConsumerIdAcceptedOnFirstUse
+        -- A consumer id is sent with every pull, ack, nack, renew and
+        -- release on a started deployment (Consuming is scoped by
+        -- context queue: Queue and exists only while a Queue exists;
+        -- pre-start readiness refusals stay the transport's per
+        -- decision 0025). Nothing registers an id: once started, a pull
+        -- is accepted from an id the first time it is sent. No rule asks
+        -- whether an id was sent before: an id that holds no active lease
+        -- is shown no lease, and
+        -- an ack, nack, renew or release sent with it is judged by the
+        -- lease it names, as ActionsNameTheirLease says. One id holds at
+        -- most one active lease (OneActiveLeasePerConsumer). So two
+        -- workers that send the same id share one lease: a pull by either
+        -- extends it and is handed its batch under it, and either can
+        -- ack, nack, renew or release under it. Nothing detects that.
 
     @guarantee ExclusivePocket
-        -- While a lease is active no other consumer is handed a record
-        -- from its pocket.
+        -- While a lease is active no other consumer id is handed a
+        -- record from its pocket.
 
     @guarantee ActionsNameTheirLease
         -- A batch names the lease it was pulled under. An ack, nack, renew
-        -- or release carries that lease and succeeds only while it is
-        -- active and the consumer's; one naming an ended lease is rejected
-        -- rather than landing on a successor lease over the same pocket.
+        -- or release carries the lease's id and succeeds only while that
+        -- lease is active and the consumer's; one naming an ended lease or
+        -- an id never issued is refused as LeaseNotActive rather than
+        -- landing on a successor lease over the same pocket
+        -- (LeaseActionRefusals).
+
+    @guarantee LeaseIdsNeverReused
+        -- A lease's id is given to no other lease for the deployment's
+        -- life, whether the first lease is active, ended or forgotten.
+        -- Ids only rise: each lease's id is above the id of the lease
+        -- granted before it.
+
+    @guarantee LeaseActionRefusals
+        -- An ack, nack, renew or release no rule accepts is refused and
+        -- changes nothing. The refusals are checked in this order and
+        -- the first that applies is the one the caller is told.
+        -- LeaseNotActive: no active lease has the id. LeaseNotYours: an
+        -- active lease has the id and it is another consumer's.
+        -- RecordNotHeld, of an ack or a nack: the lease holds no record
+        -- for that pocket key and record key in its held set (either the
+        -- pocket key is not the lease's pocket, or the lease's pocket
+        -- holds no record for the key in its held set). MarkConflict, of
+        -- an ack or a nack: the lease holds the record for that pocket
+        -- key and record key and it carries the other mark. A refusal
+        -- tells the caller its name and the arguments that identify what
+        -- it refused, and nothing else. Decided by the maintainer on
+        -- 2026-11-24 and 2026-12-07 (decision 0025), 2026-12-10 and
+        -- 2026-12-15 (pocket_key on ack and nack, decision 0030); the
+        -- wording of the last sentence on 2026-12-10
+        -- (tickets/T51-answers.md, Q9) and its ending on 2026-12-12.
 
     @guarantee OldestFirst
         -- A batch holds the queued records with the smallest position,
         -- in that order, never more than max_pull_batch and never more
-        -- than limit when limit is positive; a limit that is not positive
-        -- yields an empty batch, not an error.
+        -- than limit when limit is positive. Inside a held lease a limit
+        -- below 1 yields an empty batch and extends the lease; without an
+        -- active lease a limit below 1 claims no pocket and yields
+        -- NothingClaimed, whether or not a pocket is queued, not an error.
+
+    @guarantee HeldRecordsOldestFirst
+        -- The held records exposed for a lease are listed in order of
+        -- position, smallest first. A lease's end takes them in the same
+        -- order, so the SupersededRecords and the DeadLetters one end
+        -- creates are created smallest held position first.
 
     @guarantee OneVisitPerKeyPerLease
-        -- A record handed out under a lease is not handed out again under
-        -- that lease: a newer version that arrives while it is held is
-        -- deferred when the held version is acked or nacked, and pulled
-        -- only once the lease has ended. A key whose held version was acked
-        -- or nacked, its record removed, and then published afresh under the
-        -- same lease is a new record; see open question 9.
+        -- A key handed out under a lease is not handed out again under
+        -- that lease. Its record stays held until the lease ends, acked,
+        -- nacked or neither, so a newer version that arrives meanwhile is
+        -- deferred behind it and pulled only once the lease has ended,
+        -- and an equal or lower rank is never a new record.
+
+    @guarantee HeldSetStableUntilLeaseEnds
+        -- The held set does not change under the consumer. A record
+        -- handed out under a lease stays in it, at the rank and payload
+        -- (including any trace context) it was handed out with, until that
+        -- lease ends: a pull adds records, an ack or a nack under that
+        -- lease sets a mark, and nothing else changes it. While the lease
+        -- is active the version handed out is not dropped, not made a
+        -- SupersededRecord and not made a DeadLetter. The lease's end, by
+        -- release or by lapse, reconciles each held record against its
+        -- mark and against a newer version deferred behind it.
+
+    @guarantee MarksStandHoweverLeaseEnds
+        -- An ack or a nack is committed when it is processed. The first
+        -- on a record stands: under the caller's own active lease, for a
+        -- held record named by its own pocket, a repeat succeeds, extends
+        -- the lease and changes nothing else, and the other of the two is
+        -- refused as MarkConflict (LeaseActionRefusals). A release and a
+        -- lapse act on the marks alike: an acked version is consumed and
+        -- a nacked version becomes a DeadLetter whichever way the lease
+        -- ends.
 
     @guarantee NothingLostWhileHeld
-        -- A newer version published while a key is held is kept; acking
-        -- the held version settles only that version.
+        -- A newer version published while a key is held, its rank in
+        -- range (valid_rank) and its record name valid
+        -- (valid_record_name), is never lost, whatever the held record's
+        -- mark. The highest rank to arrive is deferred behind the held
+        -- version and queued when the lease ends; a deferred version it
+        -- supersedes on the way becomes a SupersededRecord at once. An
+        -- ack or a nack marks only the version handed out.
 
     @guarantee ExpiryRecoversWithinTtl
-        -- A consumer whose pulls, acks, nacks and renewals all stop loses
-        -- its lease when expires_at passes, lease_ttl after the last of
-        -- them; its held and deferred records return to queued and, unless
-        -- that lapse parks the pocket, are pullable again at once. A pocket
-        -- with no records has nothing to recover; it parks at the threshold
-        -- like any other, and below it LeaseExpiryIdlesEmptyPocket says
-        -- where it goes.
+        -- A consumer id whose pulls, accepted acks, accepted nacks and
+        -- accepted renewals all stop loses its lease at the first tick
+        -- whose time is at or after the lease's expires_at: lease_ttl
+        -- after the last of them, plus the wait for that tick. A late
+        -- pull, or an accepted ack, nack or renew processed before that
+        -- tick extends the lease instead, and the lease then lapses at
+        -- the first tick at or after the extended expires_at. When that
+        -- tick ends, the lease's unsettled records and the versions
+        -- deferred behind its held ones are queued and, unless the lapse
+        -- parks the pocket, are pullable again at once. A pocket left
+        -- with no records has nothing to recover; it parks at the
+        -- threshold like any other, and below it
+        -- LeaseExpiryIdlesEmptyPocket says where it goes.
 
     timeout:
         LeaseLapses
 }
 
+-- The boundary with whatever sends the deployment its ticks; decision
+-- 0019 records the service's ticker.
+surface Timekeeping {
+    context queue: Queue
+
+    provides:
+        Tick(queue)
+
+    @guarantee TimeNeverDecreases
+        -- queue.latest never decreases, and no stamp of a past event is
+        -- later than it. A reading behind it is held at it. A rejected
+        -- action does not move it.
+
+    @guarantee TickDrains
+        -- A tick has one time, the greater of its reading and
+        -- queue.latest, and applies every lapse due at it, then every
+        -- decay due at it, read from the state the lapses left. When
+        -- it ends nothing is due at that time. No action is processed
+        -- inside a tick.
+
+    @guarantee TickAppliesInOrder
+        -- A tick lapses its due leases earliest expires_at first, and
+        -- leases that share an expires_at in the order they were
+        -- granted, the lease granted first lapsing first. The
+        -- SupersededRecords and the DeadLetters its lapses create are
+        -- created lapse by lapse in that order, and within one lapse
+        -- as HeldRecordsOldestFirst says. Its decays remove the due
+        -- SupersededRecords first and then the due DeadLetters, each
+        -- earliest expires_at first, and entries that share an
+        -- expires_at in the order they were created. Decided by the
+        -- maintainer on 2026-12-08.
+
+    @guarantee TickReportsLeasesAndCounts
+        -- A tick reports the leases it lapsed, in the order it lapsed
+        -- them, the number of SupersededRecords it removed and the
+        -- number of DeadLetters it removed, and nothing else. Decided
+        -- by the maintainer on 2026-12-08.
+
+    timeout:
+        LeaseLapses
+        SupersededRecordDecays
+        DeadLetterDecays
+}
+
 ------------------------------------------------------------
 -- Open Questions
 ------------------------------------------------------------
+-- The questions keep their numbers; the numbering never compacts. T19
+-- numbered the first nine, and the eighth, a late action after expires_at
+-- but before the lapse is processed, was closed by decision 0019 (see the
+-- Lease expiry comment). Questions 10 and 11 were added from the T31
+-- review. The maintainer closed questions 9 and 10 on 2026-11-13.
+-- Question 9, a key published again under the lease that acked or nacked
+-- it: the record stays held until the lease ends, so the publish is
+-- judged against it (see the Publish comment). Question 10, a supersede
+-- shedding the version a consumer still holds: the held version is not
+-- shed, and the held set is reconciled when the lease ends (see
+-- DeferBehindHeldVersion and the Lease end comment). The maintainer closed
+-- question 11, a stale publish touching its pocket, on 2026-11-16: it
+-- does not (see the comment above PublishNewKey). On 2026-11-16 the
+-- maintainer also closed question 1, equal rank with a different
+-- payload: the publish is refused as EqualRank (see the Publish
+-- comment and PublishRefusals). On 2026-11-23 the maintainer closed
+-- questions 5 and 7. Question 5, an
+-- adaptive lease TTL: lease_ttl stays one fixed config value (see the
+-- Config comment). Question 7, reviving a parked pocket other than by a
+-- publish: nothing else revives one (see the comment above
+-- ReviveIdlePocket). On 2026-11-24 the maintainer closed questions 3 and
+-- 4. Question 3, capacity beyond shedding the decaying queues:
+-- superseded records go first and dead letters after them, oldest first,
+-- no Record is removed or bounded and no publish is refused (see
+-- NeverRefusedForCapacity). Question 4, routing by worker pool or
+-- priority: pools and classes run as separate deployments (see
+-- Excludes); its "newly onboarded tenants first" is the subject of
+-- question 6. So the two lines below are questions 2 and 6.
 
-open question "Equal rank, different payload for one key: reject the publish, last arrival wins, keep both for the consumer to reconcile, or make it configurable? Decide from the conflict-resolution literature and from what comparable queues and databases do and what their users expect. Until then no rule covers rank = stored rank, so the checker treats that publish as rejected; that is a placeholder, not a decision."
 open question "Who reads the superseded and dead-letter queues, and what can they do: an operator listing, a replay action back into the pocket, or a consumable stream under the lease model? The answer also fixes what an entry must carry; reason and nacked_by are kept on that assumption."
-open question "Capacity beyond shedding the decaying queues first: which superseded records and dead letters shed first, a bound on records, disk spill, a back-pressure signal to publishers, or none?"
-open question "Routing by worker pool or priority (standard against high-memory workers, newly onboarded tenants first, spot against reserved): separate deployments, or a property of pockets?"
-open question "Adaptive lease TTL: should lease_ttl be derived from observed lease durations to shorten recovery after a consumer dies?"
 open question "Should a newly created pocket be able to jump to the front of the queue, opt-in, for fast first service?"
-open question "Can anything other than a publish revive a parked pocket, such as an operator action or a cooldown?"
-open question "A pull, ack, nack, renew or release that arrives after the lease's expires_at but before the lapse is processed: does it succeed and extend the lease, as the rules allow today because they guard on status alone, or is it rejected as if the lapse had been processed first? The processing order decides until then."
-open question "A key acked or nacked under a lease, its record removed, is published again before that lease ends: is the new record pullable in the same lease, as the rules allow today because publish creates it queued, or does one visit per key per lease hold for the key itself, so that it waits for the lease to end?"

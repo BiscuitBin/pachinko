@@ -1,0 +1,73 @@
+---
+title: "Decision 0038: Shed-queue listing and new pocket first"
+kind: "decision"
+audience: [contributor, maintainer, agent]
+canonical_for: [decision_shed_listing_and_new_pocket_first]
+requires: []
+---
+
+# Decision 0038: Shed-queue listing and new pocket first
+
+## Status
+
+Accepted. Not in the specification yet; open questions 2 and 6 stay there until the work
+lands after the MVP.
+
+## Context
+
+Two open questions remain in [the specification](../specs/pachinko.allium): reading the
+shed queues, and letting newly created pockets jump ahead for fast first service. A newly
+onboarded tenant has nothing to do until its first pass through the queue, so first
+service decides its time to value.
+
+## Decision
+
+We will add an opt-in switch for first-service pocket priority and a read-only operator
+listing for both shed queues after the MVP. Each feature will land with its specification,
+code, and tests in one change, library and service together.
+
+![Five queued pockets. With the switch off, position decides. With it on, new pockets go first. A released new pocket goes to the back; one whose lease lapses keeps its standing.](0038/claim-order.svg)
+
+**Ruled, new pocket first.** `config.new_pocket_first: Boolean = false` sets one value per
+deployment with no finer opt-in; off matches current behaviour exactly. Only a pocket
+created by `PublishIntoNewPocket` goes first; a revived pocket goes to the back. New
+pockets go oldest first ahead of all others, and ordinary pockets may starve without a
+bound, which the specification must state. After its first lease, a new pocket follows
+today's rules. A release with records left gives it a fresh position at the back. A lapse
+keeps its standing and retries it, and it parks at the threshold. A lapsed ordinary pocket
+keeps its position and waits behind every new pocket. Two texts in
+[the specification](../specs/pachinko.allium) must be reworded: "the pocket keeps its
+place at the front" and "pullable again at once".
+
+**Ruled, listing.** An operator will list both shed queues read-only, with no replay,
+consuming, or revival; listing changes no state. `SupersededRecord.reason` and
+`DeadLetter.nacked_by` stay because the listing shows them. The listing will never present
+`shed_at` order as version order. To put a shed payload back, publish it again; its rank
+is judged against the stored rank like any other.
+
+**Suggested, confirm first.** Add a Boolean on `Pocket` for first-service standing,
+preferred by `PullClaimsFrontPocket` and cleared by release, idling, or revival. Never
+call it a mark.
+
+**Undecided, ask the maintainer before starting:**
+
+| Area | Open question |
+| --- | --- |
+| Listing order | Entry order, plus ties at equal `shed_at` when capacity eviction arrives |
+| Listing scope | Whole deployment or one pocket |
+| Operator kind | Specification `actor` or entity |
+| Route security | Transport and authentication |
+| Priority model | Whether the suggested `Pocket` Boolean stands, what clears it, and its name |
+| Switch-on transition | Effect on pockets already existing when `new_pocket_first` turns on |
+| Public names | Names of the flag, HTTP route, and library call |
+
+## Consequences
+
+| Consequence | Kind |
+| --- | --- |
+| Ordinary pockets, including lapsed ones, can starve indefinitely while new pockets arrive | Bad |
+| Any fairness check assuming every queued pocket is eventually claimed holds only with the switch off | Neutral |
+| The change adding the operator route must record transport and authentication in [Security model](../explanation/security-model.md), because it can expose shed payloads and trace context | Bad |
+| No reason is recorded for refusing replay | Neutral |
+
+Revisit if starvation needs a bound, or if operators need replay or revival.

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 284" width="760" height="284" role="img" aria-labelledby="title desc">
+<title id="title">When a pocket has a position</title>
+<desc id="desc">A pocket has a position only while it is queued or leased. The first publish gives it one. A pull keeps it. A release with records left gives it a new one at the back. A lapse with records left keeps it. A release, or a lapse below the expiry limit, that leaves no records makes the pocket idle and clears it. A lapse at the expiry limit parks the pocket and clears it. A publish revives an idle or parked pocket with a new position at the back.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="284" rx="8" class="bg"/>
+<rect x="124" y="34" width="352" height="212" rx="10" class="frame"/>
+<text x="138" y="52" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="138" dy="0">has a position</tspan></text>
+<rect x="588" y="34" width="156" height="212" rx="10" class="frame"/>
+<text x="602" y="52" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="602" dy="0">no position</tspan></text>
+<rect x="146" y="120" width="92" height="40" rx="6" class="box info"/>
+<text x="192" y="140" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="192" dy="0">queued</tspan></text>
+<rect x="364" y="120" width="92" height="40" rx="6" class="box info"/>
+<text x="410" y="140" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="410" dy="0">leased</tspan></text>
+<rect x="618" y="78" width="96" height="40" rx="6" class="box none"/>
+<text x="666" y="98" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="666" dy="0">idle</tspan></text>
+<rect x="618" y="172" width="96" height="40" rx="6" class="box none"/>
+<text x="666" y="192" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="666" dy="0">parked</tspan></text>
+<text x="16" y="140" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="16" dy="0">first publish</tspan></text>
+<path d="M90 140 L146 140" class="edge"/>
+<polygon points="146,140 138.0,135.5 138.0,144.5" class="head"/>
+<path d="M238 140 L364 140" class="edge"/>
+<polygon points="364,140 356.0,135.5 356.0,144.5" class="head"/>
+<text x="301" y="129" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="301" dy="0">pull: kept</tspan></text>
+<path d="M400 120 L400 88 L202 88 L202 120" class="edge"/>
+<polygon points="202,120 206.5,112.0 197.5,112.0" class="head"/>
+<text x="301" y="77" font-size="11" text-anchor="middle" dominant-baseline="middle"><tspan x="301" dy="0">release, records left: new, at the back</tspan></text>
+<path d="M400 160 L400 196 L202 196 L202 160" class="edge accent"/>
+<polygon points="202,160 197.5,168.0 206.5,168.0" class="head accent"/>
+<text x="301" y="209" font-size="11" text-anchor="middle" dominant-baseline="middle"><tspan x="301" dy="0">lapse, records left: kept</tspan></text>
+<path d="M456 132 L618 98" class="edge"/>
+<polygon points="618,98 609.2,95.2 611.1,104.0" class="head"/>
+<text x="482" y="96" font-size="11" text-anchor="start" dominant-baseline="middle"><tspan x="482" dy="0">no records left:</tspan><tspan x="482" dy="14.3">cleared</tspan></text>
+<path d="M456 148 L618 190" class="edge"/>
+<polygon points="618,190 611.4,183.6 609.1,192.3" class="head"/>
+<text x="482" y="188" font-size="11" text-anchor="start" dominant-baseline="middle"><tspan x="482" dy="0">lapse at the</tspan><tspan x="482" dy="14.3">limit: cleared</tspan></text>
+<path d="M714 98 L730 98 L730 268 M666 212 L666 268" class="edge"/>
+<path d="M730 268 L172 268 L172 160" class="edge"/>
+<polygon points="172,160 167.5,168.0 176.5,168.0" class="head"/>
+<text x="420" y="258" font-size="11" text-anchor="middle" dominant-baseline="middle"><tspan x="420" dy="0">a publish revives it: new, at the back</tspan></text>
+</svg>

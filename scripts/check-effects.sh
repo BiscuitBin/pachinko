@@ -1,6 +1,6 @@
 #!/bin/sh
 # Gate 8: libpachinko performs no effect itself (decision 0008). Two mechanisms,
-# each checked three ways (CONVENTIONS.md §9):
+# each checked three ways:
 #
 # - Crates: libpachinko's normal dependency tree, from `cargo tree`, names no
 #   banned crate. It covers transitives and every target, and leaves development
@@ -181,7 +181,7 @@ fi
 hits=$(banned_in_tree "$tree")
 if [ -n "$hits" ]; then
     printf '%s\n' "$tree" >&2
-    printf 'effects: libpachinko depends on a banned crate:\n%s\nwant none\n' "$hits" >&2
+    printf 'effects: libpachinko depends on a banned crate:\n%s\nwant none; put the effect behind a trait in libpachinko with a fake beside it, and implement it in pachinko\n' "$hits" >&2
     exit 1
 fi
 
@@ -208,7 +208,7 @@ for pass in all none release; do
     hits=$(banned_in_clippy "$clippy_out")
     if [ -n "$hits" ] || [ "$clippy_status" -ne 0 ]; then
         printf '%s\n' "$clippy_out" >&2
-        printf 'effects: clippy %s over libpachinko exited %s, want 0\nbanned APIs used:\n%s\nwant none\n' \
+        printf 'effects: clippy %s over libpachinko exited %s, want 0\nbanned APIs used:\n%s\nwant none; put the effect behind a trait in libpachinko with a fake beside it, and implement it in pachinko\n' \
             "$*" "$clippy_status" "$hits" >&2
         exit 1
     fi
@@ -225,6 +225,7 @@ if [ "$got" != "$crate_names" ]; then
     printf '%s\n' "$tree" >&2
     printf 'effects: the crate probe did not see each banned crate exactly once\ncrates banned:\n%s\ncrates seen:\n%s\n' \
         "$crate_names" "$got" >&2
+    printf '%s\n' "update $fixture/Cargo.toml and its deps/ stubs together with banned_crates in scripts/check-effects.sh" >&2
     exit 1
 fi
 # The same tree through the matcher check 1 decides with, which must find them all.
@@ -232,6 +233,7 @@ hits=$(banned_in_tree "$tree")
 if [ "$hits" != "$crate_names" ]; then
     printf 'effects: the crate matcher check 1 uses missed a banned crate in the probe\nmissed:\n%s\n' \
         "$(minus "$crate_names" "$hits")" >&2
+    printf '%s\n' 'the defect is in scripts/check-effects.sh; fix the crate matcher rather than weakening a ban' >&2
     exit 1
 fi
 inventory=$(sed -n 's|^fn .* // ban: ||p' "$fixture/src/lib.rs" | tr ' ' '\n' | awk 'NF' | sort)
@@ -239,7 +241,7 @@ if [ "$inventory" != "$api_paths" ]; then
     printf 'effects: the fixture'"'"'s // ban: tags and the effect entries in %s disagree\n' "$api_bans" >&2
     printf 'tagged, not in %s:\n%s\n' "$api_bans" "$(minus "$inventory" "$api_paths")" >&2
     printf 'in %s, not tagged:\n%s\n' "$api_bans" "$(minus "$api_paths" "$inventory")" >&2
-    printf '%s\n' 'each break and its tag must stay on one line that starts "fn "' >&2
+    printf '%s\n' 'add or remove the break and its // ban: tag together with the ban on one line starting "fn "; never weaken a break' >&2
     exit 1
 fi
 run_clippy "$PWD/crates/libpachinko" --manifest-path "$fixture/Cargo.toml" --all-features
@@ -250,10 +252,12 @@ if [ "$clippy_status" -ne 0 ] || [ "$got" != "$inventory" ]; then
     printf 'silent:\n%s\n' "$(minus "$inventory" "$got")" >&2
     printf 'fired more than once:\n%s\n' "$(printf '%s\n' "$got" | uniq -d)" >&2
     if [ "$clippy_status" -ne 0 ]; then
-        printf '%s\n' 'the fixture did not compile: a ban may name an API unstable on the pinned toolchain' >&2
+        printf '%s\n' 'the fixture did not compile: either a ban names an API unstable on the pinned toolchain or the fixture has an error' >&2
     elif [ -z "$got" ]; then
         printf '%s\n' 'nothing fired: a lint cap or -A warnings in RUSTFLAGS, CARGO_ENCODED_RUSTFLAGS' \
-            'or a cargo config rustflags entry would hide every finding' >&2
+            'or a cargo config rustflags entry is hiding every finding; remove the lint cap, not a ban' >&2
+    else
+        printf '%s\n' "fix the break in $fixture/src/lib.rs so each ban fires once; never weaken a break to quiet the probe" >&2
     fi
     exit 1
 fi
@@ -263,6 +267,7 @@ hits=$(banned_in_clippy "$clippy_out")
 if [ "$hits" != "$inventory" ]; then
     printf 'effects: the API matcher checks 1 and 3 use missed a ban the probe fired\nmissed:\n%s\n' \
         "$(minus "$inventory" "$hits")" >&2
+    printf '%s\n' 'the defect is in scripts/check-effects.sh; fix the API matcher rather than weakening a ban' >&2
     exit 1
 fi
 

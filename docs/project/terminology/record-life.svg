@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 326" width="830" height="326" role="img" aria-labelledby="title desc">
+<title id="title">The newest version of a record wins</title>
+<desc id="desc">Timeline with Publisher, Record k1 in pachinko, and Consumer c1. Publish rank 1 creates and queues it. Publish rank 2 supersedes and replaces rank 1. Late publish rank 1 answers stale; rank 2 stays queued. Pull hands rank 2 to c1 as held. Publish rank 3 answers superseded and waits deferred. Ack marks rank 2 acked while still held. Release ends the lease, consuming rank 2 and queueing rank 3. Pull hands out rank 3.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="830" height="326" rx="8" class="bg"/>
+<text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">The newest version of a record wins</tspan></text>
+<text x="16" y="68" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Publisher</tspan></text>
+<line x1="16" y1="114" x2="814" y2="114" class="lane"/>
+<text x="16" y="175.55" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Record k1</tspan><tspan x="16" dy="16.9">in pachinko</tspan></text>
+<line x1="16" y1="250" x2="814" y2="250" class="lane"/>
+<text x="16" y="294" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Consumer c1</tspan></text>
+<line x1="652" y1="122" x2="652" y2="232" class="lane" stroke-dasharray="4 4"/>
+<rect x="138" y="188" width="96" height="44" rx="6" class="box plain"/>
+<text x="186" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="186" dy="0">rank 1</tspan><tspan x="186" dy="15.6">queued</tspan></text>
+<rect x="238" y="188" width="162" height="44" rx="6" class="box plain"/>
+<text x="319" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="319" dy="0">rank 2</tspan><tspan x="319" dy="15.6">queued</tspan></text>
+<rect x="404" y="188" width="140" height="44" rx="6" class="box info"/>
+<text x="474" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="474" dy="0">rank 2</tspan><tspan x="474" dy="15.6">held</tspan></text>
+<rect x="484" y="130" width="164" height="40" rx="6" class="box none dash"/>
+<text x="566" y="150" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="566" dy="0">rank 3 · waiting</tspan></text>
+<rect x="548" y="188" width="100" height="44" rx="6" class="box ok"/>
+<text x="598" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="598" dy="0">rank 2</tspan><tspan x="598" dy="15.6">held, acked</tspan></text>
+<rect x="656" y="188" width="76" height="44" rx="6" class="box plain"/>
+<text x="694" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="694" dy="0">rank 3</tspan><tspan x="694" dy="15.6">queued</tspan></text>
+<rect x="736" y="188" width="78" height="44" rx="6" class="box info"/>
+<text x="775" y="202.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="775" dy="0">rank 3</tspan><tspan x="775" dy="15.6">held</tspan></text>
+<text x="264" y="152" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="264" dy="0">replaces r1</tspan></text>
+<text x="368" y="152" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="368" dy="0">r2 stays</tspan></text>
+<path d="M648 150 L688 150 L688 188" class="edge accent"/>
+<polygon points="688,188 692.5,180.0 683.5,180.0" class="head accent"/>
+<text x="704" y="150" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="704" dy="0">r2 consumed</tspan></text>
+<text x="158" y="56" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="158" dy="0">publish r1</tspan></text>
+<text x="158" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="158" dy="0">→ created</tspan></text>
+<path d="M158 84 L158 188" class="edge"/>
+<polygon points="158,188 162.5,180.0 153.5,180.0" class="head"/>
+<text x="254" y="56" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="254" dy="0">publish r2</tspan></text>
+<text x="254" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="254" dy="0">→ superseded</tspan></text>
+<path d="M254 84 L254 188" class="edge"/>
+<polygon points="254,188 258.5,180.0 249.5,180.0" class="head"/>
+<text x="358" y="56" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="358" dy="0">publish r1 late</tspan></text>
+<text x="358" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="358" dy="0">→ stale</tspan></text>
+<path d="M358 84 L358 188" class="edge dash"/>
+<polygon points="358,188 362.5,180.0 353.5,180.0" class="head"/>
+<text x="500" y="56" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="500" dy="0">publish r3</tspan></text>
+<text x="500" y="72" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="500" dy="0">→ superseded</tspan></text>
+<path d="M500 84 L500 130" class="edge accent"/>
+<polygon points="500,130 504.5,122.0 495.5,122.0" class="head accent"/>
+<path d="M420 232 L420 274" class="edge"/>
+<polygon points="420,274 424.5,266.0 415.5,266.0" class="head"/>
+<text x="420" y="288" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="420" dy="0">pull</tspan></text>
+<text x="420" y="304" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="420" dy="0">hands out r2</tspan></text>
+<path d="M564 274 L564 232" class="edge"/>
+<polygon points="564,232 559.5,240.0 568.5,240.0" class="head"/>
+<text x="564" y="288" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="564" dy="0">ack r2</tspan></text>
+<text x="564" y="304" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="564" dy="0">stays held</tspan></text>
+<path d="M652 274 L652 234" class="edge accent"/>
+<polygon points="652,234 647.5,242.0 656.5,242.0" class="head accent"/>
+<text x="652" y="288" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="652" dy="0">release</tspan></text>
+<text x="652" y="304" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="652" dy="0">lease ends</tspan></text>
+<path d="M754 232 L754 274" class="edge"/>
+<polygon points="754,274 758.5,266.0 749.5,266.0" class="head"/>
+<text x="754" y="288" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="754" dy="0">pull</tspan></text>
+<text x="754" y="304" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="754" dy="0">hands out r3</tspan></text>
+</svg>

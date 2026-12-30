@@ -1,0 +1,10 @@
+# Positive-control fixture for scripts/check_public_api.py (`just public-api`).
+# Breaks each public-API rule exactly once. Outside the workspace via empty
+# [workspace] so workspace gates do not include it.
+[package]
+name = "public-api-violation"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]

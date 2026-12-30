@@ -8,244 +8,153 @@ requires: []
 
 # Testing
 
-## Framework
-
-cargo-nextest runs the unit and integration tests. It cannot run doctests, so `just test`
-runs nextest and then `cargo test --doc`, and `just test-doc` runs the doctests alone.
-`.config/nextest.toml` names the minimum nextest version it needs (the pin itself is in
-`pyproject.toml` and `pixi.lock`) and holds the profiles: the default one
-stops at the first failure, and a `ci` profile, which runs everything and writes a JUnit
-report, is there for a job that wants one; no recipe selects it today. Divan is the
-library’s development dependency for benchmarks. A property-test crate and insta, the
-snapshot crate, each arrive with the first test that needs it, as a development
-dependency only, with the note that
-[decision 0007](../decisions/0007-dependency-policy.md) asks for beside its range.
-
-## Layout
-
-Tests live in three places, and each is deliberate.
-
-| Where | What |
+| Question | Where |
 | --- | --- |
-| `#[cfg(test)] mod tests` at the foot of a module | Unit tests of that module, with access to its private items. |
-| `crates/libpachinko/tests/*.rs` and `crates/pachinko/tests/*.rs` | Integration tests: the crate as a consumer sees it, through its public API only. |
-| `///` examples on public items | Doctests: each example compiles and runs as a test. |
-
-Unit tests live in the module they test. This departs from the games' rule that tests are
-never colocated with the code: in Rust a unit test can reach a private item only from
-inside its module, and [Decision 0009](../decisions/0009-rust-quality-gate.md) records
-the deviation.
-
-One integration test file exists, and libpachinko has none yet.
-`crates/pachinko/tests/binary.rs` is the binary test: it runs the built service as a user
-would, through the path Cargo hands it as `CARGO_BIN_EXE_pachinko`, and asserts that the
-process exits zero, prints `pachinko`, a space, `libpachinko::version()` and a newline,
-and writes nothing to standard error. The file opens with an `#![expect]` of `clippy::tests_outside_test_module` and its
-reason, because an integration test file is its own test module.
-[Run the binary test](../how-to/test-and-debug.md#run-the-binary-test) says how to run it
-and how it divides from the unit test beside `run`.
-
-A helper shared between two files under `tests/` would be compiled into each, and each
-would report the functions it does not call as dead code. So each file carries the few
-helpers and fixtures it uses, and the snapshot tests, once there are any, share one file.
-
-Once a property test exists, a failing case is written to a `proptest-regressions/` file
-beside the test that produced it. That file is committed, so the case is replayed first
-on every later run.
-
-## Conventions
-
-**Derive a test from the clause it proves, and name it after the clause.** A test named
-`the_binary_prints_its_line_and_exits_zero` says which guarantee broke when it fails; a
-test named after the function it calls does not.
-
-**A doc example is a test.** It runs under `just test-doc`, so an example that stops
-being true stops the gate. Every public item is to carry one.
-
-**Reach an effect through the fake beside its trait; never through the real thing.** The
-effect traits arrive with the specifications that need them, each with a fake beside it,
-and a test drives the library through that fake and gets exactly the behaviour it chose.
-[Architecture](../explanation/architecture.md) explains the boundary, and decisions
-[0003](../decisions/0003-effects-behind-traits.md) and
-[0008](../decisions/0008-std-library.md) record it.
-
-**Restriction lints relax inside tests only.** `clippy.toml` allows `unwrap`, `expect`,
-`panic`, indexing, `dbg!` and printing inside `#[cfg(test)]` code, and nowhere else, so a
-test can fail loudly while the library cannot.
+| Where tests go | [decision 0009](../decisions/0009-rust-quality-gate.md) |
+| How to run and debug tests | `just --list` |
+| What each gate proves | [Quality gates](quality-gates.md), [Justfile](../../Justfile) |
+| Runner and lint settings | [.config/nextest.toml](../../.config/nextest.toml), [clippy.toml](../../clippy.toml), [rustqual.toml](../../rustqual.toml) |
 
 ## Tests from the specifications
 
-A specification's clauses are what the tests prove.
-`just plan-spec <module>` prints, as JSON, the test obligations the Allium checker
-derives from one module under `docs/specs/`: what each rule, invariant, transition and
-surface clause would have a test for. It plans that one file and reads no import. The
-list is a suggestion for a ticket's test list, not a gate: nothing asserts on it and it
-sits outside `just check`. Today the only module is `pachinko`, a placeholder that
-states no behaviour, so `just plan-spec pachinko` has nothing to ask for.
-[Work with the specifications](../how-to/work-with-the-specs.md) covers the workflow.
+`just plan-spec pachinko` prints test obligations from the
+[specification](../specs/pachinko.allium) covering each rule, invariant, transition and
+surface clause. They are a base suggestion list and no gate reads them
+([Work with the specifications](../how-to/work-with-the-specs.md)).
 
-These rules hold for every module the specifications add.
+The planner emits nothing for these, so write tests by hand:
 
-- **The oracle comes from the specification.** Where a test needs to know whether an
-  operation should be accepted, the answer is a model written in test code from the
-  rule's `requires` clauses, never the implementation.
-- **Invariants and surfaces are held by property.** A script of arbitrary operations,
-  refused ones included, runs against the module, and after every step the property
-  holds each invariant under its own name, as far as the surface shows it, and that an
-  operation is accepted exactly when its rule allows it.
-- **What the specification leaves open is pinned as the implementation's choice.** Where
-  a specification leaves an order or a tie-break to the implementation, the module
-  documents its rule, and a test that pins what that rule gives is a test of the rule. A
-  change to the pinned value is a change to the rule and is read as one.
-- **A test that passed when first run is shown to bite.** The code is broken on purpose
-  and the named test is seen to fail; the ticket that built the module lists the breaks.
-- **A path no input reaches is called directly.** A conversion that only a refusal
-  further down could reach is tested by calling it with every variant.
-- **What no test can see is said.** A call to a function, rather than through a
-  boundary, leaves no trace a test can observe; a clause about such a call is read from
-  the code, and the ticket says so.
-- **A test file is split before the metrics gate's limit.** `rustqual.toml` holds test
-  code to a thousand lines per file and a hundred per function; a module whose tests
-  would pass that divides them between files by what each proves.
+- Every `@guarantee`: refusal names and order, list order, tick order, tick report.
+- Deadlines: the three rules a tick drives.
+- What a rule must leave unchanged.
+- Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `oldest`,
+  `min_by`, `max`.
+- Boundary values and the order of two outcomes.
+- Trace context, the wire ([HTTP API](http-api.md)) and the command line.
 
-## Coverage
+Name each test after the clause it proves rather than the function it calls. Break the
+code to see a new test fail before trusting a passing run.
 
-cargo-llvm-cov runs every nextest test under instrumentation, and `just coverage` fails
-when line coverage over `crates/*/src/**` falls below 90 per cent. The floor is the
-`coverage_floor` variable in the `Justfile`. Doctests are not measured, because
-llvm-cov's doctest support needs a nightly toolchain, so `test-doc` runs them uncovered
-and the floor is a statement about unit and integration tests. A binary an integration
-test runs is instrumented too, so the binary test counts towards the service's lines.
-While the crates are small the denominator is too: one untested line moves the
-percentage by several points. The recipe also writes `target/llvm-cov/lcov.info`, which
-CI keeps as an artifact once the floor has passed.
+### Queue suite design and scenarios
 
-Coverage counts a snapshot test like any other test. That count proves no specification
-clause: every clause needs its own asserting test, even when a snapshot runs the same code.
+> **Design, not yet built.** The [specification](../specs/pachinko.allium) wins where
+> they differ.
 
-Distinguish an untested branch from an unreachable one. Defensive code no input can reach
-should be deleted rather than covered; see
-[Quality philosophy](../explanation/quality-philosophy.md).
+- Positions, shed entries and creation order show on no public surface, so tests need an
+  inspection seam. The empty `testing` feature in `crates/libpachinko/Cargo.toml`
+  reserves it.
+- Hold the invariants with a property test: run random operations, refused ones included,
+  against a model written from the `requires` clauses rather than the code. Check every
+  invariant after every step, and fail if the walk misses a state or an outcome.
+- Plain `cargo test` compiles away tests behind `testing`, so add one test that fails
+  without the feature.
+
+#### Start
+
+- A config at its bounds (limits 1, TTLs 0) starts and reads no clock.
+- A bad config is refused as `ConfigRefused`, naming every broken bound in declared
+  order, from both the library and the command line.
+
+#### Publish
+
+- Refusals come in order: `RankOutOfRange`, `InvalidRecordName`, `EqualRank`. Each
+  changes nothing.
+- Ranks compare as signed 64-bit integers and survive JSON exactly: test the minimum,
+  -1, 0, the maximum, and a value a float would round.
+- Keys and payloads return byte for byte: Unicode is not normalised, and all 256 byte
+  values survive. One record key in two pockets is two records.
+- A publish onto a held record is judged by the newest rank instead of the held one,
+  whether the record is unsettled, acked or nacked.
+- Version 1 is held and version 2 waits. Version 3 arrives: 2 is shed at once, 1 stays,
+  and 3 takes the position 2 was given.
+- A stale or equal-rank publish does not revive a parked pocket. A pull or a tick does
+  not revive one either.
+
+#### Order
+
+- A batch holds the oldest records first, up to the smaller of `limit` and
+  `max_pull_batch`, or all when fewer are queued. The next pull continues.
+- Limits of 0, -1 and the 64-bit minimum return an empty batch inside a lease, which
+  extends the lease, and `NothingClaimed` without one.
+- Pockets are claimed in the order they entered. A pocket whose lease lapsed keeps its
+  place, whichever of two leases lapses first.
+- A record keeps its position when superseded, however often, and when a lease end queues
+  it unsettled. A publish does not move a queued or leased pocket.
+- The lease read, and the entries a lease end creates, list held records smallest
+  position first.
+
+#### Leases
+
+- Refusals come in order: `LeaseNotActive` (never issued, ended or forgotten),
+  `LeaseNotYours`, `RecordNotHeld` (unheld key, wrong or malformed pocket key),
+  `MarkConflict`. Each leaves state, marks and expiry alone.
+- A consumer claims the same pocket again. Its old lease id is refused, even when the
+  key now has a newer rank.
+- A repeated ack or nack extends the lease and changes nothing else. A nack keeps its
+  first time.
+- Two callers that send one consumer id share one lease, and a release by either ends it
+  for both. An id never seen before holds no lease.
+- A pull or a renew does not reset the count of consecutive lapses.
+- With an expiry limit of 1, the first lapse parks the pocket even when every record was
+  marked. Dead letters are still made, and a waiting version is still queued.
+
+#### Lease ids
+
+- Ids are UUIDv7, stamped with the lease's grant time, and only rise, including when the
+  clock is set back or when no higher id exists at that time. A stepped id does not move
+  the queue's time.
+- A source that returns a repeated, lower or non-v7 id, a time past 48 bits, or nothing
+  makes the claim fail and changes nothing.
+
+#### Time
+
+- A lease lapses, and a shed entry decays, at `expires_at` exactly, never earlier. A
+  dead letter's time runs from the lease's end instead of the nack.
+- With zero TTLs, a lease lapses on a tick at its grant time, and entries decay in the
+  tick that made them. A release at the grant time succeeds.
+- Pull, ack, nack, renew and release after `expires_at` each succeed before the tick is
+  processed. After the tick, the lease has ended. Test both orders.
+- When the clock is set back, stamps, renewals and due times use the queue's latest
+  time, and an idle tick does not move it back.
+- A refusal, or a rule that reads no clock, leaves the latest time alone. A publish that
+  sheds a version moves it on; one that only waits behind a held version does not.
+
+#### Ticks
+
+- Leases lapse by `expires_at`, then in grant order, even when renewed in the opposite
+  order. The report lists them in that order.
+- Decays follow all lapses: superseded records, then dead letters, each by `expires_at`,
+  then creation order. The report gives two counts only.
+
+#### Wire
+
+- On `PUT /records/` paths, an encoded slash, a bad percent escape, invalid UTF-8 and an
+  empty name are refused, while `%252F` is a valid literal. Use a raw socket because
+  clients rewrite paths.
+- An ack or nack without `pocket_key` is a bad request. A malformed one is judged after
+  the lease checks.
+- One bad rank or record name refuses the whole batch. An equal rank refuses only its
+  row.
+- Trace context stays with its version through supersede, deferral, lease end, parking,
+  shed entry and dead letter. A new version without one inherits none.
 
 ## Mutation testing
 
-`just mutants` runs cargo-mutants over both crates with every feature, mutating a copy
-of the tree and leaving its report in the ignored `mutants.out/`. The previous report
-moves to `mutants.out.old`. Gitignored paths are excluded from the copy. Additional
-arguments can be passed through the recipe, for example `just mutants --list`.
-It uses `cargo test` so doctests participate; nextest would miss those assertions.
+`just mutants` runs cargo-mutants; see
+[decision 0017](../decisions/0017-mutation-bench-and-fuzz.md) for mutation and benchmark
+policy.
 
-- **Caught:** the mutation compiled and a test failed.
-- **Missed:** the changed program still passed its tests; inspect the missing assertion.
-- **Unviable:** the mutation did not compile.
-- **Timed out:** the test exceeded its time limit; inspect the log before drawing a conclusion.
-
-Exit 0 means every viable mutant was caught, 2 means a survivor, 3 a timeout and 4 a
-failing baseline. A red weekly report asks for investigation; it blocks no merge.
-The tool never mutates functions named `new`, so constructor logic still needs tests
-written by a person. Test code is excluded too. Equivalent mutants may be excluded
-through `exclude_re` in `.cargo/mutants.toml`, with a comment explaining why no
-observable behaviour changes. Create that file only when needed; do not add the
-`mutants` crate or a skip attribute. The policy is explained in
-[Quality philosophy](../explanation/quality-philosophy.md).
+| Outcome | Meaning | Action |
+| --- | --- | --- |
+| `caught` | A test failed | None |
+| `missed` | Every test still passed | Add the assertion or explain it ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.md)) |
+| `unviable` | The mutant did not compile | None |
+| `timeout` | A test ran too long | Read the log |
 
 ## Snapshots
 
-No test takes a snapshot yet. The recipes are in place and cargo-insta is pinned with the
-other tools, but the `insta` crate becomes a development dependency with the first value
-worth snapshotting; until then `just snapshots-check` runs the tests and finds nothing to
-compare. The rule below holds from that first snapshot.
+A snapshot shows a reviewer a value and flags a change. It never proves a clause, so
+each clause keeps its own asserting test.
 
-A snapshot has two purposes and no other:
-
-1. **Show a reviewer what a value looks like.** It is print-based debugging kept in the
-   repository: a reviewer sees the value without running anything.
-2. **Cheap change detection.** A change to what an interface hands out appears as a diff
-   in a committed file, as a component snapshot shows a changed front end.
-
-**A snapshot never verifies correctness.** The first snapshot records what the code
-printed that day; it was not checked against the specification. No clause is proved by
-a snapshot. Each clause keeps its own test that asserts, and a ticket's table from
-clause to test never names a snapshot test.
-
-Write snapshot tests only after the behaviour's own tests are green, never as the failing
-test of a red-green loop. Their names begin `snapshot_`, so readers and filters can
-distinguish them. Use a fixed input and a fixed script, never a property-test input.
-
-Render a text picture in test code from what the public surface hands out. Add no
-`Display`, method or field to the library to feed a snapshot. A small value, such as an
-error, may use its `Debug` or serialised form. Every picture has no trailing whitespace
-and ends in a newline.
-
-Snapshots are `.snap` files, never inline in Rust source. They appear as their own diffs,
-and acceptance rewrites no source. A test in `src/foo.rs` stores files in
-`src/snapshots/`; a test in `src/foo/bar.rs` stores them in `src/foo/snapshots/`; a test
-in `tests/foo.rs` stores them in `tests/snapshots/`, beside the source file's directory.
-These files are committed. Pending `*.snap.new` and `*.pending-snap` files from runs
-outside the recipes are ignored.
-
-`just test`, `just coverage` and `just snapshots-check` fail on a mismatch without
-writing a snapshot or pending file. The snapshot gate also rejects a `.snap` file no
-test refers to. It runs the entire suite through cargo-insta with nextest and every
-feature, so every reference is seen. cargo-insta cannot pass `--locked` to nextest;
-the snapshot recipes validate all three locks first and run cargo-insta offline.
-
-A changed snapshot asks whether the change was intended. The person who changed it reads
-the diff, reviews pending snapshots through `just snapshots-review` at a terminal, and
-accepts intended changes through `just snapshots-accept`, which reruns the tests,
-accepts without prompting and deletes any `.snap` file no test refers to. Give the reason
-in the pull request or hand-back notes.
-The [snapshot workflow](../how-to/test-and-debug.md#read-and-accept-a-changed-snapshot)
-explains the commands in order.
-
-## Benchmarks
-
-`just bench` runs the divan smoke benchmark over `libpachinko::version()`, passing
-its function pointer and result through `divan::black_box` to retain a runtime call.
-The measurement includes indirect-call overhead. Extra Cargo options may follow the
-recipe. This establishes the harness; real workloads arrive with their specifications.
-Timings depend on the machine and its load, so benchmarks run manually and never in CI
-or `just check`. Clippy still compiles the bench target in the gate.
-
-## Fuzzing
-
-`just fuzz` runs the `smoke` target for 300 seconds; `just fuzz smoke 20` selects a
-shorter run. Compilation is additional time. The target feeds arbitrary bytes to a
-local UTF-8 round-trip check and calls the library’s version function. It is a harness
-smoke test, with no claim about a domain parser. A panic fails the run and writes a
-reproducer under `fuzz/artifacts/smoke/`.
-
-The recipe uses the pinned stable toolchain with `--sanitizer none`; it does not need
-nightly and provides no sanitizer instrumentation. It checks the locks before running
-cargo-fuzz offline, since cargo-fuzz cannot take `--locked`. Run `just sync` after a
-lock update. `fuzz/` is excluded from the workspace, has its own committed lockfile and
-repeats the workspace’s unsafe-code and non-ASCII-identifier forbid levels and Clippy
-policy. Keep the copied lint levels aligned with the root table. The existing
-`fmt-check`, `clippy` and `lock-check` recipes reach it by `--manifest-path`, as do the
-matching format, fix, sync and lock operations. libfuzzer-sys compiles C++, so the gate
-needs Xcode command-line tools on macOS or a C++ compiler such as `g++` on Linux.
-The cargo-fuzz 0.13.2 macOS binary is x86 only and needs Rosetta 2 on Apple silicon;
-the recipe selects the native rustc host triple explicitly.
-
-The separate `fuzz.yml` workflow runs weekly and by hand, for 300 seconds per target,
-with crash artifacts uploaded on failure. It is outside the required CI aggregate.
-Corpora, crash artifacts, coverage output and builds are ignored; reproducer files must
-be promoted to regression tests when domain targets arrive. See
-[decision 0017](../decisions/0017-mutation-bench-and-fuzz.md) for the scope and tradeoffs.
-
-## What the current suite proves
-
-| Suite | Covers |
-| --- | --- |
-| In-module tests, `crates/libpachinko/src/lib.rs` | `the_version_is_the_manifests`: `version` returns the version the manifest states. |
-| Doctests | The example on `libpachinko::version`, which asserts the same value from outside the crate. |
-| In-module tests, `crates/pachinko/src/lib.rs` | `run_writes_the_name_and_the_library_version`: `run` writes `pachinko`, the library's version and a newline into a buffer. |
-| `crates/pachinko/tests/binary.rs` | `the_binary_prints_its_line_and_exits_zero`: the built binary exits zero, prints that line on standard output and writes nothing to standard error. |
-
-## Related pages
-
-- [Test and debug](../how-to/test-and-debug.md)
-- [Quality gates](quality-gates.md)
-- [Architecture](../explanation/architecture.md)
-- [Work with the specifications](../how-to/work-with-the-specs.md)
-- [Decision 0009: The Rust quality gate](../decisions/0009-rust-quality-gate.md)
+Write snapshots as `.snap` files rather than inline, prefix test names with `snapshot_`,
+and use fixed inputs. No test takes a snapshot today, and `insta` is not a dependency.

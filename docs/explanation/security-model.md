@@ -8,128 +8,80 @@ requires: []
 
 # Security model
 
-This workspace is a library and a minimal service binary. The library holds no data
-about anyone and performs no effect itself, and the service, today, writes one line to
-standard output and exits. That removes most of the attack surface software usually
-has, and it is worth being precise about what remains rather than claiming the problem
-away: the supply chain that builds both crates, the code handed to whoever consumes the
-library, and a network surface for the service that no decision has drawn yet.
+Today `pachinko` has no network listener, serves nothing and stores nothing. See
+[SECURITY.md](../../SECURITY.md) for reporting, scope and supported versions.
 
-## What there is to protect
+## The network surface
 
-Very little, and that is the point.
+> **Design, not yet built.** The [specification](../specs/pachinko.allium) wins where they
+> differ.
 
-- **Nothing is collected or stored.** libpachinko will hold the domain once the
-  specifications define one; it takes values from its caller and hands values back,
-  and it has nowhere of its own to send anything.
-- **There are no credentials in the repository.** No file here carries a token.
-  Continuous integration uses the token GitHub mints for each run and discards with it,
-  and the workflows need nothing more: the Pages deployment proves itself with the run's
-  own identity token, so it stores no credential either. Every crate sets
-  `publish = false`, and a release cuts a GitHub Release with the run's own token
-  ([decision 0016](../decisions/0016-release-process.md)).
+The service binds loopback by default
+([decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)).
 
-## What is deliberately not secure
+| Exposed | Required in front |
+| --- | --- |
+| No authentication, TLS or rate limit; any reachable caller can publish, pull or use any consumer id | Proxy or firewall for authentication, TLS and rate limits |
+| Clients sending one consumer id share its lease undetected ([decision 0027](../decisions/0027-no-joining.md)); lease ids are not secrets ([decision 0025](../decisions/0025-caller-contract.md)) | Distinct consumer ids and network isolation |
+| Payloads and trace context are unchecked caller claims ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) | Consumers treating both as untrusted |
 
-**Nothing in the library is a secret.** Its output is computable by anyone holding the
-crate and the same inputs. No specification yet asks for cryptographic randomness; until
-one does, no effect trait promises it, and the fakes that sit beside the effect traits
-for tests are never a source to use where unpredictability matters.
+Superseded and nacked payloads stay in memory for 12 hours by default, or until the queue
+must reclaim their space.
 
-## What the build defends
+### Request-shape limits
 
-- **Supply chain.** `Cargo.lock` is the pin. The recipes
-  [decision 0007](../decisions/0007-dependency-policy.md) names pass `--locked`, so they
-  fail rather than resolve a version the lockfile does not name, and `just lock-check`
-  fails on drift between a manifest and its lockfile; only `just lock` and
-  `just lock-upgrade` resolve, by design. `just deny` checks
-  licences, bans and sources offline on every run of `just check`, and `just audit`
-  checks the RustSec advisories, which need the network, outside `just check`: weekly
-  and on every pull request in its own workflow, which is never a required check.
-  `deny.toml` allows only a named list of permissive licences, refuses wildcard version
-  requirements, accepts crates from the crates.io index alone and no Git source, and bans
-  `openssl-sys` from the whole workspace, so no native TLS stack arrives by accident.
-  The ban is on what ships: development dependencies are outside the graph, because they
-  serve the tests only. `deny.toml` bans no effect crate; keeping randomness, async
-  runtimes and sockets out of the library is `just effects`' job, below. Every remote
-  hook and every GitHub Action is pinned to a commit SHA, not to a mutable tag. The
-  tools `tools.txt` and `tools-source.txt` pin are the exceptions worth naming.
-  cargo-hack, cargo-release and cargo-fuzz, the three lines in `tools.txt`, are taken as
-  release binaries and never compiled. rustqual, the one line in `tools-source.txt`,
-  publishes no binary at all, so it arrives as its crates.io source,
-  checked against the registry index's checksum, and is built on the machine with
-  `--locked`, taking the dependency versions its own lockfile names. Were
-  cargo-quickinstall to publish a build of the pin, cargo-binstall would take that
-  instead, and only if it is signed (`--only-signed`). A release asset rustqual itself
-  published would not be taken: that pass disables cargo-binstall's `crate-meta-data`
-  strategy, so nothing unsigned arrives by it
-  ([decision 0012](../decisions/0012-metrics-gate.md)). It also runs with the GitHub
-  token unset, so the build scripts it compiles cannot read the token.
-- **Dependency updates.** Renovate proposes pin moves through the Mend-hosted Renovate
-  app, installed on 2026-10-24 for every repository in the `BiscuitBin` organisation, not
-  this one alone, and the one party outside the maintainer and GitHub Actions that holds
-  write access here ([decision 0018](../decisions/0018-renovate.md)). The installation
-  holds read access to administration, Dependabot alerts, metadata, packages and the
-  organisation's members, and read and write access to checks, contents, commit
-  statuses, issues, pull requests and workflows, as the organisation's installation
-  record lists them (`gh api orgs/BiscuitBin/installations`). Because the installation is
-  organisation-wide, those permissions reach every `BiscuitBin` repository, including any
-  added later.
-  The app never merges: `renovate.json` sets `"automerge": false`, and `main` takes nothing
-  without a green `check`, a context bound to the GitHub Actions app, so no other app can
-  report it. Branch protection requires no review, so that the maintainer merges is
-  policy resting on automerge staying off, not something protection enforces. Every
-  update waits for approval on Renovate's dependency dashboard, with one exception: once
-  vulnerability alerts are enabled on the repository, Renovate's vulnerability-fix pull
-  requests skip that approval by default, so one can open unasked. A Renovate branch runs
-  the same jobs as anyone's, with `contents: read` and no secret.
-- **Memory safety.** `#![forbid(unsafe_code)]` holds in every crate through the
-  workspace lint table in the root `Cargo.toml`, which sets `unsafe_code = "forbid"` for
-  every member that inherits it. `forbid`, not `deny`: no member and no item can opt back
-  in.
-- **No effects in the library.** libpachinko reaches the clock, randomness, the
-  filesystem, the network, the environment and threads only through traits it defines,
-  and `just effects` holds both its crate bans and its std-API bans, each with a probe
-  that shows every ban fires. Code clippy does not compile and crates outside the ban
-  list are left to review ([Architecture](architecture.md),
-  [decision 0003](../decisions/0003-effects-behind-traits.md)).
-- **Workflow permissions.** `ci.yml`, `audit.yml`, `mutants.yml` and `fuzz.yml` hold
-  `contents: read` and nothing else. `pages.yml` holds more, `pages: write` and
-  `id-token: write`, on its deploy job alone, which checks nothing out and runs no code
-  from the repository
-  ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)). `release.yml`
-  is the second to hold more, in a file of its own rather than widening `ci.yml`: it
-  grants nothing at the top level, its `verify` job, which runs the gate on the tag,
-  holds `contents: read`, and its `publish` job alone holds `contents: write`, behind
-  the `release` environment's required reviewer. That job runs no setup or build tool,
-  and checks out the commit `verify` validated and refuses a tag that has moved since
-  ([decision 0016](../decisions/0016-release-process.md)).
-- **Credential leakage.** `ripsecrets` scans every commit, and its output is redacted so
-  a match never copies the matched value into a log.
+Request limits bound shape, never capacity; see
+[Configuration](../reference/configuration.md), [HTTP API](../reference/http-api.md) and
+[decision 0033](../decisions/0033-distributed-tracing-context-propagation.md).
 
-## What is deferred
+Memory is unbounded. A publisher inside every request limit can grow memory without end,
+because the queue never refuses a publish for capacity and never removes a live record to
+make room. The deployment must bound memory.
 
-**The service's network surface.** The service is a minimal std binary with no async
-runtime, transport or HTTP stack, and so it listens on nothing. Which of those it gets,
-and therefore what it exposes and to whom, waits for the specifications to say what the
-service must do ([decision 0014](../decisions/0014-service-runtime-deferred.md)). This
-page describes that surface, its authentication and its limits when the decision that
-follows the specifications records them.
+The service bounds handler run time only. Silent connections, slow request heads and open
+connections stay uncapped, so a proxy or firewall must add connection limits and header
+or idle timeouts. That gap is open.
 
-## What is out of scope
+## Workflow permissions
 
-What a consumer does with the library's output, and what it passes in through the
-effect traits it implements: an implementation that reads the clock or the network on
-the library's behalf answers for its own sources.
+| Workflow and job | Token permissions | Runs repository code |
+| --- | --- | --- |
+| `ci.yml`, `audit.yml`, `mutants.yml` | `contents: read` | Yes |
+| `pages.yml` build | `contents: read` | Yes |
+| `pages.yml` deploy (`main` only) | `contents: read`, `pages: write`, `id-token: write` | No, and no checkout ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)) |
+| `release.yml` default | None | No |
+| `release.yml` verify | `contents: read` | Yes (`just check`) |
+| `release.yml` publish (`release` environment) | `contents: write` | Checks out verified commit; no build tool ([decision 0016](../decisions/0016-release-process.md)) |
 
-## Reporting
+The release publish job fetches the tag again and refuses to publish if it moved since
+`verify` ran.
 
-See `SECURITY.md` at the repository root.
+## Supply chain and build limits
 
-## Related pages
+- Development dependencies skip licence, ban, source and advisory checks
+  ([`deny.toml`](../../deny.toml); lockfiles in
+  [decision 0007](../decisions/0007-dependency-policy.md)).
+- Binaries in [`tools.txt`](../../tools.txt) pin versions with no checksum or signature
+  check beyond download transport;
+  [decision 0005](../decisions/0005-project-managed-allium-cli.md) owns the Allium
+  checksum.
+- `rustqual` builds from crates.io source, or takes a signed prebuilt binary, with the
+  GitHub token unset ([decision 0012](../decisions/0012-metrics-gate.md)).
+- `just effects` misses unlisted crates or standard-library items, and unbuilt targets or
+  features ([Architecture](architecture.md),
+  [decision 0008](../decisions/0008-std-library.md)).
 
-- [Architecture](architecture.md)
-- [Maintain dependencies](../how-to/maintain-dependencies.md)
-- [Quality gates](../reference/quality-gates.md)
-- [Decision 0007](../decisions/0007-dependency-policy.md)
-- [Decision 0014](../decisions/0014-service-runtime-deferred.md)
+Mend's Renovate app is the one external party with write access across the organisation
+([decision 0018](../decisions/0018-renovate.md)). [`renovate.json`](../../renovate.json)
+sets `automerge` to `false`, and updates wait for dashboard approval except vulnerability
+fixes.
+
+Five controls rest on GitHub settings that no file here proves:
+
+| Setting | What it must be | Why it matters |
+| --- | --- | --- |
+| Renovate installation | Reads administration, Dependabot alerts, metadata, packages and members; writes checks, contents, commit statuses, issues, pull requests and workflows | Gives Renovate write access across the whole organisation |
+| Branch protection on `main` | Requires a green `check` from GitHub Actions, with no review | Because `main` requires no review, `automerge` must stay off |
+| `release` environment | Requires a reviewer before publishing | Prevents a tag push from publishing without approval |
+| `github-pages` environment | Lets only `main` deploy | Limits which branch can use the deploy job's write permissions |
+| Pages source | GitHub Actions | Otherwise the deploy step fails |

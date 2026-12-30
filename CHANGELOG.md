@@ -9,38 +9,24 @@ Each crate has its own unreleased section and versions. Release headings name th
 and version, dated on the UTC day its tag is pushed. The release process is described in
 [Maintenance](docs/operations/maintenance.md#cut-a-release).
 
+Nothing had been released when the earlier implementation was removed
+([decision 0037](docs/decisions/0037-clean-slate.md)), so its entries were removed too.
+They stay in Git history at commit `aa5ca5b`.
+
 ## libpachinko [Unreleased][libpachinko-unreleased]
 
 ### Added
 
-- The first behavioural specification, `docs/specs/pachinko.allium`: pockets holding one
-  record per key, higher ranks superseding in place, exclusive renewable leases, parking
-  after consecutive lease expiries, and decaying superseded records and dead letters.
-  Specified, not yet implemented.
-- Manual divan benchmarks and stable byte fuzzing with a weekly crash-reporting job.
-- Workspace mutation testing through `just mutants` and a weekly report workflow.
-- An Apache-2.0 library, `libpachinko`, exposing its version. The domain awaits its
-  implementation.
-- A pinned toolchain and tools, the `just initialize` setup, and the read-only
-  `just check` gate: linting, tests, coverage, API documentation, dependency checks,
-  metrics and a probed effects boundary for the library.
-- The handbook, architecture decisions, a placeholder Allium module and its pinned
-  checker, and an agent contract with skills and provider bridges.
-- GitHub Actions for continuous integration and dependency advisory audits, a shared
-  pre-commit hook, and both crates' API reference hosted on GitHub Pages.
-- Independent crate releases through cargo-release and a guarded GitHub Release workflow,
-  with a semver report for the library. Neither crate is published to crates.io.
-- Renovate configuration over the repository's pins, each update held for approval on its dashboard
-  except vulnerability fixes, with the pins that stay manual named in the handbook.
+- The queue's behavioural specification, `docs/specs/pachinko.allium`. The library does
+  not implement it yet.
+- An Apache-2.0 library that exposes only its version, through `version()`.
 
 ## pachinko [Unreleased][pachinko-unreleased]
 
 ### Added
 
-- An Apache-2.0 service, `pachinko`, that writes its name and the library version.
-- A digest-pinned container image, `just image`, and a required CI build and run without publication.
-- Independent crate releases through cargo-release and a guarded GitHub Release workflow.
-  The crate is not published to crates.io.
+- An Apache-2.0 binary that prints `pachinko <version>` and exits. It serves nothing yet.
+- A container image, built with `just image` and not published.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

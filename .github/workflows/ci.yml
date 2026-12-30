@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+    # `edited` is here for one case: a pull request whose base branch changes.
+    # `check` fails that run, so a green `check` from the old base does not
+    # stand (decision 0028).
+    types: [opened, synchronize, reopened, edited]
   push:
     # Quoted because a branch named `true`, `false`, `null`, `on`, or `1.0` is
     # valid to Git but is not a string to a YAML 1.1 parser.
@@ -53,8 +57,10 @@ jobs:
       - run: just effects
       - run: just features
       - run: just test
+      - run: just test-doc-default
       - run: just snapshots-check
       - run: just doc
+      - run: just public-api
       - run: just deps-unused
       # Last in every gate job that runs recipes, as in `just check`: a recipe
       # that rewrites a tracked file or leaves an untracked one fails here, not
@@ -167,13 +173,15 @@ jobs:
           cache-key: semver
       - run: just semver
 
-  # The one required check (CONVENTIONS.md §10). It needs every gate job and
-  # fails if any of them failed, was cancelled or was skipped, so protection
-  # names `check` alone and never changes when a job is added, renamed or
-  # moved into a reusable workflow: a new gate job joins `needs` here.
-  # `if: always()` is what makes it report on a failure instead of being
-  # skipped, which is why the step reads `needs.*.result` itself. No checkout,
-  # no setup action, and no `${{ }}` inside a shell line.
+  # The one required check (decision 0028). It needs every
+  # gate job and fails if a pull request's base branch changed or if any gate
+  # job (`rust`, `coverage`, `deny`, `documents`, `image`) did not succeed.
+  # Branch protection names `check` alone and never changes when a job is added,
+  # renamed or moved into a reusable workflow: a new gate job both joins `needs`
+  # here and adds its own `!= 'success'` line below. `if: always()` makes it
+  # report on a failure instead of being skipped, so the step checks each needed
+  # job's result by name. No checkout, no setup action, and no `${{ }}` inside a
+  # shell line.
   check:
     name: check
     needs: [rust, coverage, deny, documents, image]
@@ -181,5 +189,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+      # GitHub may give the run a base change starts the merge commit from
+      # before the change, and then the jobs above test the old base
+      # (decision 0028). Fail every such run: a push, or closing and reopening,
+      # starts one on the new merge. Running this one again does not.
+      - if: github.event.action == 'edited' && github.event.changes.base.ref.from != ''
+        run: |
+          echo '::error::The base branch changed, and this run may still test the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
+          exit 1
+      - if: >-
+          ${{
+          needs.rust.result != 'success' ||
+          needs.coverage.result != 'success' ||
+          needs.deny.result != 'success' ||
+          needs.documents.result != 'success' ||
+          needs.image.result != 'success'
+          }}
         run: exit 1

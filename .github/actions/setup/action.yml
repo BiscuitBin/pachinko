@@ -4,7 +4,7 @@ description: >-
   the tooling package's checkers), the toolchain rust-toolchain.toml pins
   through the runner's rustup, the cargo caches, the binaries in .tools/bin
   that conda-forge lacks, and the lockfile sync. Runs after the checkout. The
-  allium binary is the documents job's own step.
+  allium binary is a step of the jobs that need it.
 
 inputs:
   cache-key:

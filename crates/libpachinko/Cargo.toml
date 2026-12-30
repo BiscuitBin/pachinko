@@ -1,13 +1,12 @@
 [package]
 name = "libpachinko"
 version = "0.1.0"
-# description, keywords, categories and readme are the metadata the clippy cargo
+# description, keywords and categories are part of the metadata the clippy cargo
 # group's cargo_common_metadata names. It skips a `publish = false` package, so they
 # are kept for the docs and for the day publishing is decided.
 description = "The pachinko library: the domain its specifications define, with every effect behind a trait."
 keywords = ["pachinko", "library", "specification"]
 categories = ["development-tools"]
-readme = "README.md"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -33,9 +32,6 @@ pre-release-replacements = [
   { file = "../../CHANGELOG.md", search = "(?m)^\\[libpachinko-unreleased\\]: .*", replace = "[libpachinko-unreleased]: {{repository}}/compare/libpachinko-v{{version}}...HEAD\n[libpachinko-{{version}}]: {{repository}}/releases/tag/libpachinko-v{{version}}", exactly = 1 },
 ]
 
-[dev-dependencies]
-divan = { workspace = true }
-
-[[bench]]
-name = "version"
-harness = false
+# Reserved for the library's test-only inspection seam; nothing uses it yet.
+[features]
+testing = []
