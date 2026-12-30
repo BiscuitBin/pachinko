@@ -124,9 +124,6 @@ jobs:
       # Three parallel tracks: markdownlint-cli2 alone, the rest of `just lint`
       # without markdownlint-cli2/fmt-check/deps-unused (the last two run in
       # `check` with the pinned Rust toolchain), and the script unit tests.
-      - name: TEMPORARY fail on the first attempt
-        run: '[ "$GITHUB_RUN_ATTEMPT" != 1 ]'
-
       - name: Run lint gates
         shell: sh
         run: |
