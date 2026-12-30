@@ -78,7 +78,7 @@ jobs:
           push: false
           tags: pachinko:dev
           cache-from: type=gha,scope=image-min
-          cache-to: type=gha,mode=min,scope=image-min
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=min,scope=image-min' || '' }}
 
       - name: Smoke-test container image
         run: docker run --rm pachinko:dev
