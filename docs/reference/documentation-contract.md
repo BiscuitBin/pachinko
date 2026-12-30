@@ -8,17 +8,26 @@ requires: []
 
 # Documentation contract
 
-Enforced by `bg-validate-docs`, a console script of the `biscuit-games-tooling` package,
-run by `just check-docs` and by a pre-commit hook. It reports every violation at once
-rather than stopping at the first.
+`bg-validate-docs` enforces these rules over `docs/**/*.md` in `just check-docs` and the
+`validate-docs` hook.
 
-The contract exists so documentation cannot quietly rot: every page is registered once,
-owns its topics, repeats its metadata in frontmatter, and is reachable from the index.
+## Rules
 
-## The manifest
+| Rule | What the validator requires |
+| --- | --- |
+| Manifest | `docs/manifest.yml` is strict JSON with `schema_version` 1 and `pages`, and no comments, trailing commas or duplicate keys |
+| Entry keys | Every manifest entry has six keys: `path`, `title`, `kind`, `audience`, `canonical_for` and `requires` |
+| Frontmatter | Each page repeats the five non-path keys matching its manifest entry in value and list order, using inline `[a, b]` lists |
+| `kind` | One of `project`, `tutorial`, `how-to`, `explanation`, `reference`, `operations` or `decision` |
+| `audience` | One or more of `user`, `contributor`, `maintainer`, `operator` or `agent` |
+| Topics | `canonical_for` names at least one unique topic, and `requires` is `[]` because `pyproject.toml` defines no predicates |
+| Body | The first heading is level one and equals `title`, and the body has at least 40 words |
+| Reachability | Every `docs/` page is registered, every entry exists, and links inside `docs/` reach each page from `docs/README.md` |
+| Links | Every relative link resolves with exact case, stays inside the repository, and matches a heading if it names `#fragment` |
+| Files | Every page is a regular file, never a symlink, and every manifest path is relative without `..` |
+| Forbidden text | Prose and fences contain no placeholders and no opening brace followed by a brace, percent or hash, including Mermaid hexagons |
 
-`docs/manifest.yml` is the index, and it is parsed as strict JSON despite the extension —
-JSON is a subset of YAML. No trailing commas, no comments.
+## Example
 
 ```json
 {"path": "reference/commands.md", "title": "Commands", "kind": "reference",
@@ -26,13 +35,7 @@ JSON is a subset of YAML. No trailing commas, no comments.
  "canonical_for": ["command_reference"], "requires": []}
 ```
 
-Every entry carries exactly those six keys — extra keys fail as loudly as missing ones.
-
-## Frontmatter
-
-Every page carries exactly five keys, and each must equal the manifest entry.
-
-```markdown
+```yaml
 ---
 title: "Commands"
 kind: "reference"
@@ -42,56 +45,14 @@ requires: []
 ---
 ```
 
-Two things catch people out. Lists must be inline (`[a, b]`), because the parser is
-hand-rolled and does not accept block sequences. And the comparison is **order-sensitive**
-— `[maintainer, contributor]` against a manifest saying `["contributor", "maintainer"]`
-fails.
+## Not covered
 
-## The rules
+Links from the root `README.md` do not count for reachability. `check-docs` skips
+`https://` links; run `just check-links-online`, and
+never link to a `#fragment` on an external page, because nothing checks it.
+`lychee` checks `![...]` image links, while `bg-validate-docs` skips them.
 
-| Field | Constraint |
-| --- | --- |
-| `kind` | One of `project`, `tutorial`, `how-to`, `explanation`, `reference`, `operations`, `decision`. |
-| `audience` | Non-empty subset of `user`, `contributor`, `maintainer`, `operator`, `agent`. |
-| `canonical_for` | At least one topic, and every topic is owned by exactly one page across the whole tree. |
-| `requires` | Feature predicates. This project defines none, so every page carries `[]`. |
-
-Beyond the fields:
-
-- The body's **first heading is level one and its text equals the `title`** exactly.
-- The body has at least **forty words**.
-- No unresolved template delimiters, no unfinished markers, no placeholder prose.
-- Every relative link resolves, with **exact case** — which is what catches mistakes on a
-  case-insensitive filesystem — and any `#fragment` matches a real heading anchor.
-- Every page is **reachable from `docs/README.md`** by following links. Adding a page
-  without linking it in fails, even when everything else is correct.
-- Nothing under `docs/` may exist unregistered, and nothing registered may be absent.
-
-Only `docs/**/*.md` is in scope. The Allium specifications are not Markdown, so the
-contract does not see them; they are still valid link targets.
-
-## Links that leave the repository
-
-Four pages point outward: [Decision 0005](../decisions/0005-project-managed-allium-cli.md)
-links the Allium tools' upstream repository; [API reference](api.md) and
-[Deploy to GitHub Pages](../how-to/deploy-to-github-pages.md) each give the address of
-the hosted reference; and [Prior art](../explanation/prior-art.md) links the
-documentation and source it cites. Every such link is
-to a whole page, never to a heading — a fragment across the boundary is checked by
-nothing on either side, and a heading renamed there would rot here silently either way.
-
-The validator and the offline link checker both skip an `https://` target, so nothing in
-`just check` resolves them. `just check-links-online` does, by hand and monthly.
-
-## Outside the contract
-
-`README.md`, `SECURITY.md`, `CHANGELOG.md`, `AGENTS.md` and `CLAUDE.md` at the repository
-root carry no frontmatter and are not in the manifest. They are still checked by
-markdownlint, `typos` and the link checker. `AGENTS.md` has its own validator; see
-[Agent contract](agent-contract.md).
-
-## Related pages
-
-- [Agent contract](agent-contract.md)
-- [Quality gates](quality-gates.md)
-- [Documentation map](../README.md)
+`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` and `crates/*/README.md` sit
+outside this contract; `markdownlint`, `typos` and `lychee` check them, though nothing
+checks their `#fragment` links. Gate 15 also checks `docs/` SVGs against
+`scripts/diagrams.py` ([Quality gates](quality-gates.md)); prefer Mermaid.

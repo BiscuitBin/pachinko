@@ -3,7 +3,6 @@
   "pages": [
     {"path": "README.md", "title": "Documentation map", "kind": "project", "audience": ["user", "contributor", "maintainer", "operator", "agent"], "canonical_for": ["documentation_navigation"], "requires": []},
 
-    {"path": "project/purpose-and-scope.md", "title": "Purpose and scope", "kind": "project", "audience": ["user", "contributor", "maintainer", "agent"], "canonical_for": ["project_purpose", "project_non_goals"], "requires": []},
     {"path": "project/repository-map.md", "title": "Repository map", "kind": "project", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["repository_layout"], "requires": []},
     {"path": "project/terminology.md", "title": "Terminology", "kind": "project", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["project_terminology"], "requires": []},
 
@@ -18,11 +17,9 @@
 
     {"path": "explanation/architecture.md", "title": "Architecture", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["system_architecture"], "requires": []},
     {"path": "explanation/tick-order.md", "title": "Tick order", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["tick_order"], "requires": []},
-    {"path": "explanation/layering.md", "title": "Layering and dependency direction", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["dependency_boundaries"], "requires": []},
     {"path": "explanation/specifications.md", "title": "Specifications", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["specification_model"], "requires": []},
     {"path": "explanation/prior-art.md", "title": "Prior art", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["prior_art"], "requires": []},
     {"path": "explanation/security-model.md", "title": "Security model", "kind": "explanation", "audience": ["user", "contributor", "maintainer", "operator", "agent"], "canonical_for": ["security_model"], "requires": []},
-    {"path": "explanation/quality-philosophy.md", "title": "Quality philosophy", "kind": "explanation", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["quality_philosophy"], "requires": []},
 
     {"path": "reference/commands.md", "title": "Commands", "kind": "reference", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["command_reference"], "requires": []},
     {"path": "reference/configuration.md", "title": "Configuration", "kind": "reference", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["configuration_reference"], "requires": []},
@@ -31,7 +28,6 @@
     {"path": "reference/documentation-contract.md", "title": "Documentation contract", "kind": "reference", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["documentation_contract"], "requires": []},
     {"path": "reference/agent-contract.md", "title": "Agent contract", "kind": "reference", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["agent_contract"], "requires": []},
     {"path": "reference/http-api.md", "title": "HTTP API", "kind": "reference", "audience": ["user", "contributor", "maintainer", "operator", "agent"], "canonical_for": ["http_api"], "requires": []},
-    {"path": "reference/api.md", "title": "API reference", "kind": "reference", "audience": ["user", "contributor", "maintainer", "agent"], "canonical_for": ["api_reference"], "requires": []},
 
     {"path": "operations/maintenance.md", "title": "Maintenance", "kind": "operations", "audience": ["maintainer", "operator", "agent"], "canonical_for": ["maintenance_routine"], "requires": []},
     {"path": "operations/troubleshooting.md", "title": "Troubleshooting", "kind": "operations", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["troubleshooting"], "requires": []},

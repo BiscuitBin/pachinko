@@ -18,11 +18,10 @@ extend-exclude = [
 # "mis-" as a hyphenated prefix (mis-wired, mis-asserting) reads as the
 # fragment "mis", which the checker's dictionary mistakes for "miss"/"mist".
 mis = "mis"
-# docs/reference/configuration.md names "als", and the Apache Iggy reports name Alloy's
-# ".als" files; the checker's dictionary rewrites it to "also".
+# The Apache Iggy reports name Alloy's ".als" files; the checker's dictionary
+# rewrites it to "also".
 als = "als"
-# docs/reference/configuration.md still names "ede" as the word once added for
-# 097ede1; commit ids now pass via extend-ignore-re.
+# Once added for commit 097ede1; commit ids now pass via extend-ignore-re.
 ede = "ede"
 
 [default]

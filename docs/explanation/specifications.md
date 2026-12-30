@@ -8,88 +8,37 @@ requires: []
 
 # Specifications
 
-The specifications under `docs/specs/` decide what libpachinko and pachinko do.
-Behaviour is written down in Allium before it is built. The handbook, code and tests
-answer to those specifications; when they disagree, the specification wins.
-[Decision 0002](../decisions/0002-specs-are-the-source-of-truth.md) records that choice.
+The Allium specification in [`docs/specs/pachinko.allium`](../specs/pachinko.allium)
+decides what `libpachinko` and `pachinko` do, and it wins whenever code, handbook or tests
+disagree with it ([decision 0002](../decisions/0002-specs-are-the-source-of-truth.md)).
 
-The procedure is in [Work with the specifications](../how-to/work-with-the-specs.md).
-This page explains why.
+```mermaid
+flowchart LR
+    Q["Open question"] --> D["Maintainer decision"]
+    D --> S["Specification"]
+    S --> T["Tests from clauses"]
+    T --> C["Code"]
+    Q --x|never answer in code| C
+```
 
-## What a specification is for
+A clean checker run confirms only that a module is well formed. Tests derived from its
+clauses and code review verify that the code matches it
+([decision 0025](../decisions/0025-caller-contract.md)).
 
-A rule left to prose or implicit in code can drift as implementations change.
-Stating its trigger, guards and outcomes makes the required behaviour explicit,
-and gives tests something independent of the implementation to assert. Named
-invariants and surface guarantees likewise describe obligations an implementation
-must satisfy.
+## Open questions
 
-Passing a syntax check alone does not prove that the code fulfils those obligations.
-Tests derived from the clauses and reviews of the implementation establish that
-connection. A change in intended behaviour starts with the specification and carries
-its tests and implementation with it.
+An `open question` marks a product decision absent from the specification. Leave it
+unanswered in code; a change that uncovers a new gap adds an `open question`.
 
-## What exists today
+Two questions remain open in [`pachinko.allium`](../specs/pachinko.allium): question 2 on
+reading the superseded and dead-letter queues, and question 6 on new pockets going first.
+The maintainer has ruled on both in
+[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), with details
+still undecided, and each line stays until its code lands.
 
-There is one module, `pachinko.allium`, the root. It specifies the queue domain
-elicited from the maintainer on 2026-10-30: publishers publish records into pockets,
-one record per key, and a higher rank supersedes in place; a consumer leases one
-pocket at a time, pulls its oldest records in bounded batches, and acks, nacks,
-renews or releases; a lease that lapses frees the pocket's records, and consecutive
-lapses park the pocket until a publish revives it; superseded records and dead
-letters stay visible until they decay. It imports nothing, and
-[Terminology](../project/terminology.md) holds its words.
+## Boundaries
 
-Both crates are stubs until the MVP is built from the root
-([decision 0037](../decisions/0037-clean-slate.md)). Empty diagnostics and findings say
-the module is valid, not that the code does any of it: tests derived from its clauses
-prove an implementation, each tagged `// obligation:` or `scenario:` with the clause it
-proves, and [Testing](../reference/testing.md) keeps the scenario catalog as design
-input. A change to the root updates those obligations as the MVP is built. Behaviour that
-outgrows the root's Scope goes in a module it imports, with explicit boundaries so that
-each behaviour has an owner.
-
-## Open questions are a feature
-
-An `open question` records a product decision nobody has made yet. An unwritten
-gap is easily filled by whoever writes the code first; a written one stays visible
-until someone entitled to decide answers it.
-
-The root carries two: who reads the superseded and dead-letter queues, and a pocket
-jumping the queue. Both mark decisions the maintainer declined to make in the
-elicitation and has since ruled on
-([decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md)); each adds
-behaviour no implementation has, so its line stays until the change that lands it with
-its code and tests. Nine
-numbers are closed, and the surviving questions keep theirs. The eighth, a consumer's action processed after its lease's time has passed
-but before the lapse, was closed by
-[decision 0019](../decisions/0019-service-runtime-tokio-and-http.md): such an action
-succeeds. The maintainer closed questions 9 and 10 on 2026-11-13, a key published
-again under the lease that acked or nacked it and a supersede shedding the version a
-consumer still holds, by keeping a record held until its lease ends
-([decision 0020](../decisions/0020-held-set-until-lease-ends.md) records why). On
-2026-11-16 they closed question 11, a gap the wave's code review exposed: a stale
-publish does not touch its pocket, so it no longer revives a parked one. The same day they closed
-question 1: an equal-rank publish is rejected, as the rules had read it. On 2026-11-23
-they closed questions 5 and 7, an adaptive lease TTL and reviving a parked pocket other
-than by a publish: `lease_ttl` stays one fixed value, and only a publish revives a
-parked pocket. On 2026-11-24 they closed questions 3 and 4, capacity beyond shedding the
-decaying queues and routing by pool or priority: superseded records are removed first
-and dead letters after them, oldest first, with no record removed or bounded and no
-publish refused, and pools and classes run as separate deployments. Where the
-rules' reading matters meanwhile, the question says what it is, and no code answers
-one. A change that reaches an unanswered decision adds a question rather than guessing.
-A low count is normal for a settled module, but it is not a reason to hide uncertainty.
-
-## What a specification is not
-
-A specification does not choose a programming language, framework, storage
-mechanism or layout. It states what any implementation must satisfy.
-`AGENTS.md` governs how this repository builds that implementation, including the
-library's effects boundary and the quality gate.
-
-## Related pages
-
-- [Work with the specifications](../how-to/work-with-the-specs.md)
-- [Decision 0002](../decisions/0002-specs-are-the-source-of-truth.md)
-- [Decision 0037](../decisions/0037-clean-slate.md)
+A specification leaves out programming language, framework, storage, transport and
+layout. [`AGENTS.md`](../../AGENTS.md) decides how this repository builds the code.
+Behaviour outside the root module's scope belongs in a new module that it imports; see
+[Work with the specifications](../how-to/work-with-the-specs.md).
