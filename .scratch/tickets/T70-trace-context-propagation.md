@@ -275,7 +275,7 @@ reopens Decision `0033`):
 
 ### Risks (`CONVENTIONS.md` §13)
 
-- **Specification moves first (`AGENTS.md` invariant 1).** Trial the one-unit wording at
+- **Specification moves first (`AGENTS.md`).** Trial the one-unit wording at
   step 1 and stop if the Allium checker rejects it or requires a new field.
 - **Toolchain shadowing (`CONVENTIONS.md` §13).** Put `$HOME/.cargo/bin` ahead of `.pixi`
   on `PATH` before `just initialize` and `just check-toolchain`.

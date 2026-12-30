@@ -28,7 +28,8 @@ as required reviewer. Otherwise the first run creates it unprotected and publish
 approval.
 
 `cargo release` needs the network even for a dry run or a tag, because it looks up the
-crates.io index although nothing is published. Ask before running it.
+crates.io index although nothing is published. Ask before running it. The pinned
+`cargo-release` is in `.tools/bin`, so first run `export PATH="$PWD/.tools/bin:$PATH"`.
 
 1. On branch `release/<crate>-v<version>`, with release notes committed, run
    `cargo release patch -p <crate> --no-tag --execute`. For the first release, omit

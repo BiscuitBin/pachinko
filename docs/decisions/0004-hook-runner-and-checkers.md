@@ -29,8 +29,7 @@ installer and runner, and the secret-scanner wrapper. The agent-contract checker
 
 ## Consequences
 
-This repository runs the same quality gate as sibling projects, and checker updates arrive
-as pin moves. Rust contributors must install a Python toolchain, which
+The shared checks match those of sibling projects, and their updates arrive as pin moves. Rust contributors must install a Python toolchain, which
 [decision 0011](0011-tool-manager.md) manages through pixi.
 
 Revisit if `biscuit-games-tooling` moves its checkers out of Python.

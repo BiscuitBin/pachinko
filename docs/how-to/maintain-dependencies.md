@@ -9,7 +9,7 @@ requires: []
 # Maintain dependencies
 
 This page owns how a pin moves. [Configuration](../reference/configuration.md) lists which
-pins move together, and [Maintenance](../operations/maintenance.md) sets the cadence.
+pins move together.
 
 ## Crates and lockfiles
 
@@ -51,7 +51,7 @@ This is needed by hand for `lychee`, which Renovate skips.
 
 Before moving the `biscuit-games-tooling` tag in `pyproject.toml`, read that package's
 `CHANGELOG.md`; then run the whole `just check` before committing. The package holds the
-gate runner, every validator and the Allium binary pin, so a new release can fail a tree
+gate runner, the docs validator and the Allium binary pin, so a new release can fail a tree
 that passed, and the commit hooks do not run the whole gate. When the Allium version
 moves, delete each `allium-ignore` line and confirm that `just check-specs` fails before
 putting it back.

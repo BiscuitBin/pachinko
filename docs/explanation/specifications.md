@@ -39,6 +39,7 @@ still undecided, and each line stays until its code lands.
 ## Boundaries
 
 A specification leaves out programming language, framework, storage, transport and
-layout. [`AGENTS.md`](../../AGENTS.md) decides how this repository builds the code.
+layout. [Decisions](../decisions/README.md) and [Quality gates](../reference/quality-gates.md)
+govern how this repository builds the code.
 Behaviour outside the root module's scope belongs in a new module that it imports; see
 [Work with the specifications](../how-to/work-with-the-specs.md).

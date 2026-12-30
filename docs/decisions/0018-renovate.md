@@ -36,7 +36,7 @@ Dependabot because it cannot read a `pixi` manifest or our one-line pins.
 | --- | --- |
 | Lockfiles and grouped pins stay current with human review | Good |
 | Mend holds organisation-wide write permissions listed in [Security model](../explanation/security-model.md) | Bad |
-| Three pins stay manual; [Maintain dependencies](../how-to/maintain-dependencies.md) lists them | Neutral |
+| Three pins stay manual: `lychee`, the Allium binary and `requires-python` | Neutral |
 
 Revisit if the app's permissions change, Mend's service ends, Renovate stops relocking
 `pixi.lock`, or the Rust Docker image tags stop.

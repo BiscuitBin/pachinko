@@ -80,7 +80,8 @@ Neither crate reads environment variables. These variables change what a develop
 | `RUSTFLAGS` | A lint cap makes gate 8 fail |
 
 - `Justfile` recipes put `.pixi/envs/default/bin` then `.tools/bin` first on `PATH`.
-  Your shell does not, so use a recipe or `pixi run --frozen`.
+  Your shell does not, so use a recipe, `pixi run --frozen` for a tool in `.pixi`, or the
+  path `.tools/bin/<tool>`.
 - `_typos.toml` is the only typos config; `[tool.typos]` is ignored.
 - A figure from a specification's `config` block appears once in code as a constant of
   the same name with a test; new figures belong in the specification first.

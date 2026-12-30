@@ -111,7 +111,8 @@ lock-check:
     pixi lock --check --offline --dry-run || { printf '%s\n' 'stale lock: run just lock; cold cache: run just sync' >&2; exit 1; }
 
 # The shim, then every hook environment (seven clones; Go under prek's cache;
-# the ripsecrets build with the machine's rustup and the pinned toolchain), so
+# the ripsecrets build with the machine's rustup and the pinned toolchain, which
+# fails if PREK_HOME is inside this checkout, a Cargo workspace), so
 # that `just check` never fetches. lychee is `language: script` and downloads
 # its binary at first run, not at prepare, so it is run once here on one
 # Markdown file; its exit status is lint's business, not this recipe's. Its
@@ -169,7 +170,7 @@ test *args:
 test-doc:
     cargo test --doc --workspace --all-features --locked
 
-# Gate 20: every doctest with default features. libpachinko has no default
+# Every doctest with default features. libpachinko has no default
 # features, so this is the build a user of the crate gets, and a doc example that
 # needs `testing` must guard its lines with `# #[cfg(feature = "testing")]`.
 # Each package runs on its own, so a sibling's dev-dependency features cannot
@@ -221,7 +222,7 @@ semver baseline="": lock-check
     printf 'semver: libpachinko baseline %s\n' "$baseline"
     CARGO_NET_OFFLINE=true cargo semver-checks -p libpachinko --baseline-rev "$baseline"
 
-# Gate 19: snapshots match, and every .snap file is referenced by a test.
+# Snapshots match, and every .snap file is referenced by a test.
 # Run the whole suite so the orphan check sees every reference. --check and
 # INSTA_UPDATE=no fail mismatches without writing pending files.
 # cargo-insta 1.49.0 forwards trailing options as test arguments, so nextest

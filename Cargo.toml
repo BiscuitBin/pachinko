@@ -28,18 +28,18 @@ push = false
 # `deny` entries are the exceptions, each saying why it cannot wait for the gate, and
 # the one `allow` at the end turns a lint off.
 [workspace.lints.rust]
-# Invariant 4: no unsafe code in any crate. `forbid`, so no attribute can lower it.
+# No unsafe code in any crate. `forbid`, so no attribute can lower it.
 unsafe_code = "forbid"
 # Identifiers stay ASCII so every name can be typed and searched; `forbid` because no
 # crate here has a reason to need an exception.
 non_ascii_idents = "forbid"
 # Every public item is documented; `just doc` builds the API reference from it.
 missing_docs = "warn"
-# Invariant 3: public types are `Debug`.
+# Public types are `Debug`.
 missing_debug_implementations = "warn"
 # A group, so `priority = -1` lets a single lint inside it be set apart.
 rust_2018_idioms = { level = "warn", priority = -1 }
-# The public surface is what invariant 3 governs, so it is stated, never accidental:
+# `just public-api` checks the public surface, so it is stated, never accidental:
 # no `pub` item that cannot be reached, no reachable type that cannot be named.
 unreachable_pub = "warn"
 unnameable_types = "warn"
@@ -85,14 +85,14 @@ unimplemented = "warn"
 dbg_macro = "warn"
 print_stdout = "warn"
 print_stderr = "warn"
-# Invariant 3: public enums and structs are `#[non_exhaustive]`.
+# Public enums and structs are `#[non_exhaustive]`.
 exhaustive_enums = "warn"
 exhaustive_structs = "warn"
-# Invariant 6: a lint is silenced only by `#[expect(lint, reason = "...")]`, which
+# A lint is silenced only by `#[expect(lint, reason = "...")]`, which
 # fails once the lint stops firing, never by `allow`. The gate rejects an outer
 # `#[allow]` and any `allow` without a reason; an inner
-# `#![allow(..., reason = "...")]` passes both lints, so review enforces the
-# invariant for that form.
+# `#![allow(..., reason = "...")]` passes both lints, so the `no-allow-attributes`
+# hook rejects that form.
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 # Layout: unit tests sit in a `#[cfg(test)]` module, and a module with children is

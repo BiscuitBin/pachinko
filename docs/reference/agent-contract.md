@@ -12,8 +12,9 @@ requires: []
 `just check-agents` and the `validate-agents` hook. [`AGENTS.md`](../../AGENTS.md) is the
 sole instruction file (at most 300 words), [`CLAUDE.md`](../../CLAUDE.md) contains only
 `@AGENTS.md`, and second instruction files are forbidden. Every `just` recipe named in
-documentation must exist, every public `Justfile` recipe requires `[doc]` and one primary
-`[group]`, and every path in `AGENTS.md` must exist.
+`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, the skills or the handbook outside
+`docs/decisions/` must exist, every public `Justfile` recipe requires `[doc]` and one primary
+`[group]`, and every path in `AGENTS.md` must exist or be ignored by Git.
 
 ## What a bridge must be
 

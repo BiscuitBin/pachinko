@@ -36,6 +36,9 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
 
 - **Contradictory guards.** A green `just analyse-specs` does not prove that a guard can
   hold: contradictory bounds pass.
+- **Nested creations.** Write each `.created(...)` as its own statement. Nested in another
+  creation's field, it is invisible to the checker, which then reports a status as never
+  assigned. Do not waive that report.
 - **Unused-field diagnostics.** `allium.field.unused` counts uses inside the declaring
   module only, and misses a use inside a projection's `where`; answer it with an
   invariant that states something true about the field.

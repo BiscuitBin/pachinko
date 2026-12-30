@@ -37,7 +37,7 @@ Run `just test`, the gate your change touches, `just fix`, then `just check`. Ru
 | Topic | Owner |
 | --- | --- |
 | Behaviour | [`docs/specs/pachinko.allium`](docs/specs/pachinko.allium), which wins over the code |
-| Build and agent rules | [`AGENTS.md`](AGENTS.md) |
+| Agent rules | [`AGENTS.md`](AGENTS.md) |
 | Architecture rationale | [Architecture decisions](docs/decisions/README.md) |
 | Quality checks | [Quality gates](docs/reference/quality-gates.md) |
 

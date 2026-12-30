@@ -2,14 +2,15 @@
 
 This document states the shared rules every ticket under `.scratch/tickets/` obeys. Where
 a ticket and this document disagree, this document wins and the ticket is corrected.
+The section numbers have gaps because tickets cite them by number.
 
 ## 11. Rules for tickets and lanes
 
 - **Pickup.** Start a ticket from `main`, in its own worktree on its `branch:` name, only
   after every ticket in `depends_on` has merged. Run `just initialize` in the new
   worktree; picking up a ticket authorises that network step.
-- **Files touched.** Change only files the ticket lists. Hand back anything outside that
-  list.
+- **Files touched.** Change only files the ticket lists, plus its own `status:` and
+  hand-back notes. Hand back anything else.
 - **Lockfiles.** After a rebase or merge, regenerate `Cargo.lock` and `pixi.lock`; never
   merge them by hand.
 - **Self-contained.** Write a ticket for a reader with no context. Never cite a chat,
@@ -28,8 +29,8 @@ a ticket and this document disagree, this document wins and the ticket is correc
 
 ## 13. Risks
 
-- **Toolchain shadowing.** Put `$HOME/.cargo/bin` ahead of `.pixi` on `PATH`; `pixi`'s
-  Rust shadows `rustup` otherwise, and `just check-toolchain` fails.
+- **Toolchain shadowing.** Put `~/.cargo/bin` ahead of `~/.pixi/bin` on `PATH`. A Rust
+  installed with `pixi global` shadows `rustup` otherwise, and `just check-toolchain` fails.
 
 ## 14. Adversarial review
 
@@ -39,7 +40,8 @@ same harness if the other is missing. Give them the ticket, this document and th
 not the author's reasoning.
 
 - **Lenses.** `conformance` checks the diff against the ticket; `breakage` looks for how
-  the checks could pass while the claim is false. Write findings and verdicts under
+  the checks could pass while the claim is false. Reviewers return their findings in
+  their final message, and the author saves findings and verdicts under
   `ai_tmp/review/<id>-<n>/` (where `<n>` counts checkpoints from 1; a second round adds
   `-2`).
 - **Triage and apply.** Agents that neither wrote the change nor reviewed it judge each
