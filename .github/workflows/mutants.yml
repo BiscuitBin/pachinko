@@ -2,8 +2,9 @@ name: Mutants
 
 # Mutation testing is a report, not a gate: a mutant that survives is a
 # finding for a person, and the run grows with the crate. So this is never a
-# required check, never in ci.yml's `check` needs, and never on a pull
-# request. A red run means a mutant survived; the artefact says which.
+# required check, never in `REQUIRED_JOBS` in scripts/wait_ci_jobs.py, and
+# never on a pull request. A red run means a mutant survived; the artefact says
+# which.
 
 on:
   schedule:

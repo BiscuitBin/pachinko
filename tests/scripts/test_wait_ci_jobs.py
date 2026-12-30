@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
+import urllib.error
+import urllib.request
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -292,6 +296,61 @@ class WaitCiJobsTests(unittest.TestCase):
         self.assertEqual(set(parsed), {"lint", "extra"})
         self.assertTrue(parsed["lint"]["has_needs"])
         self.assertFalse(parsed["extra"]["has_needs"])
+
+    def test_http_fetcher_wraps_incomplete_read_and_transport_errors(self) -> None:
+        fetcher = wait_ci_jobs.make_http_fetcher("test-token")
+
+        class FakeResponse:
+            def __init__(self, body: bytes | Exception) -> None:
+                self._body = body
+
+            def __enter__(self) -> FakeResponse:
+                return self
+
+            def __exit__(self, *_exc: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                if isinstance(self._body, Exception):
+                    raise self._body
+                return self._body
+
+        # Happy path passes auth headers and returns response bytes.
+        seen_req: list[tuple[urllib.request.Request, float]] = []
+
+        def ok_urlopen(req: urllib.request.Request, *, timeout: float) -> FakeResponse:
+            seen_req.append((req, timeout))
+            return FakeResponse(b'{"total_count": 0, "jobs": []}')
+
+        with mock.patch("urllib.request.urlopen", side_effect=ok_urlopen):
+            data = fetcher("https://api.github.test/jobs")
+        self.assertEqual(data, b'{"total_count": 0, "jobs": []}')
+        req_obj, timeout_val = seen_req[0]
+        self.assertEqual(req_obj.get_header("Authorization"), "Bearer test-token")
+        self.assertEqual(timeout_val, wait_ci_jobs.REQUEST_TIMEOUT_SECONDS)
+
+        # IncompleteRead during resp.read() raises ApiError and retries cleanly in wait_for_jobs.
+        responses = [
+            FakeResponse(http.client.IncompleteRead(b"partial")),
+            FakeResponse(encode_payload([job("lint"), job("image")])),
+        ]
+        with mock.patch("urllib.request.urlopen", side_effect=responses):
+            ok, detail, clock = self._wait(fetcher, deadline=10.0)
+        self.assertTrue(ok, detail)
+        self.assertEqual(clock.sleeps, [1.0])
+
+        # Other HTTPException / URLError / TimeoutError / OSError failures become ApiError.
+        for exc in (
+            http.client.IncompleteRead(b""),
+            http.client.RemoteDisconnected("closed"),
+            urllib.error.URLError("dns failure"),
+            TimeoutError("timed out"),
+            OSError("connection reset"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                with mock.patch("urllib.request.urlopen", side_effect=exc):
+                    with self.assertRaises(wait_ci_jobs.ApiError):
+                        fetcher("https://api.github.test/jobs")
 
 
 if __name__ == "__main__":

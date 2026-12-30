@@ -41,11 +41,16 @@ with no `needs` and no separate aggregator job: `image`, `lint`, and `check`.
   no gate job uses `needs`. Any non-success conclusion fails immediately; API errors,
   invalid `run_attempt` values, incomplete pages, or missing jobs retry until the deadline
   and then fail.
-- Only `check` receives `actions: read`. Its token is passed only to the `install-tools`
-  cache-miss step and to the final wait step. No other job receives `actions: read`.
+- Only `check` receives `actions: read`. Besides `actions/checkout` (which receives the
+  default token and does not keep it because `persist-credentials: false`), its token is
+  passed only to the `install-tools` cache-miss step and to the final wait step. No other
+  job receives `actions: read`.
 - `lint` skips `fmt-check` and `deps-unused` (which run in `check`) so `lint` needs no
   Rust toolchain, keeps `PREK_HOME` in `/dev/shm`, and runs the pre-commit hooks alongside
-  the script unit tests. `image` moves Docker storage onto `tmpfs`.
+  the script unit tests. `image` moves Docker storage onto `tmpfs` and reuses the final
+  image's layers saved from `main` with `mode=min` (scope `image-min`), rather than
+  `mode=max`, because a partial match under `mode=max` fetched the 292 MB base image from
+  GitHub's cache more slowly than pulling it from Docker Hub.
 
 ## Consequences
 
@@ -56,3 +61,4 @@ with no `needs` and no separate aggregator job: `image`, `lint`, and `check`.
 | `check` needs `actions: read` so it can query the attempt jobs API | Neutral |
 | Relies on the GitHub Actions jobs API and its 1,000 requests/hour token limit, bounded by the 1 s / 5 s polling cadence | Neutral |
 | `check` holds its runner while waiting if a sibling job finishes later, and fails if the API is unreachable past the deadline | Bad |
+| Re-running one sibling job alone is expected not to re-run `check` because `check` has no `needs` (not triggered in testing); a green `check` could stand beside a failed single-job rerun or stay red after a flaky sibling passes, so use "Re-run failed jobs" or "Re-run all jobs" | Bad |

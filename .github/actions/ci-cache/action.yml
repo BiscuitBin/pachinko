@@ -108,6 +108,16 @@ runs:
         sh scripts/ci-toolchain.sh prune
         sh scripts/ci-toolchain.sh verify
 
+    # Reuse the shared .tools cache (populated by main, semver, and pages) on a
+    # check archive miss so a pixi.lock change does not recompile rustqual when
+    # tools.txt and tools-source.txt did not move. `just install-tools` still
+    # runs right after and skips matching versions.
+    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'check'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tools
+        key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ hashFiles('tools.txt', 'tools-source.txt') }}
+
     - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'check'
       shell: sh
       env:

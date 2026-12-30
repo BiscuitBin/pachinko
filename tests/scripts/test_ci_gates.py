@@ -106,6 +106,68 @@ def extract_precommit_hook_entries(cfg_text: str) -> dict[str, str]:
     return entries
 
 
+def extract_justfile_recipe_body(justfile_text: str, recipe_name: str) -> list[str]:
+    """Return non-empty, non-comment command lines from a recipe in Justfile."""
+    header_re = re.compile(rf"^{re.escape(recipe_name)}(?:\s+[^:]*)?:(?!=)")
+    lines = justfile_text.splitlines()
+    for idx, line in enumerate(lines):
+        if header_re.match(line):
+            body: list[str] = []
+            for next_line in lines[idx + 1 :]:
+                if not next_line.strip():
+                    continue
+                if not next_line[0].isspace():
+                    break
+                stripped = next_line.strip()
+                if stripped.startswith("#"):
+                    continue
+                body.append(stripped)
+            return body
+    raise AssertionError(f"recipe '{recipe_name}' not found in Justfile")
+
+
+EXPECTED_INDIRECT_RECIPE_BODIES: dict[str, list[str]] = {
+    "toml-check": [
+        "taplo fmt --check",
+        "taplo lint",
+    ],
+    "test-doc": [
+        "cargo test --doc --workspace --all-features --locked",
+    ],
+    "check-docs": [
+        "prek run --all-files markdownlint-cli2 typos lychee",
+        "bg-validate-docs",
+        "python scripts/diagrams.py --check",
+    ],
+    "check-agents": [
+        "python -B -m unittest discover -s tests/scripts",
+        "python -B scripts/check_agents.py",
+    ],
+    "check-specs": [
+        "set -eu",
+        "fmt=text",
+        'if [ "${GITHUB_ACTIONS:-}" = "true" ]; then',
+        "fmt=github",
+        "fi",
+        'alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/',
+        "python -B scripts/check_specs.py",
+    ],
+}
+
+
+def verify_indirect_recipe_bodies(justfile_text: str) -> list[str]:
+    """Return failure messages if any indirectly covered Justfile recipe changed."""
+    errors: list[str] = []
+    for recipe, expected in EXPECTED_INDIRECT_RECIPE_BODIES.items():
+        actual = extract_justfile_recipe_body(justfile_text, recipe)
+        if actual != expected:
+            errors.append(
+                f"Justfile recipe '{recipe}' changed ({actual!r} != {expected!r}); "
+                "update CI so the new or changed command runs there, then update EXPECTED_INDIRECT_RECIPE_BODIES"
+            )
+    return errors
+
+
 class CiGatesTests(unittest.TestCase):
     def test_unknown_and_empty_track_fail(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
@@ -298,6 +360,37 @@ class CiGatesTests(unittest.TestCase):
             "check-agents": {"validate-agents"},
             "check-specs": {"check-specs"},
         }
+        self.assertEqual(set(EXPECTED_INDIRECT_RECIPE_BODIES), set(indirect_hooks) | {"test-doc"})
+
+        justfile_text = JUSTFILE.read_text(encoding="utf-8")
+        body_errors = verify_indirect_recipe_bodies(justfile_text)
+        self.assertEqual(body_errors, [], "\n".join(body_errors))
+
+        # Negative control: adding a command to any indirectly covered recipe fails with an update-CI message,
+        # while a comment line is ignored.
+        for recipe in sorted(EXPECTED_INDIRECT_RECIPE_BODIES):
+            with self.subTest(mutated_recipe=recipe):
+                mutated = re.sub(
+                    rf"(^{re.escape(recipe)}(?:\s+[^:]*)?:(?!=).*$)",
+                    r"\1\n    # harmless comment\n    echo unverified-extra-check",
+                    justfile_text,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+                self.assertNotEqual(mutated, justfile_text)
+                mutated_errors = verify_indirect_recipe_bodies(mutated)
+                self.assertEqual(len(mutated_errors), 1, mutated_errors)
+                self.assertIn(recipe, mutated_errors[0])
+                self.assertIn("update CI", mutated_errors[0])
+
+                comment_only = re.sub(
+                    rf"(^{re.escape(recipe)}(?:\s+[^:]*)?:(?!=).*$)",
+                    r"\1\n    # harmless comment",
+                    justfile_text,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+                self.assertEqual(verify_indirect_recipe_bodies(comment_only), [])
 
         ci_cache_action = (REPO_ROOT / ".github" / "actions" / "ci-cache" / "action.yml").read_text(encoding="utf-8")
         for recipe in recipes:
@@ -313,7 +406,10 @@ class CiGatesTests(unittest.TestCase):
                     self.assertTrue(skipped_in_lint.issubset(ci_gates.get("check", set())))
                 elif recipe == "test-doc":
                     self.assertIn("test", ci_gates.get("check", set()))
-                    self.assertIn("cargo test --doc", JUSTFILE.read_text(encoding="utf-8"))
+                    self.assertIn(
+                        "cargo test --doc --workspace --all-features --locked",
+                        extract_justfile_recipe_body(justfile_text, "test"),
+                    )
                 elif recipe in indirect_hooks:
                     self.assertTrue(
                         indirect_hooks[recipe].issubset(hooks_run_in_lint),

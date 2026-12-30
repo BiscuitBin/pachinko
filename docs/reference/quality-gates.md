@@ -108,7 +108,10 @@ at once; API errors, truncated pages, wrong attempt numbers, or missing jobs ret
 the deadline and then fail.
 [`tests/scripts/test_wait_ci_jobs.py`](../../tests/scripts/test_wait_ci_jobs.py) fails
 unless every job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) is listed
-in `REQUIRED_JOBS` or `EXEMPT_JOBS` and no gate job uses `needs`.
+in `REQUIRED_JOBS` or `EXEMPT_JOBS` and no gate job uses `needs`. Always use "Re-run
+failed jobs" or "Re-run all jobs", never a single job: because `check` has no `needs`,
+re-running one sibling job alone is expected not to re-run `check` (not triggered in
+testing).
 
 `check` runs `Swatinem/rust-cache` and `cargo fetch --locked` only when `Cargo.lock`
 contains a `source =` line, so both switch on automatically when the first external

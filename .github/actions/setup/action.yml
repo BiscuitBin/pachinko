@@ -8,14 +8,14 @@ description: >-
 inputs:
   cache-key:
     description: >-
-      Shared key for the cargo cache, one per job, so that an instrumented
-      coverage build never restores over a plain one.
+      Shared key for the cargo cache, one per job, so different workflows keep
+      separate cargo caches.
     required: true
   pixi-only:
     description: >-
       Install only pixi, skipping PREK_HOME, the toolchain, cargo cache, .tools
-      cache, prek cache, and installers. Used by CI jobs that manage their own
-      separate caches.
+      cache, prek cache, and installers. Used by .github/actions/ci-cache on a
+      cache miss.
     required: false
     default: 'false'
 
@@ -91,9 +91,9 @@ runs:
       run: just sync
       shell: bash
     # The seven hook clones, the Go, Node and rustup toolchains and the
-    # ripsecrets build, which every gate job would otherwise fetch again.
-    # Keyed on both hook configs and on pixi.lock, which pins prek; saved on
-    # any branch, like .tools.
+    # ripsecrets build, which workflows using this full setup would otherwise
+    # fetch again. Keyed on both hook configs and on pixi.lock, which pins
+    # prek; saved on any branch, like .tools.
     - if: inputs.pixi-only != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

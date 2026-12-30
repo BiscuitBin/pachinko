@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+import http.client
 import json
 import os
 import sys
@@ -56,7 +57,7 @@ def make_http_fetcher(token: str) -> Fetcher:
         try:
             with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
                 return resp.read()
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
             raise ApiError(f"request failed for {url}: {exc}") from exc
 
     return fetch

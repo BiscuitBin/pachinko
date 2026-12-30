@@ -54,9 +54,11 @@ or idle timeouts. That gap is open.
 | `release.yml` verify | `contents: read` | Yes (`just check`) |
 | `release.yml` publish (`release` environment) | `contents: write` | Checks out verified commit; no build tool ([decision 0016](../decisions/0016-release-process.md)) |
 
-The `check` job passes its token only to the `install-tools` cache-miss step and to its
-final `scripts/wait_ci_jobs.py` step; no other CI job receives `actions: read`. The release
-publish job fetches the tag again and refuses to publish if it moved since `verify` ran.
+Besides `actions/checkout` (which receives the default token and does not keep it because
+`persist-credentials: false`), the `check` job passes its token only to the `install-tools`
+cache-miss step and to its final `scripts/wait_ci_jobs.py` step; no other CI job receives
+`actions: read`. The release publish job fetches the tag again and refuses to publish if it
+moved since `verify` ran.
 
 ## Supply chain and build limits
 
