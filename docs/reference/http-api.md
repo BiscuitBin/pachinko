@@ -24,7 +24,7 @@ Every field is required unless marked optional.
 | `PUT /records/{*name}` (`pocket_key/record_key`) | `rank`, `payload`, optional `trace_context` | `200` `{"outcome": "created"}`, `new_key`, `superseded` or `stale` |
 | `POST /records` | `{"records": [row, ...]}`; row: `pocket_key`, `record_key`, `rank`, `payload`, optional `trace_context` | `200` `{"outcomes": [...]}` in row order: the four above or `equal_rank` |
 | `POST /consumers/{consumer_id}/pull` | `limit` | `200` batch, `{"outcome": "no_pocket"}` or `{"outcome": "nothing_claimed"}` |
-| `GET /consumers/{consumer_id}/lease` | None | `200` lease; `204`, no body, when holding none |
+| `GET /consumers/{consumer_id}/lease` | None | `200` lease; `204`, no body, when holding none (including an id never seen before) |
 | `POST /leases/{lease_id}/ack` and `/nack` | `consumer_id`, `pocket_key`, `record_key` | `200` `{"expires_at": ms}` |
 | `POST /leases/{lease_id}/renew` | `consumer_id` | `200` `{"expires_at": ms}` |
 | `POST /leases/{lease_id}/release` | `consumer_id` | `200` `{"pocket": "queued" or "idle", "lease_id": "..."}` (ended lease) |
@@ -84,6 +84,8 @@ name checks report broken rules.
 
 ### Names in the PUT path
 
+![A PUT path splits at its last literal slash into pocket_key and record_key.](http-api/record-path.svg)
+
 | Path after `/records/` | `pocket_key` | `record_key` |
 | --- | --- | --- |
 | `my-bucket/2026/receipt.pdf` | `my-bucket/2026` | `receipt.pdf` |
@@ -91,11 +93,10 @@ name checks report broken rules.
 | `a/x%2Fy` | `400`: encoded slash refused, either case | |
 | `k1` or empty | `400`: both keys required | |
 
-- The service splits on literal `/`, divides `pocket_key` from `record_key` at the last
-  `/`, and ignores any query string. It percent-decodes each segment once strictly,
+- The service ignores any query string and percent-decodes each segment once strictly,
   refusing bad escapes (`%GG`) or non-UTF-8 with `400`.
-- Percent-encode `#`, `?`, `%`, spaces and non-ASCII. An unencoded `#` is cut off as a
-  fragment, silently shortening the name.
+- Percent-encode `#` as `%23`, along with `?`, `%`, spaces and non-ASCII. An unencoded
+  `#` is cut off as a fragment, silently shortening the name.
 - Check names before building URLs: clients and proxies may rewrite `/./` and `/../` to
   another route ([decision 0030](../decisions/0030-record-names-and-put-route.md)).
 - `PUT /records` with no slash answers `405`; `PUT /records/` answers `400` after
@@ -206,19 +207,11 @@ request heads or connection count; put a proxy in front
 
 ### Shutdown
 
-```mermaid
-flowchart TD
-    signal["SIGTERM or SIGINT"] --> stopAccept["/readyz 503; stop accepting at once"]
-    stopAccept -->|grace above 0| drain["In-flight requests: up to --shutdown-grace-ms"]
-    stopAccept -->|grace is 0| stopQueue
-    drain --> stopQueue["Queue stops"]
-    stopQueue --> waitTasks["Remaining tasks: one grace, or 1 s if grace is 0"]
-    waitTasks -->|all ended| cleanExit["Exit 0"]
-    waitTasks -->|overrun| abortExit["Abort remaining tasks and exit"]
-```
+![Timeline of shutdown on SIGTERM or SIGINT across the two grace windows.](http-api/shutdown.svg)
 
-A request still open at exit gets no reply, and the overrun exit status is undecided.
-The queue lives in memory: a restart starts empty and earlier lease ids are inactive.
+The process exits `0` when all tasks end; the exit status after an overrun is undecided.
+A request still open at exit gets no reply. The queue lives in memory: a restart starts
+empty and earlier lease ids are inactive.
 
 ## Not exposed
 

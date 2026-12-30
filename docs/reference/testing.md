@@ -8,36 +8,32 @@ requires: []
 
 # Testing
 
-[AGENTS.md](../../AGENTS.md) and [decision 0009](../decisions/0009-rust-quality-gate.md)
-set where tests live. [Test and debug](../how-to/test-and-debug.md) covers running,
-filtering, coverage and snapshots; [Commands](commands.md) and
-[Quality gates](quality-gates.md) cover recipes, gates and doctests.
-
-Config files own runner and lint rules: [Justfile](../../Justfile) (coverage floor and
-`testing` doctest guards), [.config/nextest.toml](../../.config/nextest.toml),
-[clippy.toml](../../clippy.toml) and [rustqual.toml](../../rustqual.toml). See
-[decision 0003](../decisions/0003-effects-behind-traits.md) and
-[decision 0008](../decisions/0008-std-library.md) for fakes, and
-[decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) for the store
-contract check.
+| Question | Where |
+| --- | --- |
+| Where tests go | [AGENTS.md](../../AGENTS.md), [decision 0009](../decisions/0009-rust-quality-gate.md) |
+| How to run and debug tests | [Test and debug](../how-to/test-and-debug.md), [Commands](commands.md) |
+| What each gate proves | [Quality gates](quality-gates.md), [Justfile](../../Justfile) |
+| Runner and lint settings | [.config/nextest.toml](../../.config/nextest.toml), [clippy.toml](../../clippy.toml), [rustqual.toml](../../rustqual.toml) |
 
 ## Tests from the specifications
 
-`just plan-spec pachinko` prints 286 obligations from the
-[specification](../specs/pachinko.allium) as a base test list. They are suggestions and
-no gate reads them; see [Work with the specifications](../how-to/work-with-the-specs.md).
+`just plan-spec pachinko` prints test obligations from the
+[specification](../specs/pachinko.allium) covering each rule, invariant, transition and
+surface clause. They are a base suggestion list and no gate reads them
+([Work with the specifications](../how-to/work-with-the-specs.md)).
 
-| The planner covers | You write by hand |
-| --- | --- |
-| Rules, invariants, transitions and surface clauses | Every `@guarantee`: refusal names and order, list order, tick order, tick report |
-| | Deadlines: the three rules a tick drives |
-| | What a rule must leave unchanged |
-| | Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `oldest`, `min_by`, `max` |
-| | Boundary values and the order of two outcomes |
-| | Trace context, the wire ([HTTP API](http-api.md)) and the command line |
+The planner emits nothing for these, so write tests by hand:
 
-- Name each test after the clause it proves rather than the function it calls.
-- Break the code to see a new test fail before trusting a passing run.
+- Every `@guarantee`: refusal names and order, list order, tick order, tick report.
+- Deadlines: the three rules a tick drives.
+- What a rule must leave unchanged.
+- Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `oldest`,
+  `min_by`, `max`.
+- Boundary values and the order of two outcomes.
+- Trace context, the wire ([HTTP API](http-api.md)) and the command line.
+
+Name each test after the clause it proves rather than the function it calls. Break the
+code to see a new test fail before trusting a passing run.
 
 ### Queue suite design and scenarios
 
@@ -146,7 +142,7 @@ no gate reads them; see [Work with the specifications](../how-to/work-with-the-s
 
 `just mutants` runs cargo-mutants; see
 [decision 0017](../decisions/0017-mutation-bench-and-fuzz.md) for mutation and benchmark
-policy. Exit `2` means a mutant survived.
+policy.
 
 | Outcome | Meaning | Action |
 | --- | --- | --- |
