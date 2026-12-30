@@ -50,10 +50,11 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0036](0036-work-orders-under-scratch.md) | Work orders under .scratch/ | Accepted |
 | [0037](0037-clean-slate.md) | A clean slate before the MVP | Accepted |
 | [0038](0038-shed-listing-and-new-pocket-first.md) | Shed-queue listing and new pocket first | Accepted |
+| [0039](0039-rules-live-in-checks.md) | Rules live in checks, not prose | Accepted |
 
 Numbers are never reused, and a superseded record is marked, never deleted. Keep a
 record's file name and `canonical_for` value, because other repositories cite them.
-Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0039`.
+Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0040`.
 The earlier, longer texts remain in Git at commit `73e7e2e`.
 
 ## Writing a new one
