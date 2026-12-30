@@ -9,6 +9,10 @@ set shell := ["sh", "-eu", "-c"]
 # directory holds a cargo, so rustup's proxy stays first for the compiler
 # (check-toolchain proves it).
 export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
+# PyO3 build scripts and Python recipes resolve the interpreter from the
+# worktree's pixi environment so builds never pick up a stray system Python.
+export PYO3_PYTHON := justfile_directory() / ".pixi" / "envs" / "default" / "bin" / "python"
+pixi_lib := justfile_directory() / ".pixi" / "envs" / "default" / "lib"
 
 # Line-coverage floor over crates/*/src/**. Lower the complexity, not the
 # number.
@@ -166,6 +170,9 @@ image:
 test *args: _env
     #!/bin/sh
     set -eu
+    export LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+    export PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default"
     if [ "$#" -eq 0 ]; then
         INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked
         cargo test --doc --workspace --all-features --locked
@@ -176,7 +183,7 @@ test *args: _env
 [group('gate')]
 [doc('Run doc tests with all features')]
 test-doc:
-    cargo test --doc --workspace --all-features --locked
+    LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" cargo test --doc --workspace --all-features --locked
 
 # Every doctest with default features. libpachinko has no default
 # features, so this is the build a user of the crate gets, and a doc example that
@@ -201,8 +208,17 @@ test-doc-default:
             *'libpachinko feature "testing"'*) printf '%s\n' "$package: its doctest build enables libpachinko's testing feature" >&2; exit 1 ;;
         esac
     done
+    rq_tree=$(cargo tree --edges features --package record-queue --invert record-queue --locked --offline)
+    case $rq_tree in
+        *'record-queue v'*) ;;
+        *) printf '%s\n' "record-queue: cargo tree does not list record-queue" >&2; exit 1 ;;
+    esac
+    case $rq_tree in
+        *'record-queue feature "testing"'*) printf '%s\n' "record-queue: its doctest build enables record-queue's testing feature" >&2; exit 1 ;;
+    esac
     cargo test --doc --package libpachinko --locked
     cargo test --doc --package pachinko --locked
+    cargo test --doc --package record-queue --locked
 
 # Optional baseline overrides discovery. Before any library release, compare this
 # branch with main's merge base; afterwards use the latest reachable library tag.
@@ -239,7 +255,7 @@ semver baseline="": lock-check
 [group('gate')]
 [doc('Verify snapshots match and every .snap file is referenced')]
 snapshots-check: lock-check
-    INSTA_UPDATE=no CARGO_NET_OFFLINE=true cargo insta test --check --unreferenced reject --test-runner nextest --disable-nextest-doctest --workspace --all-features
+    LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" INSTA_UPDATE=no CARGO_NET_OFFLINE=true cargo insta test --check --unreferenced reject --test-runner nextest --disable-nextest-doctest --workspace --all-features
 
 # Interactive review for a person at a terminal.
 [group('develop')]
@@ -254,15 +270,16 @@ snapshots-review:
 [group('develop')]
 [doc('Accept pending snapshots, delete unused .snap files (writes tracked files)')]
 snapshots-accept: lock-check
-    INSTA_UPDATE=new CARGO_NET_OFFLINE=true cargo insta test --accept --unreferenced delete --test-runner nextest --disable-nextest-doctest --workspace --all-features
+    LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" INSTA_UPDATE=new CARGO_NET_OFFLINE=true cargo insta test --accept --unreferenced delete --test-runner nextest --disable-nextest-doctest --workspace --all-features
 
 # ----------------------------------------------------------------- format ---
 
 [group('develop')]
-[doc('Format Rust and TOML files (writes tracked files)')]
+[doc('Format Rust, TOML, and Python files (writes tracked files)')]
 format: _env
     cargo fmt --all
     taplo fmt
+    ruff format --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
 
 # Automatic repairs. The fix config is run twice because a
 # fixer's first pass may itself fail on what another fixer then repairs.
@@ -375,16 +392,16 @@ metrics:
     fi
     rustqual crates/libpachinko --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/pachinko --config rustqual.toml --fail-on-warnings --format github
+    rustqual crates/record-queue --config rustqual.toml --fail-on-warnings --format github
+    rustqual crates/record-queue-py --config rustqual.toml --fail-on-warnings --format github
 
-# Gate 8: libpachinko performs no effect itself (decision 0008). The script
-# checks libpachinko's dependency tree and source against the bans, then runs
-# the same checks over tests/fixtures/effects-violation, which breaks each
-# ban once, and fails unless every ban fires there and none fires on the
-# pachinko crate. The crate bans and the mechanism are the script's, the
-# std-API bans the `effect:` entries in crates/libpachinko/clippy.toml; this
-# recipe only runs it.
+# Gate 8: pure library crates (libpachinko and record-queue) perform no effect
+# themselves (decision 0008, decision 0041). The script checks their dependency
+# trees and sources against the bans, then runs the same checks over
+# tests/fixtures/effects-violation, which breaks each ban once, and fails unless
+# every ban fires there and none fires on the pachinko crate.
 [group('gate')]
-[doc('Verify libpachinko uses no banned effects and every ban fires')]
+[doc('Verify pure libraries use no banned effects and every ban fires')]
 effects:
     sh scripts/check-effects.sh
 
@@ -411,7 +428,7 @@ features:
 [group('gate')]
 [doc('Run instrumented tests and enforce the 90% line coverage floor')]
 coverage: _env
-    INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
+    LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
     cargo llvm-cov report --fail-under-lines {{coverage_floor}} --show-missing-lines
     mkdir -p target/llvm-cov
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
@@ -439,7 +456,7 @@ public-api: _env
 site:
     rm -rf target/doc
     just doc
-    printf '%s\n' '<!doctype html>' '<html lang="en">' '<meta charset="utf-8">' '<title>pachinko: API reference</title>' '<p><a href="libpachinko/index.html">The libpachinko API reference</a></p>' '<p><a href="pachinko/index.html">The pachinko API reference</a></p>' '</html>' > target/doc/index.html
+    printf '%s\n' '<!doctype html>' '<html lang="en">' '<meta charset="utf-8">' '<title>pachinko: API reference</title>' '<p><a href="libpachinko/index.html">The libpachinko API reference</a></p>' '<p><a href="pachinko/index.html">The pachinko API reference</a></p>' '<p><a href="record_queue/index.html">The record-queue API reference</a></p>' '</html>' > target/doc/index.html
 
 # Licences, bans and sources are answerable offline once `just sync` has run.
 [group('gate')]
@@ -501,7 +518,25 @@ check-specs: _env
         fmt=github
     fi
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/
+    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" crates/record-queue/specs/
     python -B scripts/check_specs.py
+
+# Resolves a specification module name under docs/specs/ or
+# crates/record-queue/specs/, or accepts an explicit .allium path.
+[private]
+_resolve-spec module:
+    #!/bin/sh
+    set -eu
+    if [ -f "$1" ]; then
+        printf '%s\n' "$1"
+    elif [ -f "docs/specs/$1.allium" ]; then
+        printf '%s\n' "docs/specs/$1.allium"
+    elif [ -f "crates/record-queue/specs/$1.allium" ]; then
+        printf '%s\n' "crates/record-queue/specs/$1.allium"
+    else
+        printf 'spec not found: %s (checked docs/specs/ and crates/record-queue/specs/)\n' "$1" >&2
+        exit 1
+    fi
 
 # The test obligations allium derives from one module, as JSON: what each
 # rule, invariant, transition and surface clause would have a test for. A
@@ -513,7 +548,10 @@ check-specs: _env
 [group('report')]
 [doc('Print test obligations for one specification module as JSON')]
 plan-spec module: _env
-    .pixi/envs/default/bin/allium plan "docs/specs/$1.allium"
+    #!/bin/sh
+    set -eu
+    spec=$(just _resolve-spec "$1")
+    .pixi/envs/default/bin/allium plan "$spec"
 
 # The parsed domain model (entities, config, rules, and surfaces) for one
 # specification module, as JSON. A report, not a gate, and outside `just check`.
@@ -521,7 +559,10 @@ plan-spec module: _env
 [group('report')]
 [doc('Print the domain model for one specification module as JSON')]
 model-spec module: _env
-    .pixi/envs/default/bin/allium model "docs/specs/$1.allium"
+    #!/bin/sh
+    set -eu
+    spec=$(just _resolve-spec "$1")
+    .pixi/envs/default/bin/allium model "$spec"
 
 # Redraw the SVG diagrams embedded in the handbook from scripts/diagrams.py,
 # which owns their layout and words: edit the script, never an SVG. It writes
@@ -538,6 +579,42 @@ diagrams: _env
 [doc('Check external Markdown links with lychee')]
 check-links-online: _env
     prek run --all-files --hook-stage manual lychee-online
+
+# ------------------------------------------------------------------ python ---
+
+# Builds the PyO3 wheel offline into target/wheels/ and unpacks it into
+# target/py-site/ so nothing is written inside crates/ or .pixi/ and
+# `just check-clean` stays green.
+[group('develop')]
+[doc('Build the Python wheel offline and unpack into target/py-site')]
+py-build: _env
+    #!/bin/sh
+    set -eu
+    rm -rf target/wheels target/py-site
+    mkdir -p target/wheels target/py-site
+    maturin build --manifest-path crates/record-queue-py/Cargo.toml --interpreter "$PYO3_PYTHON" --out target/wheels --locked --offline
+    python -B -c 'import glob, zipfile; wheels = glob.glob("target/wheels/*.whl"); assert len(wheels) == 1, wheels; zipfile.ZipFile(wheels[0]).extractall("target/py-site")'
+
+[group('develop')]
+[doc('Build bindings and open an interactive Python shell')]
+py-shell: py-build
+    PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B
+
+[group('gate')]
+[doc('Check Python lint and formatting with ruff')]
+py-lint: _env
+    ruff check --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
+    ruff format --check --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
+
+[group('gate')]
+[doc('Type-check Python bindings and stubs with ty')]
+py-typecheck: _env
+    ty check --python "$PYO3_PYTHON" --extra-search-path crates/record-queue-py/python crates/record-queue-py/python crates/record-queue-py/tests
+
+[group('gate')]
+[doc('Build Python bindings offline and run pytest suite')]
+py-test: lock-check py-build
+    PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir=target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests
 
 # --------------------------------------------------------------- aggregate ---
 

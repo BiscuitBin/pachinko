@@ -59,6 +59,8 @@ mutants.out*/
 # loop would otherwise append here itself.
 .allium-loop/
 
-# Python bytecode from running repository scripts or their unittest suites
-# outside `-B`, so bytecode caches never trip `just check`'s worktree snapshot.
+# Python bytecode and tool caches from manual runs outside `just` recipes, so
+# caches never trip `just check`'s worktree snapshot.
 __pycache__/
+.pytest_cache/
+.ruff_cache/

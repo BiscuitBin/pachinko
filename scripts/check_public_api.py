@@ -1,4 +1,4 @@
-"""Verify public-API invariants for `libpachinko` and `pachinko` via rustdoc JSON.
+"""Verify public-API invariants for `libpachinko`, `pachinko`, and `record-queue` via rustdoc JSON.
 
 Runs `cargo rustdoc` with `RUSTC_BOOTSTRAP=1` set only for that subprocess,
 targeting `target/public-api` so other cargo gates are undisturbed. Also probes
@@ -17,7 +17,7 @@ from typing import Any
 EXPECTED_FORMAT_VERSION = 61
 TARGET_DIR = Path("target/public-api")
 FIXTURE_MANIFEST = Path("tests/fixtures/public-api-violation/Cargo.toml")
-WORK_CRATES = ("libpachinko", "pachinko")
+WORK_CRATES = ("libpachinko", "pachinko", "record-queue")
 RULES = ("not-send", "not-sync", "not-clone", "lifetime-param", "error-not-enum", "missing-doc-example")
 FENCE_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 ASSERT_RE = re.compile(r"\bassert(?:_eq|_ne|_matches)?!")

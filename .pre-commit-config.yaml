@@ -102,7 +102,8 @@ repos:
         name: No let-bound Allium created (write Entity.created(...) bare)
         entry: '\blet\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*[A-Z][A-Za-z0-9_]*\.created\('
         language: pygrep
-        files: ^docs/specs/.*\.allium$
+        args: [--multiline]
+        files: ^(docs/specs|crates/[^/]+/specs)/.*\.allium$
 
       # The specifications, which outrank the code, held to the same standard as
       # the two contracts above. `check-specs` runs `just check-specs` through
@@ -114,15 +115,30 @@ repos:
       # reason (`just check-docs` runs prek inside prek).
       #
       # `pyproject.toml`, `pixi.lock`, and `scripts/check_specs.py` are triggers
-      # beside `docs/specs/`: `alliumpy` is pinned in `pyproject.toml` and
-      # `pixi.lock`, and `scripts/check_specs.py` checks waivers and config
-      # references, so edits to any of them rerun the specification gate.
+      # beside `docs/specs/` and `crates/*/specs/`: `alliumpy` is pinned in
+      # `pyproject.toml` and `pixi.lock`, and `scripts/check_specs.py` checks
+      # waivers and config references, so edits to any of them rerun the
+      # specification gate.
       - id: check-specs
         name: Specification checks
         entry: pixi run --frozen just check-specs
         language: system
         pass_filenames: false
-        files: ^(docs/specs/|pyproject\.toml$|pixi\.lock$|scripts/check_specs\.py$)
+        files: ^(docs/specs/|crates/[^/]+/specs/|pyproject\.toml$|pixi\.lock$|scripts/check_specs\.py$)
+
+      - id: py-lint
+        name: ruff lint and format check
+        entry: just py-lint
+        language: system
+        pass_filenames: false
+        files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+
+      - id: py-typecheck
+        name: ty type check
+        entry: just py-typecheck
+        language: system
+        pass_filenames: false
+        files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
 
   - repo: builtin
     hooks:

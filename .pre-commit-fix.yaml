@@ -36,6 +36,20 @@ repos:
         language: system
         pass_filenames: false
 
+      - id: ruff-fix
+        name: ruff lint fix
+        entry: ruff check --fix --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
+        language: system
+        pass_filenames: false
+        files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
+        language: system
+        pass_filenames: false
+        files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+
   - repo: builtin
     hooks:
       - id: end-of-file-fixer

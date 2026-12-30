@@ -362,9 +362,17 @@ def check_specs(
     return errors
 
 
+SPEC_DIRS = (
+    Path("docs") / "specs",
+    Path("crates") / "record-queue" / "specs",
+)
+
+
 def main() -> int:
     root = Path.cwd()
-    errors = check_specs(root / "docs" / "specs", display_root=root)
+    errors: list[str] = []
+    for rel in SPEC_DIRS:
+        errors.extend(check_specs(root / rel, display_root=root))
     for err in errors:
         print(err, file=sys.stderr)
     if errors:

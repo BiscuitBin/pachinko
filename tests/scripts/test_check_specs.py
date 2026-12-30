@@ -68,6 +68,12 @@ class CheckSpecsTests(unittest.TestCase):
         )
         self.assertEqual(errors, [])
 
+    def test_real_record_queue_specs_passes(self) -> None:
+        errors = check_specs.check_specs(
+            REPO_ROOT / "crates" / "record-queue" / "specs", display_root=REPO_ROOT
+        )
+        self.assertEqual(errors, [])
+
     def test_valid_spec_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

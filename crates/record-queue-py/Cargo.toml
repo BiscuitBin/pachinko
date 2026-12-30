@@ -1,0 +1,81 @@
+[package]
+name = "record-queue-py"
+version = "0.1.0"
+# description, keywords and categories are part of the metadata the clippy cargo
+# group's cargo_common_metadata names. It skips a `publish = false` package, so they
+# are kept for the docs and for the day publishing is decided.
+description = "Python bindings (PyO3) for the single-pocket record queue."
+keywords = ["pachinko", "queue", "python", "pyo3"]
+categories = ["api-bindings", "data-structures"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib produces the Python extension module built by maturin; rlib lets Cargo
+# compile and instrument Rust unit tests under `just test` and `just coverage`.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { workspace = true }
+# Without the version beside the path, deny.toml's `wildcards = "deny"` rejects it.
+record-queue = { path = "../record-queue", version = "0.1.0" }
+
+[dev-dependencies]
+# Initializes an embedded Python interpreter for Rust unit tests under nextest
+# and llvm-cov without enabling auto-initialize in the shipped extension module.
+pyo3 = { workspace = true, features = ["auto-initialize"] }
+
+# Mirrors [workspace.lints] from the root Cargo.toml with one deliberate
+# exception: `unsafe_code = "deny"` instead of `"forbid"`. PyO3 proc-macro
+# expansions emit `#[allow(unsafe_code)]` for CPython FFI, which fails to
+# compile under `forbid`; `deny` still rejects any hand-written `unsafe` here.
+[lints.rust]
+unsafe_code = "deny"
+non_ascii_idents = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unnameable_types = "warn"
+unused_qualifications = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+missing_crate_level_docs = "warn"
+unescaped_backticks = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+missing_const_for_fn = "warn"
+use_self = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exhaustive_enums = "warn"
+exhaustive_structs = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+tests_outside_test_module = "warn"
+mod_module_files = "warn"
+iter_over_hash_type = "warn"
+str_to_string = "warn"
+lossy_float_literal = "warn"
+float_cmp_const = "warn"
+same_name_method = "warn"
+cognitive_complexity = "warn"
+multiple_crate_versions = "allow"

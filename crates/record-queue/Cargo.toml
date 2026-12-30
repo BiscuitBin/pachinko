@@ -1,0 +1,37 @@
+[package]
+name = "record-queue"
+version = "0.1.0"
+# description, keywords and categories are part of the metadata the clippy cargo
+# group's cargo_common_metadata names. It skips a `publish = false` package, so they
+# are kept for the docs and for the day publishing is decided.
+description = "The single-pocket record queue: the queue within one pocket, with no effects."
+keywords = ["pachinko", "queue", "records"]
+categories = ["data-structures"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The same `--cfg docsrs` and features `just doc` builds with, so a docs.rs build
+# would match the gate.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[package.metadata.release]
+tag-prefix = "record-queue-"
+pre-release-replacements = [
+  { file = "../../CHANGELOG.md", search = "(?m)^## record-queue \\[Unreleased\\]\\[record-queue-unreleased\\]\n", replace = "## record-queue [Unreleased][record-queue-unreleased]\n\n## record-queue [{{version}}][record-queue-{{version}}] - {{date}}\n", exactly = 1 },
+  { file = "../../CHANGELOG.md", search = "(?m)^\\[record-queue-unreleased\\]: .*", replace = "[record-queue-unreleased]: {{repository}}/compare/record-queue-v{{version}}...HEAD\n[record-queue-{{version}}]: {{repository}}/releases/tag/record-queue-v{{version}}", exactly = 1 },
+]
+
+# Reserved for the crate's test-only inspection seam; nothing uses it yet.
+[features]
+testing = []

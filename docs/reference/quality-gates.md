@@ -8,7 +8,7 @@ requires: []
 
 # Quality gates
 
-`just check` runs all 21 read-only gates in order. It hashes every unignored file before
+`just check` runs all 24 read-only gates in order. It hashes every unignored file before
 starting and after each recipe; a recipe that writes files is a defect. Success prints
 `All checks passed and the worktree is unchanged.`
 
@@ -26,7 +26,7 @@ first error.
 | 5 | `toml-check` | TOML files are formatted and pass `taplo` lint | `just fix` |
 | 6 | `clippy` | No lint warnings in any target, with every feature | Fix the code |
 | 7 | `metrics` | Complexity, cohesion, coupling and size fit `rustqual.toml` | Split the item; on a version mismatch, `just install-tools` |
-| 8 | `effects` | `libpachinko` uses no banned crate or `std` API, and every ban fires | Move the effect behind a trait |
+| 8 | `effects` | `libpachinko` and `record-queue` use no banned crate or `std` API, and every ban fires | Move the effect behind a trait |
 | 9 | `features` | Every combination of features compiles | Fix the named combination; on a version mismatch, `just install-tools` |
 | 10 | `test-doc` | Every doc example passes with all features | Fix the example or the item |
 | 11 | `coverage` | Unit and integration tests pass, covering at least 90% of lines | Test the line, or delete it if nothing can reach it |
@@ -36,10 +36,13 @@ first error.
 | 15 | `deps-unused` | No crate declares an unused dependency | Remove it |
 | 16 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
 | 17 | `check-agents` | The agent contract, Justfile metadata, recipe links and script unit tests pass | [Agent contract](agent-contract.md) |
-| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
+| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/` and `crates/record-queue/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
 | 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
 | 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
-| 21 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
+| 21 | `py-lint` | Python bindings and tests pass `ruff` lint and format checks | `just fix` |
+| 22 | `py-typecheck` | Python bindings, tests, and `.pyi` stubs pass `ty check` | Fix the types or stubs |
+| 23 | `py-test` | PyO3 wheel builds offline into `target/` and `pytest` passes | Fix the bindings or tests |
+| 24 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
 
 ## Gate principles
 
@@ -62,14 +65,14 @@ run offline.
 Gates 7 and 9 need per-worktree binaries in `.tools/bin`; a missing tool fails the gate
 rather than skipping.
 
-Gates 4, 5 and 15 to 18 also run in gate 3 so each names its own failure. Gate 3 also runs
-`dependency-policy` (decision 0007 and crate direction), `check-pins` (workflow, hook,
-pixi and nextest pins), `no-allow-attributes` (all `allow` forms in `crates/`),
+Gates 4, 5, 15 to 18, 21, and 22 also run in gate 3 so each names its own failure. Gate 3
+also runs `dependency-policy` (decision 0007 and crate direction), `check-pins` (workflow,
+hook, pixi and nextest pins), `no-allow-attributes` (all `allow` forms in `crates/`),
 `thiserror-error-enum` (no hand-written `Error` impls), and `allium-bare-created` (no
-`let`-bound `Entity.created(` in `docs/specs/`). Clippy stays out of hooks because a cold
-build blocks commits for minutes. Untracked files outside `ai_tmp/` can fail gate 3. Under
-`prek`, `actionlint` cannot see `shellcheck`, so run `shellcheck` by hand on multi-line
-`run:` blocks.
+`let`-bound `Entity.created(` in `docs/specs/` or `crates/*/specs/`). Clippy stays out of
+hooks because a cold build blocks commits for minutes. Untracked files outside `ai_tmp/`
+can fail gate 3. Under `prek`, `actionlint` cannot see `shellcheck`, so run `shellcheck`
+by hand on multi-line `run:` blocks.
 
 | Rules | Owner |
 | --- | --- |
@@ -80,6 +83,7 @@ build blocks commits for minutes. Untracked files outside `ai_tmp/` can fail gat
 | Effects bans and test placement | [decision 0008](../decisions/0008-std-library.md) |
 | Public API checks | [`scripts/check_public_api.py`](../../scripts/check_public_api.py) and [decision 0039](../decisions/0039-rules-live-in-checks.md) |
 | Specification waivers and config references | [`scripts/check_specs.py`](../../scripts/check_specs.py) and [decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md) |
+| Python bindings and gates | [`crates/record-queue-py/pyproject.toml`](../../crates/record-queue-py/pyproject.toml) and [decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md) |
 
 A new gate 8 ban needs a list entry and one break in `tests/fixtures/effects-violation/`,
 or gate 8 fails. Gate 13 proves each of its rules once against
@@ -89,12 +93,13 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 4 to 9, 12, 13, 15, 19 to 21, and `test` instead of `test-doc` | via `check` |
+| `rust` | Gates 1, 2, 4 to 9, 12, 13, 15, 19, 20, 24, and `test` instead of `test-doc` | via `check` |
 | `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
 | `deny` | Gate 14 and `check-clean` | via `check` |
 | `documents` | Gate 3, gates 16 to 18, and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
-| `check` | Requires `rust`, `coverage`, `deny`, `documents` and `image` | yes, sole required check |
+| `python` | Gates 1, 21 to 24 | via `check` |
+| `check` | Requires `rust`, `coverage`, `deny`, `documents`, `image`, and `python` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |
 | `audit` | `just audit` on pull requests and weekly | no |
 | `mutants` | `just mutants` weekly | no |

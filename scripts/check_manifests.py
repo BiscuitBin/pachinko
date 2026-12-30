@@ -57,12 +57,27 @@ def iter_dep_tables(data: dict[str, Any], is_root: bool):
                 yield f"target.{cfg}.{table}", body[table]
 
 
-def check_manifest(path: Path, rel: str, inherited: dict[str, Any], *, is_root: bool, is_lib: bool) -> list[str]:
+FORBIDDEN_DEPS: dict[str, frozenset[str]] = {
+    "libpachinko": frozenset({"pachinko", "record-queue-py"}),
+    "record-queue": frozenset({"libpachinko", "pachinko", "record-queue-py"}),
+    "record-queue-py": frozenset({"libpachinko", "pachinko"}),
+}
+
+
+def check_manifest(
+    path: Path,
+    rel: str,
+    inherited: dict[str, Any],
+    *,
+    is_root: bool,
+    crate_name: str | None,
+) -> list[str]:
     text = path.read_text(encoding="utf-8")
     data = tomllib.loads(text)
     lines = text.splitlines()
     line_map = find_dep_lines(lines)
     errors: list[str] = []
+    forbidden = FORBIDDEN_DEPS.get(crate_name or "", frozenset())
 
     for section, deps in iter_dep_tables(data, is_root):
         for name, spec in deps.items():
@@ -71,10 +86,10 @@ def check_manifest(path: Path, rel: str, inherited: dict[str, Any], *, is_root: 
 
             source = inherited.get(name, spec) if isinstance(spec, dict) and spec.get("workspace") else spec
             pkg = source.get("package", name) if isinstance(source, dict) else name
-            if is_lib and pkg == "pachinko":
+            if pkg in forbidden:
                 errors.append(
-                    f"{loc}: libpachinko must not depend on pachinko in [{section}]; "
-                    "move shared code into libpachinko instead"
+                    f"{loc}: {crate_name} must not depend on {pkg} in [{section}]; "
+                    "keep crate dependencies acyclic and isolated"
                 )
 
             if isinstance(spec, dict) and spec.get("workspace"):
@@ -105,10 +120,12 @@ def check_repository(root: Path) -> list[str]:
     if root_toml.is_file():
         workspace = tomllib.loads(root_toml.read_text(encoding="utf-8")).get("workspace", {})
         inherited = workspace.get("dependencies", {})
-        errors.extend(check_manifest(root_toml, "Cargo.toml", {}, is_root=True, is_lib=False))
+        errors.extend(check_manifest(root_toml, "Cargo.toml", {}, is_root=True, crate_name=None))
     for manifest in sorted((root / "crates").glob("*/Cargo.toml")):
         rel = manifest.relative_to(root).as_posix()
-        errors.extend(check_manifest(manifest, rel, inherited, is_root=False, is_lib=manifest.parent.name == "libpachinko"))
+        errors.extend(
+            check_manifest(manifest, rel, inherited, is_root=False, crate_name=manifest.parent.name)
+        )
     return errors
 
 

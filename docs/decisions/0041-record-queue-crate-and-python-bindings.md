@@ -1,0 +1,67 @@
+---
+title: "Decision 0041: Single-pocket record queue crate and PyO3 bindings"
+kind: "decision"
+audience: [contributor, maintainer, agent]
+canonical_for: [decision_record_queue_and_python_bindings]
+requires: []
+---
+
+# Decision 0041: Single-pocket record queue crate and PyO3 bindings
+
+## Status
+
+Accepted. Extends [decision 0001](0001-library-and-service.md).
+
+## Context
+
+The queue within a single pocket can be specified, implemented, and tested on its own,
+below the multi-pocket queue in `libpachinko`. We also want a Python interface built with
+PyO3 for interactive testing and possible general use.
+
+Putting PyO3 directly inside the pure Rust crate would clash with three workspace rules:
+`unsafe_code = "forbid"` in [`Cargo.toml`](../../Cargo.toml) (PyO3 macros expand to
+`#[allow(unsafe_code)]`), the effect-free library gate ([decision 0008](0008-std-library.md)),
+and workspace builds with `--all-features` and `--feature-powerset` (which clash with
+`pyo3/extension-module`).
+
+## Decision
+
+We will split the single-pocket record queue into two crates under `crates/` (working
+placeholder names `record-queue` and `record-queue-py`), with isolated Allium
+specifications and pixi-managed Python tooling.
+
+```mermaid
+flowchart LR
+    P["record-queue-py (PyO3)"] -->|"depends on"| R["record-queue (pure Rust)"]
+    S["crates/record-queue/specs/"] -.->|"governs"| R
+```
+
+- **`crates/record-queue`**: pure `std` library crate inheriting workspace lints
+  (`unsafe_code = "forbid"`). Held to `just effects`, `just public-api`, `just metrics`,
+  `just test-doc-default`, and `just coverage`. Depends on no sibling crate.
+- **`crates/record-queue/specs/`**: isolated Allium 3 specifications describing the
+  single-pocket queue at its own level of abstraction, verified by `just check-specs`
+  alongside `docs/specs/`.
+- **`crates/record-queue-py`**: thin PyO3 binding crate (`cdylib` and `rlib`) with a mixed
+  Python package (`python/record_queue/`), PEP 484 stubs (`_native.pyi`), `py.typed`, and
+  `pytest` tests. Mirrors workspace lints with `unsafe_code = "deny"` so PyO3 macro
+  expansions compile while hand-written `unsafe` stays denied. Enables
+  `pyo3/extension-module` only in `crates/record-queue-py/pyproject.toml` for `maturin`
+  wheel builds, while `Justfile` test and coverage recipes expose `.pixi`'s `libpython`
+  for Rust unit tests.
+- **Python tooling and gates**: pin `maturin`, `pytest`, `ruff`, and `ty` in
+  [`pyproject.toml`](../../pyproject.toml) and `pixi.lock` ([decision 0011](0011-tool-manager.md)).
+  Build wheels offline into `target/wheels/` and unpack into `target/py-site/` so nothing
+  is written inside `crates/` and `just check-clean` stays green. Add `py-lint`,
+  `py-typecheck`, and `py-test` to `just check` and CI.
+
+## Consequences
+
+| Consequence | Kind |
+| --- | --- |
+| `record-queue` stays pure, `unsafe`-free, and independently specified | Good |
+| Interactive testing (`just py-shell`) and automated Python checks work offline with a clean worktree | Good |
+| `crates/record-queue-py/Cargo.toml` mirrors workspace lints until Cargo supports per-lint overrides | Neutral |
+| Renaming the placeholder crates touches manifests, gate scripts, and CI together | Neutral |
+
+Revisit when the final crate name is chosen or if the Python package is published on PyPI.
