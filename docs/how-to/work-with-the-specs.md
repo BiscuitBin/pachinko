@@ -26,19 +26,24 @@ it, covering only the next line, with the reason on the line above:
 -- allium-ignore allium.reference.unknownName
 ```
 
-Prose on the directive line or a blank line beneath it disables the waiver silently.
+Prose on the directive line, a missing reason comment above it, or a blank line beneath
+it fails `just check-specs`.
 
 The one admitted exception is `allium.externalEntity.missingSourceHint` on `Consumer`,
 which no specification governs ([decision 0027](../decisions/0027-no-joining.md)). A
-second external party needs a maintainer ruling before it is waived. When the Allium
-version moves, delete each `allium-ignore` line and confirm that `just check-specs` fails
-before putting it back ([Maintain dependencies](maintain-dependencies.md)).
+second external party needs a maintainer ruling before it is waived. `just check-specs`
+verifies every waiver automatically through
+[`scripts/check_specs.py`](../../scripts/check_specs.py): it blanks one directive at a
+time in a temporary copy of `docs/specs/` and fails if `alliumpy.check` or
+`alliumpy.analyse` does not report every waived code on the next line. When `alliumpy`
+moves to a newer version, any waiver that is no longer needed fails automatically
+([Maintain dependencies](maintain-dependencies.md)).
 
 ## Checker blind spots
 
 Prefer a true statement to a waiver. These gaps require reading the specification by eye:
 
-- **Contradictory guards.** A green `just analyse-specs` does not prove that a guard can
+- **Contradictory guards.** A green `just check-specs` does not prove that a guard can
   hold: contradictory bounds pass.
 - **Nested creations.** Write each `.created(...)` as its own statement. Nested in another
   creation's field, it is invisible to the checker, which then reports a status as never
@@ -46,9 +51,12 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
 - **Unused-field diagnostics.** `allium.field.unused` counts uses inside the declaring
   module only, and misses a use inside a projection's `where`; answer it with an
   invariant that states something true about the field.
-- **Config references.** Read config references by eye in two places the checker skips:
-  `alias/config.field`, and `config.field` inside an entity's `invariant` block. A
-  misspelling there reports nothing.
 - **Cross-module `related:` surfaces.** Do not name another module's surface in
   `related:`. The checker says the module does not define it even when it does; state the
   adjacency in the surface's guarantees.
+
+Upstream's checker also skips `alias/config.field` and `config.field` inside an entity's
+`invariant` block, where a misspelling passes silently. Our
+[`scripts/check_specs.py`](../../scripts/check_specs.py) script closes that blind spot
+automatically during `just check-specs` by checking every config reference against
+`allium model` ([decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md)).

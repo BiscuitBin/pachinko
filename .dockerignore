@@ -36,8 +36,7 @@
 # an environment Git can see aborts the snapshot.
 **/.pixi/
 
-# The pinned allium binary, installed by `just install-allium`, and the
-# tools tools.txt and tools-source.txt pin because conda-forge lacks them,
+# The tools tools.txt and tools-source.txt pin because conda-forge lacks them,
 # installed by `just install-tools`. Ignored for the same reason as target/: a
 # binary Git can see aborts the snapshot.
 **/.tools/

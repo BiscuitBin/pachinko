@@ -4,10 +4,10 @@ set shell := ["sh", "-eu", "-c"]
 # pixi owns every tool binary and the Python environment (.pixi/envs/default;
 # pyproject.toml is the manifest, pixi.lock the pin). Tools conda-forge lacks
 # (tools.txt, and tools-source.txt for those with no release binary) live in
-# .tools/bin, and so does the Allium checker. Every recipe, and every hook that
-# runs through a recipe, sees both first; cargo finds cargo-nextest and friends
-# on PATH by name. Neither directory holds a cargo, so rustup's proxy stays
-# first for the compiler (check-toolchain proves it).
+# .tools/bin. Every recipe, and every hook that runs through a recipe, sees both
+# first; cargo finds cargo-nextest and friends on PATH by name. Neither
+# directory holds a cargo, so rustup's proxy stays first for the compiler
+# (check-toolchain proves it).
 export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
 
 # Line-coverage floor over crates/*/src/**. Lower the complexity, not the
@@ -82,14 +82,6 @@ install-toolchain:
 install-tools: _env
     pins=$(sed -e '/^#/d' -e '/^$/d' tools.txt); [ -z "$pins" ] || cargo binstall --root .tools --no-confirm --locked --disable-strategies compile $pins
     pins=$(sed -e '/^#/d' -e '/^$/d' tools-source.txt); [ -z "$pins" ] || env -u GITHUB_TOKEN -u GH_TOKEN cargo binstall --root .tools --no-confirm --locked --disable-strategies crate-meta-data --only-signed --no-discover-github-token $pins
-
-# The Allium checker for docs/specs/, pinned and checksummed in the tooling
-# package. Downloads over the network into .tools/bin, which Git ignores.
-[group('setup')]
-[group('network')]
-[doc('Install the pinned Allium checker into .tools/bin')]
-install-allium: _env
-    bg-install-allium
 
 # Both Cargo.lock and pixi.lock, exactly as committed. Never rewrites either.
 [group('setup')]
@@ -494,30 +486,42 @@ check-agents: _env
     python -B -m unittest discover -s tests/scripts
     python -B scripts/check_agents.py
 
-# The specifications, checked mechanically: every module must report an empty
-# `diagnostics` array. The wrapper asserts that, because neither subcommand's
-# exit code does. Waiver terms: docs/how-to/work-with-the-specs.md.
+# The specifications, checked mechanically: `alliumpy gate` runs upstream check
+# and analyse together, failing on any diagnostic (info included), finding, or
+# unreadable file, and emits GitHub annotations in CI. `scripts/check_specs.py`
+# rejects stale or malformed waivers and undefined config references. Waiver
+# terms: docs/how-to/work-with-the-specs.md.
 [group('gate')]
-[doc('Verify Allium specifications report no diagnostics')]
+[doc('Verify Allium specs: diagnostics, findings, waivers, and config refs')]
 check-specs: _env
-    bg-run-allium check
-
-[group('gate')]
-[doc('Verify Allium specifications report no analysis findings')]
-analyse-specs: _env
-    bg-run-allium analyse
+    #!/bin/sh
+    set -eu
+    fmt=text
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+        fmt=github
+    fi
+    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/
+    python -B scripts/check_specs.py
 
 # The test obligations allium derives from one module, as JSON: what each
 # rule, invariant, transition and surface clause would have a test for. A
 # suggestion list for a test list, not a gate: nothing asserts on it and it
 # is outside `just check`. `allium plan` takes one file and plans that module
 # alone, reading no import. The binary is named by path so that a missing
-# .tools/bin/allium fails here and does not fall through to another allium
-# on PATH.
+# .pixi/envs/default/bin/allium fails here and does not fall through to another
+# allium on PATH.
 [group('report')]
 [doc('Print test obligations for one specification module as JSON')]
-plan-spec module:
-    .tools/bin/allium plan "docs/specs/$1.allium"
+plan-spec module: _env
+    .pixi/envs/default/bin/allium plan "docs/specs/$1.allium"
+
+# The parsed domain model (entities, config, rules, and surfaces) for one
+# specification module, as JSON. A report, not a gate, and outside `just check`.
+# The binary is named by path for the same reason as `plan-spec`.
+[group('report')]
+[doc('Print the domain model for one specification module as JSON')]
+model-spec module: _env
+    .pixi/envs/default/bin/allium model "docs/specs/$1.allium"
 
 # Redraw the SVG diagrams embedded in the handbook from scripts/diagrams.py,
 # which owns their layout and words: edit the script, never an SVG. It writes

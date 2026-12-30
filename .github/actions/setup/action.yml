@@ -1,10 +1,9 @@
 name: Set up the pachinko toolchain
 description: >-
-  pixi and the environment pixi.lock pins (every tool binary, Python, prek and
-  the tooling package's checkers), the toolchain rust-toolchain.toml pins
-  through the runner's rustup, the cargo caches, the binaries in .tools/bin
-  that conda-forge lacks, and the lockfile sync. Runs after the checkout. The
-  allium binary is a step of the jobs that need it.
+  pixi and the environment pixi.lock pins (every tool binary, Python, prek,
+  alliumpy and the tooling package's checkers), the toolchain rust-toolchain.toml
+  pins through the runner's rustup, the cargo caches, the binaries in .tools/bin
+  that conda-forge lacks, and the lockfile sync. Runs after the checkout.
 
 inputs:
   cache-key:
@@ -14,9 +13,9 @@ inputs:
     required: true
   pixi-only:
     description: >-
-      Install only pixi and set PREK_HOME, skipping the toolchain, cargo cache,
-      .tools cache, prek cache, and installers. Used by CI jobs that manage
-      their own separate caches.
+      Install only pixi, skipping PREK_HOME, the toolchain, cargo cache, .tools
+      cache, prek cache, and installers. Used by CI jobs that manage their own
+      separate caches.
     required: false
     default: 'false'
 
@@ -64,10 +63,12 @@ runs:
         shared-key: ${{ inputs.cache-key }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-bin: false
-    # .tools holds what pixi cannot: cargo-hack from tools.txt, rustqual
-    # built from source from tools-source.txt, and allium where installed.
-    # Keyed on both pin lists: a bumped line in either is a new key, and
-    # cargo-binstall skips a matching version already present on a hit.
+    # .tools holds what pixi cannot: cargo-hack from tools.txt and rustqual
+    # built from source from tools-source.txt. Keyed on both pin lists: a bumped
+    # line in either is a new key, and cargo-binstall skips a matching version
+    # already present on a hit. A key that missed a list would hit the old cache
+    # on a bump, and the new version would be installed, rustqual rebuilt, on
+    # every run and never saved, since a hit writes nothing back.
     - if: inputs.pixi-only != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -100,7 +101,7 @@ runs:
         key: ${{ runner.os }}-${{ runner.arch }}-prek-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
     # The prepare and the lychee warm are the point; the shim it writes into
     # the runner's .git is harmless. After this step the action reaches the
-    # network no more; a job's own install-allium or audit step still does.
+    # network no more; a job's own audit step still does.
     - if: inputs.pixi-only != 'true'
       run: just install-hooks
       shell: bash

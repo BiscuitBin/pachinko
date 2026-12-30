@@ -1,12 +1,12 @@
 ---
-title: "Decision 0040: Required check runs gates and watches sibling jobs"
+title: "Decision 0041: Required check runs gates and watches sibling jobs"
 kind: "decision"
 audience: [contributor, maintainer, agent]
 canonical_for: [decision_parallel_ci_check]
 requires: []
 ---
 
-# Decision 0040: Required check runs gates and watches sibling jobs
+# Decision 0041: Required check runs gates and watches sibling jobs
 
 ## Status
 
@@ -38,8 +38,8 @@ with no `needs` and no separate aggregator job: `image`, `lint`, `markdown`, and
   conclusion `success`. Any non-success conclusion fails immediately; API errors, invalid
   `run_attempt` values, incomplete pages, or missing jobs retry until the deadline and then
   fail.
-- Only `check` receives `actions: read`, and its token is passed only to the final wait
-  step. No other job receives `actions: read`.
+- Only `check` receives `actions: read`. Its token is passed only to the `install-tools`
+  cache-miss step and to the final wait step. No other job receives `actions: read`.
 - `lint` and `markdown` split the pre-commit hooks so neither installs a Rust toolchain and
   `markdownlint-cli2` does not compete with other hooks; both keep `PREK_HOME` in `/dev/shm`
   and `image` moves Docker storage onto `tmpfs`.

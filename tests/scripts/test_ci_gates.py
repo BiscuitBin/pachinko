@@ -323,7 +323,6 @@ class CiGatesTests(unittest.TestCase):
             "check-docs": {"markdownlint-cli2", "typos", "lychee", "validate-docs", "diagrams"},
             "check-agents": {"validate-agents"},
             "check-specs": {"check-specs"},
-            "analyse-specs": {"analyse-specs"},
         }
 
         for recipe in recipes:

@@ -26,12 +26,11 @@ on `PATH` and never through `pixi run`.
 
 | Owner | Pins managed |
 | --- | --- |
-| `pixi` (`pyproject.toml`, `pixi.lock`) | Python, `biscuit-games-tooling`, and conda-forge tool binaries |
+| `pixi` (`pyproject.toml`, `pixi.lock`) | Python, `alliumpy`, `biscuit-games-tooling`, and conda-forge tool binaries |
 | `rustup` (`rust-toolchain.toml`) | Rust compiler and components |
 | `tools.txt` | Release binaries conda-forge lacks |
 | `tools-source.txt` | Tools that must be compiled from source |
 | `.pre-commit-config.yaml` and `.pre-commit-fix.yaml` | Tools that only a hook runs |
-| `biscuit-games-tooling` | The Allium binary |
 
 We rejected `uv` with `cargo-binstall` because it added installers and unhashed versions,
 and conda-forge's Rust because it lacks llvm coverage tools and ignores

@@ -50,9 +50,13 @@ A tag reference may return the SHA of an annotated tag object, which is not the 
 This is needed by hand for `lychee`, which Renovate skips.
 
 Before moving the `biscuit-games-tooling` tag in `pyproject.toml`, read that package's
-`CHANGELOG.md`. After moving it, run `just lock`, `just sync` and `just install-allium`,
-because the old tools stay installed until then; then run the whole `just check` before
-committing. The package holds the gate runner, the docs validator and the Allium binary
-pin, so a new release can fail a tree that passed, and the commit hooks do not run the
-whole gate. When the Allium version moves, delete each `allium-ignore` line and confirm
-that `just check-specs` fails before putting it back.
+`CHANGELOG.md`. After moving it, run `just lock` and `just sync`, because the old tools
+stay installed until then; then run the whole `just check` before committing. The package
+holds the gate runner, the docs validator, and the secret-scanner wrapper, so a new
+release can fail a tree that passed, and the commit hooks do not run the whole gate.
+
+`alliumpy` is pinned in `pyproject.toml`, hashed in `pixi.lock`, and tracked by Renovate
+under the `pixi` manager ([decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md)).
+After moving `alliumpy`, run `just lock`, `just sync`, and `just check`.
+`just check-specs` checks every `allium-ignore` waiver automatically through
+`scripts/check_specs.py` and fails if any waived code is no longer reported.

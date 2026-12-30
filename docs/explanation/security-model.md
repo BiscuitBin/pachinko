@@ -47,7 +47,7 @@ or idle timeouts. That gap is open.
 | Workflow and job | Token permissions | Runs repository code |
 | --- | --- | --- |
 | `ci.yml` (`image`, `lint`, `markdown`, `semver`), `audit.yml`, `mutants.yml` | `contents: read` | Yes |
-| `ci.yml` (`check`) | `contents: read`, `actions: read` | Yes (`actions: read` is used only by the final step to poll sibling jobs in the same attempt; [decision 0040](../decisions/0040-parallel-ci-check-watchers.md)) |
+| `ci.yml` (`check`) | `contents: read`, `actions: read` | Yes (`actions: read` is used only by the final step to poll sibling jobs in the same attempt; [decision 0041](../decisions/0041-parallel-ci-check-watchers.md)) |
 | `pages.yml` build | `contents: read` | Yes |
 | `pages.yml` deploy (`main` only) | `contents: read`, `pages: write`, `id-token: write` | No, and no checkout ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)) |
 | `release.yml` default | None | No |
@@ -64,9 +64,9 @@ publish job fetches the tag again and refuses to publish if it moved since `veri
   ([`deny.toml`](../../deny.toml); lockfiles in
   [decision 0007](../decisions/0007-dependency-policy.md)).
 - Binaries in [`tools.txt`](../../tools.txt) pin versions with no checksum or signature
-  check beyond download transport;
-  [decision 0005](../decisions/0005-project-managed-allium-cli.md) owns the Allium
-  checksum.
+  check beyond download transport. `alliumpy` is pinned in
+  [`pyproject.toml`](../../pyproject.toml) and hashed in `pixi.lock`
+  ([decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md)).
 - `rustqual` builds from crates.io source, or takes a signed prebuilt binary, with the
   GitHub token unset ([decision 0012](../decisions/0012-metrics-gate.md)).
 - `just effects` misses unlisted crates or standard-library items, and unbuilt targets or

@@ -8,7 +8,7 @@ requires: []
 
 # Quality gates
 
-`just check` runs all 22 read-only gates in order. It hashes every unignored file before
+`just check` runs all 21 read-only gates in order. It hashes every unignored file before
 starting and after each recipe; a recipe that writes files is a defect. Success prints
 `All checks passed and the worktree is unchanged.`
 
@@ -36,11 +36,10 @@ first error.
 | 15 | `deps-unused` | No crate declares an unused dependency | Remove it |
 | 16 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
 | 17 | `check-agents` | The agent contract, Justfile metadata, recipe links and script unit tests pass | [Agent contract](agent-contract.md) |
-| 18 | `check-specs` | `allium check` reports no diagnostic and no finding | Fix the module; if missing, `just install-allium` |
-| 19 | `analyse-specs` | `allium analyse` reports no diagnostic and no finding | Same as gate 18 |
-| 20 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
-| 21 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
-| 22 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
+| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
+| 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
+| 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
+| 21 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
 
 ## Gate principles
 
@@ -60,10 +59,10 @@ Gates that resolve Cargo dependencies pass `--locked`, with one exception: the s
 recipes, because `cargo-insta` cannot forward `--locked`; they run `lock-check` first and
 run offline.
 
-Gates 3, 7, 9, 18 and 19 need per-worktree binaries in `.tools/bin`; a missing tool fails
-the gate rather than skipping.
+Gates 7 and 9 need per-worktree binaries in `.tools/bin`; a missing tool fails the gate
+rather than skipping.
 
-Gates 4, 5 and 15 to 19 also run in gate 3 so each names its own failure. Gate 3 also runs
+Gates 4, 5 and 15 to 18 also run in gate 3 so each names its own failure. Gate 3 also runs
 `dependency-policy` (decision 0007 and crate direction), `check-pins` (workflow, hook,
 pixi and nextest pins), `no-allow-attributes` (all `allow` forms in `crates/`),
 `thiserror-error-enum` (no hand-written `Error` impls), and `allium-bare-created` (no
@@ -80,6 +79,7 @@ build blocks commits for minutes. Untracked files outside `ai_tmp/` can fail gat
 | Licences, sources and bans | [`deny.toml`](../../deny.toml) |
 | Effects bans and test placement | [decision 0008](../decisions/0008-std-library.md) |
 | Public API checks | [`scripts/check_public_api.py`](../../scripts/check_public_api.py) and [decision 0039](../decisions/0039-rules-live-in-checks.md) |
+| Specification waivers and config references | [`scripts/check_specs.py`](../../scripts/check_specs.py) and [decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md) |
 
 A new gate 8 ban needs a list entry and one break in `tests/fixtures/effects-violation/`,
 or gate 8 fails. Gate 13 proves each of its rules once against
@@ -88,12 +88,12 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 ## Continuous integration
 
 Four gate jobs start together with no `needs`
-([decision 0040](../decisions/0040-parallel-ci-check-watchers.md)):
+([decision 0041](../decisions/0041-parallel-ci-check-watchers.md)):
 
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `check` | Base-change guard, gates 1, 2, 4, 6 to 9, 11 to 15, 20 to 22, `test` instead of `test-doc`, `lcov.info` upload, and the sibling-job waiter | yes, sole required check |
-| `lint` | `lint-other` (gate 3 minus `markdownlint-cli2`, `fmt-check` and `deps-unused`, which covers gates 5 and 16 to 19 except `markdownlint-cli2` and script unit tests) and `check-clean` | via `check` |
+| `check` | Base-change guard, gates 1, 2, 4, 6 to 9, 11 to 15, 19 to 21, `test` instead of `test-doc`, `lcov.info` upload, and the sibling-job waiter | yes, sole required check |
+| `lint` | `lint-other` (gate 3 minus `markdownlint-cli2`, `fmt-check` and `deps-unused`, which covers gates 5 and 16 to 18 except `markdownlint-cli2` and script unit tests) and `check-clean` | via `check` |
 | `markdown` | `lint-markdownlint` (`markdownlint-cli2`), script unit tests (`tests/scripts`), and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
 | `semver` | `just semver` on pull requests | no |

@@ -60,6 +60,7 @@
     {"path": "decisions/0037-clean-slate.md", "title": "Decision 0037: A clean slate before the MVP", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_clean_slate"], "requires": []},
     {"path": "decisions/0038-shed-listing-and-new-pocket-first.md", "title": "Decision 0038: Shed-queue listing and new pocket first", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_shed_listing_and_new_pocket_first"], "requires": []},
     {"path": "decisions/0039-rules-live-in-checks.md", "title": "Decision 0039: Rules live in checks, not prose", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_rules_live_in_checks"], "requires": []},
-    {"path": "decisions/0040-parallel-ci-check-watchers.md", "title": "Decision 0040: Required check runs gates and watches sibling jobs", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_parallel_ci_check"], "requires": []}
+    {"path": "decisions/0040-alliumpy-as-the-allium-checker.md", "title": "Decision 0040: Use alliumpy as the Allium checker", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_alliumpy_checker"], "requires": []},
+    {"path": "decisions/0041-parallel-ci-check-watchers.md", "title": "Decision 0041: Required check runs gates and watches sibling jobs", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_parallel_ci_check"], "requires": []}
   ]
 }

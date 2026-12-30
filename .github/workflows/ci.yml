@@ -31,7 +31,7 @@ env:
 
 # Four gate runners start together with no `needs` and no separate aggregator
 # job: `image`, `lint`, `markdown`, and `check`. `check` is the sole required
-# check (decisions 0028 and 0040); after its own Rust gates pass, it polls the
+# check (decisions 0028 and 0041); after its own Rust gates pass, it polls the
 # GitHub Actions attempt jobs API until every sibling gate job succeeds,
 # failing closed otherwise.
 jobs:
@@ -84,31 +84,6 @@ jobs:
           cache-key: lint
           pixi-only: 'true'
 
-      # `lint` needs only the pinned Allium binary from .tools, keyed on
-      # pixi.lock (which pins the tooling package that owns the Allium version).
-      - name: Restore Allium cache
-        id: allium-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools/bin/allium
-          key: ${{ runner.os }}-${{ runner.arch }}-allium-v1-${{ hashFiles('pixi.lock') }}
-
-      - name: Install Allium checker on cache miss
-        if: steps.allium-cache.outputs.cache-hit != 'true'
-        run: just install-allium
-
-      - name: Save Allium cache on miss
-        if: steps.allium-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools/bin/allium
-          key: ${{ runner.os }}-${{ runner.arch }}-allium-v1-${{ hashFiles('pixi.lock') }}
-
-      - name: Ensure Allium checker is present
-        if: steps.allium-cache.outputs.cache-hit == 'true'
-        shell: sh
-        run: '[ -x .tools/bin/allium ] || just install-allium'
-
       # Pre-commit hook environments under /dev/shm/prek without cache/ and
       # tools/go, which are unneeded once hooks are prepared. Only `lint` saves
       # this cache; `markdown` restores the same key at the same path.
@@ -140,7 +115,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
 
       # Runs every hook except markdownlint-cli2 (in `markdown`) and
-      # fmt-check/deps-unused (in `check`), so `lint` needs no Rust toolchain.
+      # fmt-check/deps-unused (in `check`), so `lint` needs no Rust toolchain
+      # and no .tools binaries (`alliumpy` comes from the pixi environment).
       - name: Run lint gates
         shell: sh
         run: sh scripts/ci-gates.sh lint-other

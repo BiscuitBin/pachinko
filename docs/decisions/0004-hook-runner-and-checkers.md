@@ -21,11 +21,13 @@ Python, which a Rust repository would not otherwise need.
 ## Decision
 
 We will run Git hooks through `prek` and use the shared Python package
-`biscuit-games-tooling` for documentation validation, the gate runner, the Allium
-installer and runner, and the secret-scanner wrapper. The agent-contract checker moved to
+`biscuit-games-tooling` for documentation validation, the gate runner, and the
+secret-scanner wrapper. The agent-contract checker moved to
 [`scripts/check_agents.py`](../../scripts/check_agents.py)
 ([decision 0039](0039-rules-live-in-checks.md)), removing the Svelte runes sentence that
-`bg-validate-agents` previously required in `AGENTS.md`.
+`bg-validate-agents` previously required in `AGENTS.md`. The Allium checker moved to the
+`alliumpy` wheel and [`scripts/check_specs.py`](../../scripts/check_specs.py)
+([decision 0040](0040-alliumpy-as-the-allium-checker.md)).
 
 ## Consequences
 
