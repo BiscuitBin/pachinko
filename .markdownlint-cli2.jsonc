@@ -14,7 +14,6 @@
     "MD041": false
   },
   "globs": ["**/*.md"],
-  // The globs walk ignored directories too: tools/quint/node_modules holds the
-  // Quint CLI's npm packages, whose Markdown is not this repository's.
-  "ignores": ["target", ".tools", ".pixi", "ai_tmp", "allium-skill-reference", "tools/quint/node_modules"]
+  // The globs walk ignored directories too, so exclude build, tool and vendored directories.
+  "ignores": ["target", ".tools", ".pixi", "ai_tmp", "allium-skill-reference"]
 }
