@@ -78,41 +78,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up pixi
-        uses: ./.github/actions/setup
+      # One archive holding ~/.pixi/bin/pixi, .pixi, and /dev/shm/prek. Only
+      # `lint` saves it; `markdown` restores the same key.
+      - name: Restore lint environment
+        uses: ./.github/actions/ci-cache
         with:
-          cache-key: lint
-          pixi-only: 'true'
-
-      # Pre-commit hook environments under /dev/shm/prek without cache/ and
-      # tools/go, which are unneeded once hooks are prepared. Only `lint` saves
-      # this cache; `markdown` restores the same key at the same path.
-      - name: Restore prek cache
-        id: prek-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /dev/shm/prek
-            !/dev/shm/prek/cache
-            !/dev/shm/prek/tools/go
-          key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
-
-      - name: Prepare and prune prek hooks on cache miss
-        if: steps.prek-cache.outputs.cache-hit != 'true'
-        shell: sh
-        run: |
-          just install-hooks
-          rm -rf "$PREK_HOME/cache" "$PREK_HOME/tools/go"
-
-      - name: Save prek cache on miss
-        if: steps.prek-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /dev/shm/prek
-            !/dev/shm/prek/cache
-            !/dev/shm/prek/tools/go
-          key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+          profile: lint
+          save: 'true'
 
       # Runs every hook except markdownlint-cli2 (in `markdown`) and
       # fmt-check/deps-unused (in `check`), so `lint` needs no Rust toolchain
@@ -136,21 +108,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up pixi
-        uses: ./.github/actions/setup
+      - name: Restore markdown environment
+        uses: ./.github/actions/ci-cache
         with:
-          cache-key: markdown
-          pixi-only: 'true'
-
-      # Restores the same prek cache `lint` saves; never saves from here.
-      - name: Restore prek cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /dev/shm/prek
-            !/dev/shm/prek/cache
-            !/dev/shm/prek/tools/go
-          key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+          profile: lint
+          save: 'false'
 
       # Dedicated runner for markdownlint-cli2 (which uses every core) alongside
       # the repository check-script unit tests.
@@ -186,72 +148,28 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up pixi
-        uses: ./.github/actions/setup
+      # One archive holding ~/.pixi/bin/pixi, .pixi, the pinned Rust toolchain
+      # (without share/doc and share/man, plus update-hashes), and .tools.
+      - name: Restore check environment
+        id: ci-cache
+        uses: ./.github/actions/ci-cache
         with:
-          cache-key: check
-          pixi-only: 'true'
+          profile: check
+          save: 'true'
 
-      - name: Resolve toolchain cache paths
-        id: tc-env
-        shell: sh
-        run: sh scripts/ci-toolchain.sh cache-env >> "$GITHUB_OUTPUT"
-
-      # One cache holding both the pinned Rust toolchain (without share/doc and
-      # share/man, plus update-hashes) and .tools (cargo-hack, cargo-release,
-      # rustqual). Saved only after verification and install-tools succeed.
-      - name: Restore Rust toolchain and tools cache
-        id: check-tools-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ steps.tc-env.outputs.toolchain-dir }}
-            !${{ steps.tc-env.outputs.toolchain-dir }}/share/doc
-            !${{ steps.tc-env.outputs.toolchain-dir }}/share/man
-            ${{ steps.tc-env.outputs.toolchain-hash }}
-            .tools
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-check-tools-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt') }}
-
-      - name: Install and prune Rust toolchain on cache miss
-        if: steps.check-tools-cache.outputs.cache-hit != 'true'
-        shell: sh
-        run: |
-          just install-toolchain
-          sh scripts/ci-toolchain.sh prune
-
-      - name: Verify Rust toolchain
-        shell: sh
-        run: sh scripts/ci-toolchain.sh verify
-
-      - name: Install non-conda tools on cache miss
-        if: steps.check-tools-cache.outputs.cache-hit != 'true'
-        shell: sh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: just install-tools
-
-      - name: Save Rust toolchain and tools cache on miss
-        if: steps.check-tools-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ steps.tc-env.outputs.toolchain-dir }}
-            !${{ steps.tc-env.outputs.toolchain-dir }}/share/doc
-            !${{ steps.tc-env.outputs.toolchain-dir }}/share/man
-            ${{ steps.tc-env.outputs.toolchain-hash }}
-            .tools
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-check-tools-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt') }}
-
-      # After the toolchain, because the key hashes the rustc version. Saved
-      # from main only. Coverage's target/llvm-cov-target is deleted once
-      # lcov.info is written, so rust-cache never saves an instrumented build.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Skip rust-cache and cargo fetch while Cargo.lock has no external crates
+      # (`source = `); both switch on automatically when the first dependency
+      # arrives. Coverage's target/llvm-cov-target is deleted once lcov.info is
+      # written, so rust-cache never saves an instrumented build.
+      - if: steps.ci-cache.outputs.has-external-crates == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: check
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
 
       - name: Fetch Cargo dependencies
+        if: steps.ci-cache.outputs.has-external-crates == 'true'
         run: cargo fetch --locked
 
       # Four parallel tracks on one runner: shared-target Rust checks,

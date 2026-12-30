@@ -38,8 +38,7 @@ toolchain_info() {
     tc_hash="${rustup_home}/update-hashes/${tc_name}"
 }
 
-cache_env() {
-    toolchain_info
+print_image_os() {
     image_os="${ImageOS:-}"
     if [ -z "$image_os" ] && [ -f /etc/os-release ]; then
         os_id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"' | head -n 1)
@@ -47,7 +46,12 @@ cache_env() {
         [ -n "$os_id" ] && [ -n "$os_ver" ] && image_os="${os_id}-${os_ver}"
     fi
     [ -n "$image_os" ] || image_os=$(uname -s)
-    printf 'image-os=%s\n' "$image_os"
+    printf '%s\n' "$image_os"
+}
+
+cache_env() {
+    toolchain_info
+    printf 'image-os=%s\n' "$(print_image_os)"
     printf 'toolchain-dir=%s\n' "$tc_dir"
     printf 'toolchain-hash=%s\n' "$tc_hash"
 }
@@ -66,9 +70,12 @@ prove_toolchain() {
     "$sysroot/lib/rustlib/$active_host/bin/llvm-profdata" --version || return 1
 }
 
-[ "$#" -eq 1 ] || { printf 'Usage: ci-toolchain.sh <cache-env|prune|verify>\n' >&2; exit 2; }
+[ "$#" -eq 1 ] || { printf 'Usage: ci-toolchain.sh <image-os|cache-env|prune|verify>\n' >&2; exit 2; }
 
 case "$1" in
+    image-os)
+        print_image_os
+        ;;
     cache-env)
         cache_env
         ;;
