@@ -8,187 +8,40 @@ requires: []
 
 # Work with the specifications
 
-The Allium specifications under `docs/specs/` decide what libpachinko and pachinko
-do. Today the sole module, the root, specifies the queue domain, and nothing
-implements it yet. This page is the procedure;
-[Specifications](../explanation/specifications.md) is the reasoning.
+[Specifications](../explanation/specifications.md) explains why behaviour lives under
+`docs/specs/`. A new module copies the root's header sections, and the root imports it.
 
-## Find the module that owns the behaviour
+## Waivers
 
-| Module | Owns |
-| --- | --- |
-| `pachinko.allium` | The root, and the queue domain: publishers, consumers, pockets, records, leases, superseded records and dead letters; publish and supersede; pull, ack, nack, renew, release and lease expiry; parking after consecutive expiries; decay. It imports nothing. |
-
-Each module opens with Scope, Includes and Excludes. Read the whole module before
-editing it. A behaviour listed under its Excludes belongs outside that module;
-find or define its owner before proceeding.
-
-## Change behaviour
-
-1. Change the specification first: state the rule, its triggers, guards and outcomes.
-2. Check every module that imports it. Changes to shared entities and triggers can
-   change what dependent modules require.
-3. Derive tests from the changed clauses and confirm they fail before implementing.
-   A test already green may be covered already or may prove nothing.
-4. Implement until the tests pass without weakening them.
-5. Run `just check-specs`, then `just analyse-specs`. Fix diagnostics and findings
-   at their root; the narrow waiver terms below apply only to checker errors and to
-   the one party case they name.
-6. Run `just test`, then `just check`.
-
-Run `just plan-spec <module>` for an initial list of test obligations as raw JSON.
-It plans that module alone and does not read imports; plan each imported module
-separately. Treat the output as suggestions, outside the gate: an obligation for
-excluded storage or unobservable behaviour can be struck with a reason, but a
-clause the planner misses is still owed a test.
-
-## Add a module
-
-Use the `spec-change` skill to define the behaviour before implementing it, then
-`propagate` to derive its tests. If it belongs in the root's Scope, extend
-`docs/specs/pachinko.allium`; otherwise add a module under `docs/specs/` with
-`-- allium: 3` and Scope, Includes, Excludes, Dependencies and Vocabulary comments.
-Import it from the root using `use "./<module>.allium" as <alias>`, replacing both
-placeholders with its actual name and alias. Update the root's header and this
-page's module table to reflect its new responsibility.
-
-Define domain terms in the module's Vocabulary section, which owns them. Run both spec
-gates and plan the new module, then follow the test and implementation loop above.
-
-## Handle an open question
-
-An `open question` block records a product decision nobody has made yet. The root
-carries two today, listed at its end. The maintainer has ruled on both, and each stays
-until its ticket lands (below); neither is permission to invent an answer in code.
-
-- If your change depends on an unanswered decision, raise it rather than answer in code.
-- If a new gap appears, add an `open question` rather than guess.
-- When a decision is made, state it in the specification and remove its question
-  in the same commit. A decision that adds behaviour lands by ticket, with its code and
-  tests, and its question stays until then.
-
-The module numbers its questions in order, and the numbers do not compact. Question 8,
-a late action before its lapse is processed, was closed by
-[decision 0019](../decisions/0019-service-runtime-tokio-and-http.md). The maintainer
-closed questions 9 and 10 on 2026-11-13, and
-[decision 0020](../decisions/0020-held-set-until-lease-ends.md) records why: a record
-stays held until its lease ends, so a key published again under the lease that acked or
-nacked it is not a new record, and a supersede does not shed the version a consumer
-holds. The maintainer closed question
-11 on 2026-11-16: a stale publish does not touch its pocket, so it leaves a parked
-pocket parked. The same day the maintainer closed question 1: a publish at the stored
-rank is rejected, whatever its payload. On 2026-11-23 the maintainer closed questions 5
-and 7: `lease_ttl` stays one fixed config value, and only a publish revives a parked
-pocket. On 2026-11-24 they closed questions 3 and 4: for capacity, superseded records
-are removed first and dead letters after them, oldest first, while no record is removed
-or bounded and no publish is refused; and worker pools and priority classes run as
-separate deployments. The two that remain:
-
-- Question 2, who reads the superseded and dead-letter queues, and what an entry must
-  carry.
-- Question 6, a new pocket jumping the queue.
-
-The maintainer has ruled on both, and
-[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) records the
-rulings. Each adds behaviour no implementation has, so its line stays in the module until
-a future ticket lands the specification, the code and the tests together.
-
-## Tooling
-
-The project owns a pinned, checksummed Allium 3.6.1 binary in the gitignored
-`.tools/bin/`. `just initialize` installs it; `just install-allium` installs it
-separately or after a version change. Both reach the network and require task
-authorization. See [decision 0005](../decisions/0005-project-managed-allium-cli.md).
-
-`just check-specs` checks syntax and references across the modules.
-`just analyse-specs` repeats those diagnostics and adds process findings, including
-reachability, deadlocks, conflicts and invariants. Reachability there means that some
-rule produces the state or field a guard needs, not that the guard's condition can hold:
-contradictory guards, such as two numeric bounds that cannot both be true, pass, so a
-green `just analyse-specs` is not proof that every guard is satisfiable. Read the rule
-and its tests for that. Use these recipes so the project's pin and report checks apply.
-
-The following section is carried from libpawdoku at `ccdd001`, verbatim except for the
-party waiver: the one further case its terms admit and the waiver the root module
-carries, both added on 2026-12-08 by
-[decision 0027](../decisions/0027-no-joining.md). Its historical module examples describe
-that repository; this repository has only the root module listed above.
-
-### Diagnostics and waivers
-
-Both recipes are part of `just check`, and both run as hooks in the read-only gate, so a
-commit that touches `docs/specs/` is held to them. That is what
-[decision 0005](../decisions/0005-project-managed-allium-cli.md) records, and it means a
-worktree needs `just install-allium` before `just lint` or `just check` will pass. Both are
-clean on an untouched checkout: every module reports an empty `diagnostics` array and an
-empty `findings` array, and both recipes print one JSON block per module and exit 0.
-
-Neither recipe takes the exit code as its verdict, because neither exit code carries what
-this project means by clean. `allium check` exits 0 on an `info` diagnostic — `allium.field.unused` is
-one, so the waiver the modules used to carry for it was never what kept the recipe green —
-and `allium analyse` keys its status on findings alone, so a module that does not parse
-passes it with the `error` sitting in the JSON it has just printed.
-`bg-run-allium` reads the arrays instead, and treats a non-zero status beside an
-empty report as a fault in the tool, never as a pass.
-
-Either recipe reporting anything at all is therefore a regression in the change under
-review. Fix it at the root. A finding cannot be waived. A diagnostic can, but only when the
-diagnostic itself is wrong — the construct is valid Allium that the pinned checker cannot
-resolve — and then it is waived in place:
+A finding is never waived. Waive a diagnostic only when the construct is valid Allium that
+the pinned checker cannot resolve. Write the waiver as a whole line with nothing else on
+it, covering only the next line, with the reason on the line above:
 
 ```text
 -- Why the checker is wrong here, in a sentence.
 -- allium-ignore allium.reference.unknownName
 ```
 
-One further case is admitted, and it is one waiver, not a class of them:
-`allium.externalEntity.missingSourceHint` on `external entity Consumer`, the party the
-`Consuming` surface faces ([decision 0027](../decisions/0027-no-joining.md)). The reminder
-asks for the governing specification to import, and a consumer is governed by no
-specification. The diagnostic is not wrong there; it has nothing to name. A second
-external party needs a ruling of its own before its diagnostic is waived.
+Prose on the directive line or a blank line beneath it disables the waiver silently.
 
-The directive is a whole-line comment holding the full diagnostic code and nothing else —
-prose on the directive line disables it, which is why the reason sits on its own line
-above — and it covers only the line directly beneath it. One rule, one line, one stated
-reason. Upstream documents none of this: the directive was found in the binary and
-re-verified against 3.6.1, so every waiver must be re-verified whenever the pinned version
-moves — see [Maintain dependencies](maintain-dependencies.md). The modules carry exactly
-one waiver: `allium.externalEntity.missingSourceHint` on `external entity Consumer` in
-`pachinko.allium`, the party the `Consuming` surface faces, with the reason "The reminder
-asks for a governing import; such a party has none."
+The one admitted exception is `allium.externalEntity.missingSourceHint` on `Consumer`,
+which no specification governs ([decision 0027](../decisions/0027-no-joining.md)). A
+second external party needs a maintainer ruling before it is waived. When the Allium
+version moves, delete each `allium-ignore` line and confirm that `just check-specs` fails
+before putting it back ([Maintain dependencies](maintain-dependencies.md)).
 
-Where a shape can be retired rather than waived, that is the better route. A `related:`
-clause that names a surface through a module alias is one the checker cannot resolve, and
-the language reference cannot be read to sanction it either: rule 31 asks only that a
-surface in `related:` be defined, and no example anywhere qualifies a surface name with an
-alias. Where a waiver would assert that the checker is wrong, the honest form is prose —
-state the adjacency in the guarantees of the surfaces concerned — and no waiver is written.
+## Checker blind spots
 
-`allium.field.unused` counts uses within one module only, so a definition whose only
-readers sit in another module is reported, although the language has always allowed a
-module to read another's fields. It also does not count a use inside a projection's
-`where` predicate, so a derived value read only as `moves where is_next_to_redo` is
-reported as unused; `board.allium` answers that with an invariant that states a true
-property of the value, which is the better route than a waiver. A waiver for it is
-legitimate on these terms, but read the definition twice before writing one: the
-diagnostic can be wrong about the language and still right that the declaring module has
-something true to say about the field, such as the property its readers exist to
-maintain. Waive only what the reference plainly permits, and only when there is nothing
-truthful to say instead.
+Prefer a true statement to a waiver. These gaps require reading the specification by eye:
 
-Two more gaps are handled without a waiver at all. The checker sees a `.created(...)` call
-only when it stands alone as an ensures statement, at 3.6.1 exactly as at 3.5.3: bind the
-creation — `let entity = Entity.created(...)`, or assign it straight into a field — and
-both the status it sets and every field it establishes vanish from the checker's status
-scan and from the analyser's producer search, so create unbound and let a `.created` rule
-pick the entity up. And 3.6.1 resolves `alias/config.field` without checking the name behind
-the dot, so a mistyped cross-module config reference draws nothing and is read by eye; a
-local one is reported as `allium.config.undefinedReference` from a derived value, a rule or
-a module-level invariant, but not from inside an entity-level `invariant` block, which is
-read by eye too.
-
-## Related pages
-
-- [Specifications](../explanation/specifications.md)
-- [Quality gates](../reference/quality-gates.md)
+- **Contradictory guards.** A green `just analyse-specs` does not prove that a guard can
+  hold: contradictory bounds pass.
+- **Unused-field diagnostics.** `allium.field.unused` counts uses inside the declaring
+  module only, and misses a use inside a projection's `where`; answer it with an
+  invariant that states something true about the field.
+- **Config references.** Read config references by eye in two places the checker skips:
+  `alias/config.field`, and `config.field` inside an entity's `invariant` block. A
+  misspelling there reports nothing.
+- **Cross-module `related:` surfaces.** Do not name another module's surface in
+  `related:`. The checker says the module does not define it even when it does; state the
+  adjacency in the surface's guarantees.
