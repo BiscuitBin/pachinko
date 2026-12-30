@@ -51,8 +51,10 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0037](0037-clean-slate.md) | A clean slate before the MVP | Accepted |
 | [0038](0038-shed-listing-and-new-pocket-first.md) | Shed-queue listing and new pocket first | Accepted |
 
-Numbers are never reused. Numbers `0029`, `0032`, `0034`, and `0035` were never used, and
-the next number is `0039`. The earlier, longer texts remain in Git at commit `73e7e2e`.
+Numbers are never reused, and a superseded record is marked, never deleted. Keep a
+record's file name and `canonical_for` value, because other repositories cite them.
+Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0039`.
+The earlier, longer texts remain in Git at commit `73e7e2e`.
 
 ## Writing a new one
 

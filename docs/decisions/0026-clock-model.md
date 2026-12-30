@@ -65,12 +65,12 @@ Accepted.
 
 | Consequence | Kind |
 | --- | --- |
-| Wall-clock steps after start will never stretch or shorten active leases | Good |
+| On Linux and macOS, wall-clock steps after start will never stretch or shorten active leases | Good |
 | Stamps will look like calendar time, carry the start error until restart, and give no guarantee of true calendar time | Neutral |
 | On Linux and macOS under Rust, monotonic clocks pause during suspend; leases will last awake time and stamps will fall behind | Bad |
 | Behaviour on Windows, in frozen containers, and in paused virtual machines is unestablished | Bad |
 | One process stamps one queue; durable state must store `queue.latest` because a new anchor can precede stored stamps | Neutral |
-| `just plan-spec` listed no deadline tests for the three tick-driven rules on an earlier text; write those tests directly | Bad |
+| `just plan-spec` lists no deadline tests for the three tick-driven rules, so write them without waiting for it | Bad |
 
 Revisit for true calendar time, a second stamping process, a Windows deployment, or
 suspends where leases must lapse on wall time.

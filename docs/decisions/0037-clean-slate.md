@@ -25,14 +25,14 @@ removed.
 | Removed | Kept |
 | --- | --- |
 | Rust implementation, tests, and benchmarks | Two stub crates so every Rust gate keeps running |
-| Python double | Effects gate fixture |
+| Python double | Effects gate fixture, and the double's figures in `double/diagrams/` |
 | Quint model and all Quint tooling | Allium specification and design rulings |
 | Fuzzing, load generation, and third-party crates | Handbook and non-Quint gates |
 
 The design rulings in decisions [0019](0019-service-runtime-tokio-and-http.md),
 [0020](0020-held-set-until-lease-ends.md), [0023](0023-pocket-order.md),
-[0025](0025-caller-contract.md), [0026](0026-clock-model.md),
-[0027](0027-no-joining.md), [0030](0030-record-names-and-put-route.md),
+[0025](0025-caller-contract.md), [0026](0026-clock-model.md), [0027](0027-no-joining.md),
+[0030](0030-record-names-and-put-route.md),
 [0033](0033-distributed-tracing-context-propagation.md), and
 [0038](0038-shed-listing-and-new-pocket-first.md) stand; only their code is gone.
 

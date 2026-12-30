@@ -15,10 +15,11 @@ hiding wrongly skipped jobs or trusting stale merges after a base-branch change.
 
 ## Decision
 
-We keep one required `check` job in `.github/workflows/ci.yml` naming every gate job so a
-wrongly skipped job cannot hide. `check` fails any run started by a base-branch change,
-because GitHub may supply the merge commit from before the change (seen in one of two
-trials). Push again, or close and reopen, to test the new base.
+We skipped the Quint jobs only when every changed path was on an exempt list; that part
+went with Quint. We keep one required `check` job in `.github/workflows/ci.yml` naming
+every gate job so a wrongly skipped job cannot hide. `check` fails any run started by a
+base-branch change, because GitHub may supply the merge commit from before the change
+(seen in one of two trials). Push again, or close and reopen, to test the new base.
 
 ## Status
 

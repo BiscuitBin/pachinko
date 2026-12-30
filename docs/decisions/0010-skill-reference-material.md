@@ -30,8 +30,10 @@ Accepted.
 
 ## Consequences
 
-Upstream skill files stay untouched and pass the agent contract. Without a lock file, only
-the commit that vendored a file records its upstream version.
+The reference files stay identical to upstream. Each `SKILL.md` carries small local edits,
+such as links to the new location, so apply those edits again after vendoring a new
+version. Without a lock file, only the commit that vendored a file records its upstream
+version.
 
 Revisit when the agent checker permits a `references` directory or the Allium plugin ships
 these files directly.

@@ -15,8 +15,8 @@ Quint, so pixi could not pin it.
 
 ## Decision
 
-We pinned Node in pixi, installed the Quint CLI with npm, and pinned Apalache and the
-Rust evaluator separately by checksum.
+We pinned Node in pixi, installed the Quint CLI with npm, and pinned Apalache and the Rust
+evaluator separately by checksum.
 
 ## Status
 

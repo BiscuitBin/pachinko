@@ -10,7 +10,7 @@ requires: []
 
 ## Context
 
-Moving Cargo, pixi, toolchain, container, and hook pins by hand falls behind. Automated
+The Cargo, pixi, toolchain, container, and hook pins once all moved by hand. Automated
 updates must cover one-line pins and pixi lockfiles while keeping merge control with the
 maintainer.
 

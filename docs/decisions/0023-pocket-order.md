@@ -18,16 +18,14 @@ positions on every pocket went stale when pockets idled or parked.
 We will keep `position` on `Pocket` only while `queued` or `leased`, sharing one rising
 counter between pockets and records.
 
-```mermaid
-stateDiagram-v2
-    [*] --> queued: publish (allots position)
-    queued --> leased: pull (keeps position)
-    leased --> queued: release (new position) or lapse (keeps position)
-    leased --> idle: empty on release or lapse (clears position)
-    leased --> parked: max expiries (clears position)
-    idle --> queued: publish revives (new position)
-    parked --> queued: publish revives (new position)
-```
+| Event | Pocket becomes | Position |
+| --- | --- | --- |
+| A publish creates or revives the pocket | `queued` | New, at the back |
+| A pull claims it | `leased` | Kept |
+| A release leaves records | `queued` | New, at the back |
+| A lapse below the expiry limit leaves records | `queued` | Kept |
+| A release, or a lapse below the limit, leaves no records | `idle` | Cleared |
+| A lapse reaches the expiry limit | `parked` | Cleared |
 
 Keeping `position` while leased restores a lapsed pocket's place, so two lapses in either
 order leave pocket order unchanged. Test inspection will match

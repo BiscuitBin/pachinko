@@ -38,7 +38,9 @@ exact base ref, and step 7 verifies them again at close.
 
 ### Adopted contract (Decision `0033`)
 
-Every point below is settled by `docs/decisions/0033-distributed-tracing-context-propagation.md`:
+Every point below is settled by
+`docs/decisions/0033-distributed-tracing-context-propagation.md` and, for the wire detail,
+`docs/reference/http-api.md`:
 
 1. **Wire field, JSON shape and batch refusal reporting.** `trace_context` is an optional
    JSON object on `PUT /records/{*name}` and on each row of `POST /records`, carrying a
@@ -329,7 +331,7 @@ no new specification refusal, no Quint change, no spans and zero OpenTelemetry c
 | `loadgen/src/client.rs` | shared, own lines | Traced pull-reply unit fixture proving `loadgen` parses replies carrying `trace_context` under `just test-loadgen` |
 | `double/pachinko_double/model.py`, `publish.py`, `pull.py`, `lease_end.py`, `consuming.py`, `queue.py`, `invariants.py`, `inspection.py`, `__init__.py` | shared, own lines | Frozen `TraceContext` dataclass, per-version carry-through, and extended `HeldCopiesAgree` (`invariants.py:199`) |
 | `double/tests/test_publish.py`, `test_pull.py`, `test_deferral.py`, `test_lease_end.py`, `test_endings.py`, `test_expiry.py`, `test_invariants.py`, `test_interface.py`, `test_coverage.py`, `double/README.md`, `double/SPEC-NOTES.md` | shared, own lines | Mirror every new catalog row (landed in `docs/reference/testing.md` at step 4), context-only `HeldCopiesAgree` negative control (`test_invariants.py:182`), updated `SCENARIO_COUNT`, `double/README.md` and `double/SPEC-NOTES.md` |
-| `docs/reference/testing.md`, `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `docs/decisions/README.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | New `SNNN` rows (Rust owner + Python double mirror, landed at step 4); wire contract, check order, consumer contract and batch-link policy; security limits; optional fixed-constants note; `libpachinko` API docs; landed status in `0033` and `docs/decisions/README.md`; `Unreleased` changelog entries |
+| `docs/reference/testing.md`, `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | New `SNNN` rows (Rust owner + Python double mirror, landed at step 4); wire contract, check order, consumer contract and batch-link policy; security limits; optional fixed-constants note; `libpachinko` API docs; landed status in `0033`; `Unreleased` changelog entries |
 | `.scratch/tickets/README.md` | shared, own lines | `T70`'s Status cell |
 | `.scratch/tickets/T70-trace-context-propagation.md` | ticket | `status:` and hand-back notes |
 
@@ -405,9 +407,8 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    `docs/reference/configuration.md` (per step 2), `docs/reference/api.md`,
    `crates/libpachinko/README.md`, `docs/explanation/architecture.md`, `double/README.md`,
    `double/SPEC-NOTES.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`
-   (Status callout to `accepted, landed <YYYY-MM-DD> under .scratch/tickets/T70-trace-context-propagation.md`
-   and pending prose updated), `docs/decisions/README.md` (`landed by T70 on <YYYY-MM-DD>`,
-   no `not yet implemented`), and `CHANGELOG.md` (noting breaking `libpachinko` API
+   (Status section to `Accepted. Landed on <YYYY-MM-DD> under T70.`; the index row needs no
+   change), and `CHANGELOG.md` (noting breaking `libpachinko` API
    changes). Run `just check-docs` and `just python-double`.
 7. **Close (`project-check` skill).** Fetch `"${T70_BASE:?}"` and
    `refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation`
@@ -422,7 +423,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    OpenTelemetry crates, no Quint edits, `K15`–`K17`, `HeldCopiesAgree` negative control,
    omitted `tracestate` re-publish, decoded-byte bounds, the row a batch refusal names,
    scenarios 1–12 pinned in their observable layers, traced `loadgen` fixture passing, and
-   Decision `0033` plus `docs/decisions/README.md` landed. Apply valid fixes (re-running
+   Decision `0033` landed. Apply valid fixes (re-running
    `prek run shell-fences` while `todo` if any fence changed), record `T70-2`, set
    `status: done` here and in `.scratch/tickets/README.md`, commit, run Verification at
    final `HEAD`, and quote its output with `git status --short --untracked-files=all`
@@ -452,7 +453,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
 - `loadgen/src/client.rs` carries a traced pull-reply fixture and `just test-loadgen`
   passes; zero OpenTelemetry crates exist in `Cargo.toml` or `Cargo.lock`; neither spike
   commit is an ancestor of `HEAD` or `"${T70_BASE:?}"`.
-- Decision `0033`, `docs/decisions/README.md`, handbook pages and `CHANGELOG.md` are
+- Decision `0033`, handbook pages and `CHANGELOG.md` are
   updated and `just check-docs` passes; `T70-1` and `T70-2` ran; `prek run shell-fences`
   ran while `todo`; Verification exited `0` at final `HEAD`; `just check` ends
   `All checks passed and the worktree is unchanged.`; worktree is clean.
@@ -584,27 +585,21 @@ if [ "$spike_list_rc" -eq 0 ] && [ -s ai_tmp/t70-spike-commits.txt ]; then
   done < ai_tmp/t70-spike-commits.txt
 fi
 
-awk '/^> \*\*Status:/{flag=1} flag{print} flag && /^$/{exit}' docs/decisions/0033-distributed-tracing-context-propagation.md \
-  | sed 's/^> *//' | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-0033-status.txt
+awk '/^## Status$/{flag=1; next} /^## /{flag=0} flag' docs/decisions/0033-distributed-tracing-context-propagation.md \
+  | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-0033-status.txt
 rc=$?; printf '\n' >> ai_tmp/t70-0033-status.txt || fail=1
 if [ "$rc" -ne 0 ] || [ ! -s ai_tmp/t70-0033-status.txt ]; then echo "extract 0033 status: exit 1"; fail=1; fi
-grep -F -q 'Status: accepted' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 status positive control: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
-grep -n -i 'not yet implemented' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 status no stale pending: exit $rc (want 1)"; if [ "$rc" -ne 1 ]; then fail=1; fi
-grep -E -n '^\*\*Status: accepted, landed [0-9]{4}-[0-9]{2}-[0-9]{2} under' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 landed status line: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
+grep -F -q 'Accepted.' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 status positive control: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
+grep -E -n -i 'not (yet )?implemented' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 status no stale pending: exit $rc (want 1)"; if [ "$rc" -ne 1 ]; then fail=1; fi
+grep -E -n 'Landed on [0-9]{4}-[0-9]{2}-[0-9]{2} under T70' ai_tmp/t70-0033-status.txt; rc=$?; echo "0033 landed status line: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 
 sed 's/^> *//' docs/decisions/0033-distributed-tracing-context-propagation.md | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-0033-joined.txt
 rc=$?; printf '\n' >> ai_tmp/t70-0033-joined.txt || fail=1
 if [ "$rc" -ne 0 ] || [ ! -s ai_tmp/t70-0033-joined.txt ]; then echo "join 0033 body: exit 1"; fail=1; fi
 grep -F -q 'Decision 0033' ai_tmp/t70-0033-joined.txt; rc=$?; echo "0033 body positive control: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
-grep -n -i 'not yet implemented' ai_tmp/t70-0033-joined.txt; rc=$?; echo "0033 body no pending claims: exit $rc (want 1)"; if [ "$rc" -ne 1 ]; then fail=1; fi
+grep -E -n -i 'not (yet )?implemented' ai_tmp/t70-0033-joined.txt; rc=$?; echo "0033 body no pending claims: exit $rc (want 1)"; if [ "$rc" -ne 1 ]; then fail=1; fi
 
-awk '/^Decision 0033 /{flag=1; print; next} flag && (/^Decision [0-9]+ / || /^The next decision / || /^$/){exit} flag{print}' docs/decisions/README.md \
-  | tr '\n' ' ' | tr -s ' ' >| ai_tmp/t70-readme-0033.txt
-rc=$?; printf '\n' >> ai_tmp/t70-readme-0033.txt || fail=1
-if [ "$rc" -ne 0 ] || [ ! -s ai_tmp/t70-readme-0033.txt ]; then echo "extract README 0033: exit 1"; fail=1; fi
-grep -F -q 'Decision 0033' ai_tmp/t70-readme-0033.txt; rc=$?; echo "README 0033 positive control: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
-grep -n -i 'not yet implemented' ai_tmp/t70-readme-0033.txt; rc=$?; echo "README 0033 no stale pending: exit $rc (want 1)"; if [ "$rc" -ne 1 ]; then fail=1; fi
-grep -E -n 'landed by T70 on [0-9]{4}-[0-9]{2}-[0-9]{2}' ai_tmp/t70-readme-0033.txt; rc=$?; echo "README 0033 landed text: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
+grep -E '^\| \[0033\]\(0033-[^)]*\) \| .* \| Accepted \|$' docs/decisions/README.md; rc=$?; echo "README 0033 row accepted: exit $rc"; if [ "$rc" -ne 0 ]; then fail=1; fi
 
 just check 2>&1 | tee ai_tmp/t70-just-check.txt; rc=$?; echo "just check: exit $rc"
 last_line=$(tail -n 1 ai_tmp/t70-just-check.txt)

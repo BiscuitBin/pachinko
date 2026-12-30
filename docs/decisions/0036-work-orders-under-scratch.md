@@ -11,14 +11,14 @@ requires: []
 ## Context
 
 Tickets previously sat in a top-level `tickets/` directory alongside sibling work orders
-under `.scratch/`. Keeping one home reduces root clutter while keeping hook scope
-stable.
+under `.scratch/`. Keeping one home reduces root clutter while keeping hook scope stable.
 
 ## Decision
 
 We will track all work orders under `.scratch/tickets/` in Git and keep `ai_tmp/` as
 untracked scratch space. Older texts citing `tickets/<file>` refer to
-`.scratch/tickets/<file>`.
+`.scratch/tickets/<file>`. When a path moves, `CHANGELOG.md` entries and quoted command
+output stay as they were written.
 
 ## Status
 

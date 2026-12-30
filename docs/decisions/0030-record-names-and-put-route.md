@@ -45,8 +45,8 @@ The validator will report the first broken rule in order:
 | 2. `record_key` | Non-empty; no `/`; no NUL/CR/LF; neither `.` nor `..` |
 | 3. Total length | Combined UTF-8 byte length within the specification limit |
 
-Storage will stay one flat queue with no pocket or record listing. `bucket`, `object`, and
-`folder` are excluded as domain terms.
+Storage will stay one flat queue with no listing of live pockets or records. `bucket`,
+`object`, and `folder` are excluded as domain terms.
 
 ## Status
 

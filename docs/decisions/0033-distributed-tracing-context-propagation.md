@@ -32,7 +32,7 @@ sequenceDiagram
     P->>Q: Publish with JSON trace_context (HTTP trace headers ignored)
     Note over Q: Checks JSON shape, byte length, and safe ASCII only
     Q-->>C: Pull or lease read returns verbatim trace_context
-    Note over C: Attaches span link; failed extraction yields no origin
+    Note over C: Attaches a span link, or no origin if extraction fails
 ```
 
 Each `trace_context` will hold `traceparent` (1 to 128 bytes) and optional `tracestate` (0

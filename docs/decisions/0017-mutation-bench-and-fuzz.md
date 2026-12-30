@@ -21,8 +21,8 @@ We will run `just mutants` weekly in CI and by hand over the whole workspace usi
 score threshold and no diff-only run. Every surviving mutant needs a stronger assertion or
 an explanation in `.cargo/mutants.toml` showing nobody could observe the difference.
 
-We will run benchmarks only by hand and never in CI. No benchmark exists today, and no
-benchmark library is chosen.
+We will run benchmarks only by hand and never in CI. No benchmark exists today: the
+earlier one used divan and was removed with the code.
 
 ## Status
 

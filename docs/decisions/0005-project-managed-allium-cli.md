@@ -10,10 +10,10 @@ requires: []
 
 ## Context
 
-The Allium checker from [juxt/allium-tools](https://github.com/juxt/allium-tools) validates
-our specifications, yet neither `Cargo.lock` nor `pixi.lock` can pin its release binary.
-Packages named `allium-cli` on PyPI, `allium` on npm, and `allium` on crates.io are
-unrelated tools; the crates.io crate for this tool is `allium-cli`.
+The Allium checker from [juxt/allium-tools](https://github.com/juxt/allium-tools)
+validates our specifications, yet neither `Cargo.lock` nor `pixi.lock` can pin its release
+binary. Packages named `allium-cli` on PyPI, `allium` on npm, and `allium` on crates.io
+are unrelated tools; the crates.io crate for this tool is `allium-cli`.
 
 ## Decision
 

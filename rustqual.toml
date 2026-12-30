@@ -1,4 +1,4 @@
-# The `metrics` gate's configuration (decision 0012 records every number and why).
+# The `metrics` gate's configuration (decision 0012 gives the main numbers' reasons).
 # Globs resolve against the target directory, so `just metrics` runs rustqual from the
 # repository root once per crate, as `rustqual crates/libpachinko --config rustqual.toml`
 # and `rustqual crates/pachinko --config rustqual.toml`. IOSP has no `enabled` key and

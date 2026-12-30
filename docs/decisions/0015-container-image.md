@@ -29,8 +29,9 @@ Accepted.
 
 ## Consequences
 
-The image stays small and runs without root privileges, while contributors run `just check`
-without Docker. Debugging cannot rely on an interactive shell inside the container.
+The image stays small and runs without root privileges, while contributors run
+`just check` without Docker. Debugging cannot rely on an interactive shell inside the
+container.
 
 Publishing or signing waits for a consumer and an image release policy, `arm64` waits for
 a deployment, and a runtime needing a shell reopens the base image.

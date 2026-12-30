@@ -15,9 +15,9 @@ transport, concurrency, and storage to `pachinko`. Three forces pull against eac
 
 | Force | Pulls towards |
 | --- | --- |
-| A lapse and a late action can race | Single owner applying actions and ticks in one order |
-| Many clients connect at once | Concurrent HTTP handlers and a bounded command channel |
-| The queue never refuses for capacity | In-memory storage and separate request-shape limits |
+| A lapse and a late action can race | One order for every action and tick |
+| Many clients connect at once | Concurrent HTTP handlers |
+| The queue never refuses for capacity | Limits on the shape of a request only |
 
 ## Decision
 
@@ -37,10 +37,10 @@ flowchart LR
 [HTTP API](../reference/http-api.md) holds the routes. We confirm the five `config`
 defaults in [the specification](../specs/pachinko.allium).
 
-One owner task gives every action and tick one total order and avoids mutex lock
-poisoning (a panic making a lock unusable). Queueing ticks behind commands made lapses
-seconds late (median p50 2,038 ms under batch load), so ticks will use a separate channel
-polled first.
+One owner task gives every action and tick one total order and avoids mutex lock poisoning
+(a panic making a lock unusable). Ticks will use a separate channel, polled first. A
+prototype that queued them behind commands applied lapses late under batch load: p50 was
+2,038 ms with an Arrow-backed store and 439 ms with an in-memory one.
 
 ```mermaid
 sequenceDiagram
@@ -79,7 +79,7 @@ Rejected alternatives:
 
 | Option | Why rejected | Reconsider when |
 | --- | --- | --- |
-| Global mutex | Lock poisoning; no single order | Owner task p50 at low concurrency is the limiting cost |
+| Global mutex | Lock poisoning; one owner already orders lapses and actions | Owner task p50 at low concurrency is the limiting cost |
 | Partitioning by pocket key | Pocket order needs linearizable (globally consistent) order first | One owner task limits throughput |
 | Arrow Flight over gRPC | No reason recorded | Columnar publishers are needed |
 | Arrow-backed store | 14.7 times slower on in-process publish | Never |

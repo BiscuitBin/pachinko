@@ -10,8 +10,8 @@ requires: []
 
 ## Context
 
-Small guards separate a correct queue implementation from a plausible one. Left in prose
-or code alone, those details erode at the first refactor.
+Small guards separate a correct queue implementation from a plausible one. Left in prose,
+those details are lost at the first refactor.
 
 ## Decision
 

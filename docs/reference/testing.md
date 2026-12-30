@@ -426,8 +426,7 @@ explains the commands in order.
 `just bench` runs `cargo bench --workspace --all-features --locked --bench '*'` with any
 extra Cargo options passed through. No benchmark target is present while the crates are
 stubs ([decision 0037](../decisions/0037-clean-slate.md)); the previous workload timings
-are recorded in
-[decision 0019](../decisions/0019-service-runtime-tokio-and-http.md#evidence-from-the-mvp).
+are in Git, in decision 0019 as it stood at commit `73e7e2e`.
 
 Timings depend on the machine and its load, so benchmarks run manually and never in CI
 or `just check` ([decision 0017](../decisions/0017-mutation-bench-and-fuzz.md)). Clippy

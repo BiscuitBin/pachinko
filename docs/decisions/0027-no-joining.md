@@ -10,9 +10,9 @@ requires: []
 
 ## Context
 
-Earlier specifications required publishers and consumers to join before acting, adding
-routes and refusals nobody planned to use. The first use is one consumer with many workers
-and one or a few publishers, and joining can arrive later with intent.
+Publishers and consumers once had to join before acting, which added routes and refusals
+nobody planned to use. The first use is one consumer with many workers and one or a few
+publishers, and joining can arrive later with intent.
 
 ## Decision
 
@@ -20,8 +20,9 @@ We will drop joining for publishers and consumers. A consumer is the id it sends
 on first use, a publisher sends no id, and the batch publish route is `POST /records`.
 
 `Publishing` has no `facing` clause on purpose. Because an Allium surface cannot face a
-`String`, [the specification](../specs/pachinko.allium) declares `external entity Consumer`
-under its one waiver (`missingSourceHint`) without claiming id uniqueness.
+`String`, [the specification](../specs/pachinko.allium) declares
+`external entity Consumer` under its one waiver (`missingSourceHint`) without claiming id
+uniqueness.
 
 | Rejected option | Why rejected |
 | --- | --- |
@@ -36,9 +37,9 @@ Accepted.
 ## Consequences
 
 Two workers sending the same consumer id will share one lease, and nothing catches that
-mistake. Tests must pin that a consumer's lease index entry goes on release and expiry.
-Drop the `missingSourceHint` waiver when a second module governs consumers or the checker
-stops asking.
+mistake. Tests must pin that a consumer's lease index entry is removed on release and on
+lapse. Drop the `missingSourceHint` waiver when a second module governs consumers or the
+checker stops asking.
 
 Revisit when two clients must be told apart, a taken id refused, or a publisher
 identified.

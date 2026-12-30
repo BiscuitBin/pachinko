@@ -42,7 +42,8 @@ Accepted.
 
 ## Consequences
 
-Cargo enforces the dependency direction, and changes across the seam land in one commit. A
-slow test in either crate slows every gate run.
+Cargo enforces the direction for normal dependencies, review covers development
+dependencies, and changes across the seam land in one commit. A slow test in either crate
+slows every gate run.
 
 Revisit when a second consumer of `libpachinko` needs its own release cadence.

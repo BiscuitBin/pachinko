@@ -483,6 +483,10 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   a held key answers `superseded` while the version the consumer holds stays held.
 - A stale publish leaves a parked pocket parked with its count, and the `equal_rank`
   message no longer calls the refusal a placeholder.
+- The decision records were rewritten from scratch as short architecture decision records:
+  context, decision, status and consequences, with a table or a diagram in place of prose
+  where one will do. Numbers and file names are unchanged and 14 titles are shorter. The
+  earlier texts stay in Git history at commit `73e7e2e`.
 
 ### Removed
 

@@ -17,7 +17,7 @@ APIs mechanically.
 ## Decision
 
 We will build `libpachinko` as an ordinary `std` crate with no `#![no_std]` and no wasm
-target, and enforce its effect bans alone through `just effects`.
+target, and ban effects in that crate alone through `just effects`.
 
 ```mermaid
 flowchart LR
@@ -28,10 +28,12 @@ flowchart LR
     G -->|"proves every ban fires once"| F["tests/fixtures/effects-violation/"]
 ```
 
-Bans cover `libpachinko`'s own tests, so tests needing a real effect live under
-`crates/pachinko/tests/`. Every new kind of effect requires a decision record, a ban, and
-a fixture line. Because clippy merges nothing across configs, `crates/libpachinko/clippy.toml`
-repeats the root file. We deliberately allow `std::env::consts` and `Backtrace::capture`.
+The std API bans cover `libpachinko`'s own tests, so tests needing a real effect live
+under `crates/pachinko/tests/`. The crate denylist skips development dependencies, so a
+test may use a seeded random generator. Every new kind of effect requires a decision
+record, a ban, and a fixture line. Because clippy merges nothing across configs,
+`crates/libpachinko/clippy.toml` repeats the root file. We deliberately allow
+`std::env::consts` and `Backtrace::capture`.
 
 | Rejected option | Why rejected |
 | --- | --- |

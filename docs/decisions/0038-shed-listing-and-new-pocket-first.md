@@ -25,23 +25,28 @@ code, and tests in one change, library and service together.
 flowchart TB
     P["Pull claims pocket (new_pocket_first = true)"] --> N{"Any new pocket waiting?"}
     N -->|"Yes"| F["Claim oldest new pocket"]
-    N -->|"No"| O["Claim oldest ordinary pocket (by position)"]
-    F --> L["After first lease: follows normal rules"]
+    N -->|"No"| O["Claim ordinary pocket with smallest position"]
+    F --> E{"How does its lease end?"}
+    E -->|"Release, records left"| B["Fresh position at the back"]
+    E -->|"Lapse"| K["Keeps its standing, is retried, and parks at the threshold"]
 ```
 
 **Ruled, new pocket first.** `config.new_pocket_first: Boolean = false` sets one value per
 deployment with no finer opt-in; off matches current behaviour exactly. Only a pocket
 created by `PublishIntoNewPocket` goes first; a revived pocket goes to the back. New
 pockets go oldest first ahead of all others, and ordinary pockets may starve without a
-bound, which the specification must state. After its first lease, a pocket follows normal
-rules. A lapsed ordinary pocket keeps its position and waits behind every new pocket. Two
-texts in [the specification](../specs/pachinko.allium) must be reworded: "the pocket keeps
-its place at the front" and "pullable again at once".
+bound, which the specification must state. After its first lease, a new pocket follows
+today's rules. A release with records left gives it a fresh position at the back. A lapse
+keeps its standing and retries it, and it parks at the threshold. A lapsed ordinary pocket
+keeps its position and waits behind every new pocket. Two texts in
+[the specification](../specs/pachinko.allium) must be reworded: "the pocket keeps its
+place at the front" and "pullable again at once".
 
 **Ruled, listing.** An operator will list both shed queues read-only, with no replay,
 consuming, or revival; listing changes no state. `SupersededRecord.reason` and
 `DeadLetter.nacked_by` stay because the listing shows them. The listing will never present
-`shed_at` order as version order. To put a shed payload back, publish it again.
+`shed_at` order as version order. To put a shed payload back, publish it again; its rank
+is judged against the stored rank like any other.
 
 **Suggested, confirm first.** Add a Boolean on `Pocket` for first-service standing,
 preferred by `PullClaimsFrontPocket` and cleared by release, idling, or revival. Never

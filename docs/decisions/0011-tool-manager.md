@@ -16,9 +16,9 @@ llvm coverage tools and bypasses `rust-toolchain.toml`.
 
 ## Decision
 
-We will manage Python and every tool conda-forge carries through `pixi` in one hashed
-lockfile (`pixi.lock`), while keeping the Rust compiler under `rustup`. Recipes call tools
-by name on `PATH` and never through `pixi run`.
+We will manage Python and the gate's tools through `pixi` in one hashed lockfile
+(`pixi.lock`), while keeping the Rust compiler under `rustup`. Recipes call tools by name
+on `PATH` and never through `pixi run`.
 
 | Owner | Pins managed |
 | --- | --- |
@@ -26,6 +26,8 @@ by name on `PATH` and never through `pixi run`.
 | `rustup` (`rust-toolchain.toml`) | Rust compiler and components |
 | `tools.txt` | Release binaries conda-forge lacks |
 | `tools-source.txt` | Tools that must be compiled from source |
+| `.pre-commit-config.yaml` and `.pre-commit-fix.yaml` | Tools that only a hook runs |
+| `biscuit-games-tooling` | The Allium binary |
 
 We rejected `uv` with `cargo-binstall` because it added installers and unhashed versions,
 and conda-forge's Rust because it lacks llvm coverage tools and ignores

@@ -11,8 +11,8 @@ requires: []
 ## Context
 
 The repository uses shared house checks for the documentation contract, the agent
-contract, ordered gate runs, the Allium runner, and secret scanning. `scripts/` also holds
-two Python helper files.
+contract, ordered gate runs, the Allium runner, and secret scanning. They are written in
+Python, which a Rust repository would not otherwise need.
 
 ## Decision
 
