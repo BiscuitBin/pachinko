@@ -70,6 +70,40 @@ repos:
         pass_filenames: false
         always_run: true
 
+      - id: dependency-policy
+        name: Cargo dependency policy
+        entry: .pixi/envs/default/bin/python -B scripts/check_manifests.py
+        language: system
+        pass_filenames: false
+        files: ^(Cargo\.toml|crates/[^/]+/Cargo\.toml)$
+
+      - id: check-pins
+        name: Version pin consistency
+        entry: .pixi/envs/default/bin/python -B scripts/check_pins.py
+        language: system
+        pass_filenames: false
+        files: ^(\.pre-commit-config\.yaml|\.pre-commit-fix\.yaml|\.github/.*\.ya?ml|pyproject\.toml|\.config/nextest\.toml)$
+
+      - id: no-allow-attributes
+        name: No allow attributes (use #[expect(lint, reason = "...")])
+        entry: '#!?\[\s*(?:cfg_attr\s*\([^]]*,\s*)?allow\s*\('
+        language: pygrep
+        args: [--multiline]
+        files: ^crates/.*\.rs$
+
+      - id: thiserror-error-enum
+        name: No hand-written Error impl (derive thiserror::Error on an enum)
+        entry: '^\s*impl\b[^;{]*\bError\s+for\b'
+        language: pygrep
+        args: [--multiline]
+        files: ^crates/.*\.rs$
+
+      - id: allium-bare-created
+        name: No let-bound Allium created (write Entity.created(...) bare)
+        entry: '\blet\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*[A-Z][A-Za-z0-9_]*\.created\('
+        language: pygrep
+        files: ^docs/specs/.*\.allium$
+
       # The specifications, which outrank the code, held to the same standard as
       # the two contracts above. Both need the pinned binary in the gitignored
       # .tools/bin, so a worktree that has never run `just initialize` fails here

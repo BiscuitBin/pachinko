@@ -473,9 +473,9 @@ check-docs:
     python scripts/diagrams.py --check
 
 [group('gate')]
-[doc('Test and run the agent, skill, and Justfile contract check')]
+[doc('Test repo check scripts and run the agent, skill, and Justfile check')]
 check-agents:
-    python -B -m unittest discover -s tests/scripts -p 'test_check_agents.py'
+    python -B -m unittest discover -s tests/scripts
     python -B scripts/check_agents.py
 
 # The specifications, checked mechanically: every module must report an empty
