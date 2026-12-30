@@ -81,7 +81,7 @@ jobs:
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=min,scope=image-min' || '' }}
 
       - name: Smoke-test container image
-        run: docker run --rm pachinko:dev && exit 3
+        run: docker run --rm pachinko:dev
 
   lint:
     name: lint
