@@ -1,16 +1,16 @@
-"""Wait for sibling CI jobs in the current GitHub Actions run to succeed.
+"""Wait for sibling CI jobs in the current GitHub Actions run attempt.
 
-Polls the GitHub Actions jobs API (with pagination) about once a second until
+Polls `GET /repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` until
 every required sibling job completes with conclusion `success`, failing closed:
-- `lint` and `image` must both be present, and every job in the run except
-  `check` and `semver` must complete with conclusion `success`.
-- Any other conclusion (`failure`, `cancelled`, `skipped`, `timed_out`,
-  `neutral`, `None`, or unknown) for the current attempt fails at once.
-- API errors, bad JSON, missing required jobs, or stale earlier-attempt
-  failures are retried until the deadline (default 360 s), then fail.
-- Uses `GET /repos/{repo}/actions/runs/{run_id}/jobs?filter=latest` so jobs
-  that passed in an earlier attempt and were carried over by "Re-run failed
-  jobs" remain visible as `success`.
+- `lint`, `markdown`, and `image` must all be present, and every job entry in
+  the attempt except `check` and `semver` must be `completed` with `success`.
+- Every entry must have `run_attempt == current_attempt`; any other value,
+  missing/invalid `total_count`, or truncated listing raises `ApiError` and
+  retries until the deadline.
+- Duplicate job names are never collapsed; every entry is judged individually.
+- Any non-success conclusion (`failure`, `cancelled`, `skipped`, `timed_out`,
+  `neutral`, `None`, or unknown) fails at once.
+- Polls every 1 s for the first 45 s, then every 5 s until the deadline (360 s).
 """
 
 from __future__ import annotations
@@ -19,24 +19,23 @@ import argparse
 from collections.abc import Callable
 import json
 import os
-import re
 import sys
 import time
 from typing import Any
 import urllib.error
 import urllib.request
 
-REQUIRED_JOBS = frozenset({"lint", "image"})
+REQUIRED_JOBS = frozenset({"lint", "markdown", "image"})
 EXEMPT_JOBS = frozenset({"check", "semver"})
 PER_PAGE = 100
 MAX_PAGES = 50
-DEFAULT_INTERVAL_SECONDS = 1.0
+FAST_WINDOW_SECONDS = 45.0
+FAST_INTERVAL_SECONDS = 1.0
+SLOW_INTERVAL_SECONDS = 5.0
 DEFAULT_DEADLINE_SECONDS = 360.0
 REQUEST_TIMEOUT_SECONDS = 15.0
-NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
 
-# Fetcher takes a URL and returns (raw_body_bytes, next_link_header_or_none).
-Fetcher = Callable[[str], tuple[bytes, str | None]]
+Fetcher = Callable[[str], bytes]
 
 
 class ApiError(RuntimeError):
@@ -52,39 +51,37 @@ def make_http_fetcher(token: str) -> Fetcher:
         "User-Agent": "pachinko-wait-ci-jobs",
     }
 
-    def fetch(url: str) -> tuple[bytes, str | None]:
+    def fetch(url: str) -> bytes:
         req = urllib.request.Request(url, headers=headers, method="GET")
         try:
             with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
-                body = resp.read()
-                link = resp.headers.get("Link")
-                return body, link
+                return resp.read()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise ApiError(f"request failed for {url}: {exc}") from exc
 
     return fetch
 
 
-def parse_next_link(link_header: str | None) -> str | None:
-    if not link_header:
-        return None
-    match = NEXT_LINK_RE.search(link_header)
-    return match.group(1) if match else None
+def is_exact_int(value: object) -> bool:
+    return type(value) is int
 
 
-def fetch_all_jobs(api_url: str, repo: str, run_id: str, fetch: Fetcher) -> list[dict[str, Any]]:
-    """Fetch every page of latest jobs for a workflow run."""
+def fetch_attempt_jobs(
+    api_url: str,
+    repo: str,
+    run_id: str,
+    current_attempt: int,
+    fetch: Fetcher,
+) -> list[dict[str, Any]]:
+    """Fetch every page of jobs for this run attempt; reject truncated listings."""
     base = api_url.rstrip("/")
-    page = 1
-    url: str | None = f"{base}/repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page={PER_PAGE}&page={page}"
+    endpoint = f"{base}/repos/{repo}/actions/runs/{run_id}/attempts/{current_attempt}/jobs"
     all_jobs: list[dict[str, Any]] = []
-    seen_urls: set[str] = set()
+    expected_total: int | None = None
 
-    for _ in range(MAX_PAGES):
-        if url is None or url in seen_urls:
-            break
-        seen_urls.add(url)
-        raw, link = fetch(url)
+    for page in range(1, MAX_PAGES + 1):
+        url = f"{endpoint}?per_page={PER_PAGE}&page={page}"
+        raw = fetch(url)
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -92,95 +89,62 @@ def fetch_all_jobs(api_url: str, repo: str, run_id: str, fetch: Fetcher) -> list
         if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
             raise ApiError(f"unexpected payload shape from {url}")
 
+        total_count = payload.get("total_count")
+        if not is_exact_int(total_count) or total_count < 0:
+            raise ApiError(f"missing or invalid total_count from {url}: {total_count!r}")
+        if expected_total is None or total_count > expected_total:
+            expected_total = total_count
+
         page_jobs = payload["jobs"]
         for item in page_jobs:
-            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not isinstance(item.get("status"), str):
-                raise ApiError(f"malformed job entry from {url}")
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("name"), str)
+                or not isinstance(item.get("status"), str)
+                or not is_exact_int(item.get("run_attempt"))
+                or item["run_attempt"] != current_attempt
+            ):
+                raise ApiError(f"malformed or wrong-attempt job entry from {url}: {item!r}")
             all_jobs.append(item)
 
-        next_url = parse_next_link(link)
-        if next_url is not None:
-            url = next_url
-            continue
+        if len(all_jobs) >= expected_total:
+            return all_jobs
+        if not page_jobs:
+            raise ApiError(f"incomplete job listing: got {len(all_jobs)} of {expected_total}")
 
-        total_count = payload.get("total_count")
-        if isinstance(total_count, int) and len(all_jobs) < total_count and len(page_jobs) > 0:
-            page += 1
-            url = f"{base}/repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page={PER_PAGE}&page={page}"
-            continue
-        break
-    else:
-        raise ApiError(f"exceeded {MAX_PAGES} pages of jobs")
-
-    return all_jobs
-
-
-def select_latest_by_name(jobs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Index jobs by name, preferring the newest attempt/id on duplicates."""
-    by_name: dict[str, dict[str, Any]] = {}
-    for job in jobs:
-        name = job["name"]
-        prev = by_name.get(name)
-        if prev is None:
-            by_name[name] = job
-            continue
-        prev_key = (prev.get("run_attempt") or 0, prev.get("id") or 0)
-        curr_key = (job.get("run_attempt") or 0, job.get("id") or 0)
-        if curr_key > prev_key:
-            by_name[name] = job
-        elif curr_key == prev_key and job.get("conclusion") != "success":
-            # Fail closed on colliding duplicate records in the same attempt.
-            by_name[name] = job
-    return by_name
+    raise ApiError(f"exceeded {MAX_PAGES} pages (got {len(all_jobs)} of {expected_total})")
 
 
 def evaluate_jobs(
     jobs: list[dict[str, Any]],
     *,
-    current_attempt: int,
     required: frozenset[str] = REQUIRED_JOBS,
     exempt: frozenset[str] = EXEMPT_JOBS,
 ) -> tuple[str, str]:
-    """Return ('pass' | 'fail' | 'wait', message) for one poll snapshot."""
-    by_name = select_latest_by_name(jobs)
-    gated = {name: job for name, job in by_name.items() if name not in exempt}
-
-    # Check completed failures first so a known failure exits immediately even
-    # if another job is still running or missing.
-    stale: list[str] = []
+    """Return ('pass' | 'fail' | 'wait', message); judge every entry individually."""
+    seen_names: set[str] = set()
     pending: list[str] = []
-    for name in sorted(gated):
-        job = gated[name]
-        status = job["status"]
-        conclusion = job.get("conclusion")
-        attempt = job.get("run_attempt")
-        is_earlier = isinstance(attempt, int) and attempt < current_attempt
 
+    for job in jobs:
+        name = job["name"]
+        if name in exempt:
+            continue
+        seen_names.add(name)
+        status = job["status"]
         if status != "completed":
             pending.append(f"{name} ({status})")
             continue
+        conclusion = job.get("conclusion")
+        if conclusion != "success":
+            return "fail", f"job '{name}' finished with conclusion {conclusion!r} (expected 'success')"
 
-        if conclusion == "success":
-            continue
-
-        if is_earlier:
-            # On "Re-run failed jobs", an earlier attempt's failed job may appear
-            # briefly before the new attempt's queued job propagates. Retry until
-            # the new attempt appears or fail closed at the deadline.
-            stale.append(f"{name} (attempt {attempt} conclusion={conclusion!r})")
-            continue
-
-        return "fail", f"job '{name}' finished with conclusion {conclusion!r} (expected 'success')"
-
-    missing = sorted(req for req in required if req not in gated)
+    missing = sorted(req for req in required if req not in seen_names)
     if missing:
         return "wait", f"missing required job(s): {', '.join(missing)}"
-    if stale:
-        return "wait", f"waiting for re-run job(s) to replace earlier attempt: {', '.join(stale)}"
     if pending:
         return "wait", f"waiting for job(s): {', '.join(pending)}"
 
-    summary = ", ".join(f"{name}=success" for name in sorted(gated))
+    summary = ", ".join(f"{name}=success" for name in sorted(seen_names))
     return "pass", f"all sibling jobs succeeded ({summary})"
 
 
@@ -191,19 +155,22 @@ def wait_for_jobs(
     run_id: str,
     current_attempt: int,
     fetch: Fetcher,
-    interval: float = DEFAULT_INTERVAL_SECONDS,
+    fast_window: float = FAST_WINDOW_SECONDS,
+    fast_interval: float = FAST_INTERVAL_SECONDS,
+    slow_interval: float = SLOW_INTERVAL_SECONDS,
     deadline: float = DEFAULT_DEADLINE_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[bool, str]:
-    """Poll until all sibling jobs succeed, one fails, or deadline expires."""
-    end_time = clock() + deadline
+    """Poll until all sibling jobs succeed, one fails, or the deadline expires."""
+    start_time = clock()
+    end_time = start_time + deadline
     last_reason = "no poll completed"
 
     while True:
         try:
-            jobs = fetch_all_jobs(api_url, repo, run_id, fetch)
-            state, detail = evaluate_jobs(jobs, current_attempt=current_attempt)
+            jobs = fetch_attempt_jobs(api_url, repo, run_id, current_attempt, fetch)
+            state, detail = evaluate_jobs(jobs)
         except ApiError as exc:
             state, detail = "wait", str(exc)
 
@@ -213,15 +180,16 @@ def wait_for_jobs(
             return False, detail
 
         last_reason = detail
-        remaining = end_time - clock()
+        now = clock()
+        remaining = end_time - now
         if remaining <= 0:
             return False, f"timed out after {deadline:.0f}s: {last_reason}"
+        interval = fast_interval if (now - start_time) < fast_window else slow_interval
         sleep(min(interval, remaining))
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Wait for sibling CI jobs in this workflow run.")
-    parser.add_argument("--interval", type=float, default=DEFAULT_INTERVAL_SECONDS)
+    parser = argparse.ArgumentParser(description="Wait for sibling CI jobs in this run attempt.")
     parser.add_argument("--deadline", type=float, default=DEFAULT_DEADLINE_SECONDS)
     args = parser.parse_args(argv)
 
@@ -244,7 +212,6 @@ def main(argv: list[str] | None = None) -> int:
         run_id=run_id,
         current_attempt=int(attempt_raw),
         fetch=make_http_fetcher(token),
-        interval=args.interval,
         deadline=args.deadline,
     )
     if ok:
