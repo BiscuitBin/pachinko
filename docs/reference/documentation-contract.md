@@ -30,17 +30,17 @@ requires: []
 ## Example
 
 ```json
-{"path": "reference/commands.md", "title": "Commands", "kind": "reference",
+{"path": "reference/configuration.md", "title": "Configuration", "kind": "reference",
  "audience": ["contributor", "maintainer", "operator", "agent"],
- "canonical_for": ["command_reference"], "requires": []}
+ "canonical_for": ["configuration_reference"], "requires": []}
 ```
 
 ```yaml
 ---
-title: "Commands"
+title: "Configuration"
 kind: "reference"
 audience: [contributor, maintainer, operator, agent]
-canonical_for: [command_reference]
+canonical_for: [configuration_reference]
 requires: []
 ---
 ```
@@ -52,7 +52,7 @@ Links from the root `README.md` do not count for reachability. `check-docs` skip
 never link to a `#fragment` on an external page, because nothing checks it.
 `lychee` checks `![...]` image links, while `bg-validate-docs` skips them.
 
-`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` and `crates/*/README.md` sit
-outside this contract; `markdownlint`, `typos` and `lychee` check them, though nothing
-checks their `#fragment` links. Gate 15 also checks `docs/` SVGs against
+`README.md`, `CONTRIBUTING.md`, `SECURITY.md` and `AGENTS.md` sit outside this contract;
+`markdownlint`, `typos` and `lychee` check them, though nothing checks their `#fragment`
+links. `check-docs` also checks `docs/` SVGs against
 `scripts/diagrams.py` ([Quality gates](quality-gates.md)); prefer Mermaid.

@@ -42,6 +42,7 @@ so consumers must tolerate repeats.
 
 ## Documentation
 
+- [API reference](https://biscuitbin.github.io/pachinko/): rustdoc built from `main`.
 - [HTTP API](docs/reference/http-api.md): routes, replies and error codes.
 - [Configuration](docs/reference/configuration.md): flags and defaults.
 - [Security model](docs/explanation/security-model.md): exposure and proxy needs.

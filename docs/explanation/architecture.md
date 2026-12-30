@@ -32,8 +32,7 @@ while [`Cargo.toml`](../../Cargo.toml) still lints direct printing to standard o
 standard error.
 
 Tests inject fakes through the traits and never stub a global. A stubbed global leaks
-state between tests and hides external reach
-([Test and debug](../how-to/test-and-debug.md)).
+state between tests and hides external reach.
 
 `libpachinko` uses the standard library and enforces the boundary through `just effects`
 ([decision 0008](../decisions/0008-std-library.md)).
@@ -43,9 +42,6 @@ standard-library bans, and [Quality gates](../reference/quality-gates.md) lists 
 steps.
 
 ## Dependency direction
-
-Cargo refuses a normal dependency cycle between the two crates. Cargo still permits a
-cycle through a development dependency, so code review enforces that edge.
 
 Inside `libpachinko`, Rust modules will follow the specification's import graph, so each
 module uses only what its specification module imports. Because `rustc` allows cycles
@@ -83,4 +79,4 @@ The rulings below stand for the rebuild
 | Record names, name-check refusal order and `PUT /records/{*name}` | [specification](../specs/pachinko.allium), [decision 0030](../decisions/0030-record-names-and-put-route.md) |
 | Trace context carried untouched, with no service spans | [specification](../specs/pachinko.allium), [decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) |
 | Read-only shed listing and new pocket first: after the MVP, with open points to ask the maintainer first | [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) |
-| Public types are `Send + Sync + 'static`, `Clone`, `Debug` and `#[non_exhaustive]`; errors are `thiserror` enums | [`AGENTS.md`](../../AGENTS.md) |
+| Earlier public API, as a starting point and not a ruling | `git show 2ea0c5f:crates/libpachinko/src/lib.rs` |

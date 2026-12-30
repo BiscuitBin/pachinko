@@ -10,8 +10,8 @@ requires: []
 
 | Question | Where |
 | --- | --- |
-| Where tests go | [AGENTS.md](../../AGENTS.md), [decision 0009](../decisions/0009-rust-quality-gate.md) |
-| How to run and debug tests | [Test and debug](../how-to/test-and-debug.md), [Commands](commands.md) |
+| Where tests go | [decision 0009](../decisions/0009-rust-quality-gate.md) |
+| How to run and debug tests | `just --list` |
 | What each gate proves | [Quality gates](quality-gates.md), [Justfile](../../Justfile) |
 | Runner and lint settings | [.config/nextest.toml](../../.config/nextest.toml), [clippy.toml](../../clippy.toml), [rustqual.toml](../../rustqual.toml) |
 

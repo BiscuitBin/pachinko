@@ -202,10 +202,6 @@ nothing; `408` leaves it unknown.
 A `408` does not show whether the command applied. Retrying a publish is safe: `stale`
 or `equal_rank` means that rank or higher is already stored by you or someone else.
 
-`--request-timeout-ms` bounds handlers only. Nothing limits idle connections, slow
-request heads or connection count; put a proxy in front
-([Security model](../explanation/security-model.md)).
-
 - The service skips a pull whose client disconnects before the queue reaches it,
   granting no lease.
 - If a pull applies and its reply is lost, its records stay held and the next pull does
@@ -219,6 +215,12 @@ request heads or connection count; put a proxy in front
 A clean stop exits `0`, and aborting a task exits non-zero.
 A request still open at exit gets no reply. The queue lives in memory: a restart starts
 empty and earlier lease ids are inactive.
+
+Shutdown can take up to twice `--shutdown-grace-ms` (10 seconds at the 5,000 ms default,
+or 1 second at `0`) plus the longest command or tick. Because `docker stop` kills a
+container after 10 seconds by default, pass a longer `-t` (or a smaller grace) so the
+container is not killed before shutdown finishes. In a container, bind `0.0.0.0` with
+`--listen`, because a published port cannot reach loopback.
 
 ## Not exposed
 

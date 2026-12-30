@@ -21,18 +21,15 @@ Python, which a Rust repository would not otherwise need.
 ## Decision
 
 We will run Git hooks through `prek` and use the shared Python package
-`biscuit-games-tooling` for the contract checkers, the gate runner, the Allium installer
-and runner, and the secret-scanner wrapper.
-
-We rejected porting the checkers to Rust or shell because the two contract validators
-exist in no other language. Because the agent checker requires the word `runes`,
-`AGENTS.md` keeps one sentence noting that this repository has no Svelte runes. We will
-remove that sentence once the package makes required phrases configurable.
+`biscuit-games-tooling` for documentation validation, the gate runner, the Allium
+installer and runner, and the secret-scanner wrapper. The agent-contract checker moved to
+[`scripts/check_agents.py`](../../scripts/check_agents.py)
+([decision 0039](0039-rules-live-in-checks.md)), removing the Svelte runes sentence that
+`bg-validate-agents` previously required in `AGENTS.md`.
 
 ## Consequences
 
-This repository runs the same quality gate as sibling projects, and checker updates arrive
-as pin moves. Rust contributors must install a Python toolchain, which
+The shared checks match those of sibling projects, and their updates arrive as pin moves. Rust contributors must install a Python toolchain, which
 [decision 0011](0011-tool-manager.md) manages through pixi.
 
 Revisit if `biscuit-games-tooling` moves its checkers out of Python.

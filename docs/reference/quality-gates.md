@@ -8,13 +8,12 @@ requires: []
 
 # Quality gates
 
-`just check` runs all 21 read-only gates in order. It hashes every unignored file before
+`just check` runs all 22 read-only gates in order. It hashes every unignored file before
 starting and after each recipe; a recipe that writes files is a defect. Success prints
 `All checks passed and the worktree is unchanged.`
 
 On failure, `just check` stops at the failing gate. Rerun that recipe alone and read its
-first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md) and
-[Troubleshooting](../operations/troubleshooting.md).
+first error.
 
 ## Gates in order
 
@@ -28,25 +27,27 @@ first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md) and
 | 6 | `clippy` | No lint warnings in any target, with every feature | Fix the code |
 | 7 | `metrics` | Complexity, cohesion, coupling and size fit `rustqual.toml` | Split the item; on a version mismatch, `just install-tools` |
 | 8 | `effects` | `libpachinko` uses no banned crate or `std` API, and every ban fires | Move the effect behind a trait |
-| 9 | `features` | Every combination of features compiles | Fix the named combination |
+| 9 | `features` | Every combination of features compiles | Fix the named combination; on a version mismatch, `just install-tools` |
 | 10 | `test-doc` | Every doc example passes with all features | Fix the example or the item |
 | 11 | `coverage` | Unit and integration tests pass, covering at least 90% of lines | Test the line, or delete it if nothing can reach it |
 | 12 | `doc` | The API reference builds without warnings | Document the item or repair the link |
-| 13 | `deny` | Shipped dependencies pass licence, source and ban checks | Replace the dependency |
-| 14 | `deps-unused` | No crate declares an unused dependency | Remove it |
-| 15 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
-| 16 | `check-agents` | The agent contract holds | [Agent contract](agent-contract.md) |
-| 17 | `check-specs` | `allium check` reports no diagnostic and no finding | Fix the module; if missing, `just install-allium` |
-| 18 | `analyse-specs` | `allium analyse` reports no diagnostic and no finding | Same as gate 17 |
-| 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
-| 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
-| 21 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
+| 13 | `public-api` | Public types are `Send`, `Sync`, `Clone` with no lifetime; `Error` types are enums; public items have asserting doc examples | Add the trait impl, convert to an enum, or add an asserting doc example |
+| 14 | `deny` | Shipped dependencies pass licence, source and ban checks | Replace the dependency |
+| 15 | `deps-unused` | No crate declares an unused dependency | Remove it |
+| 16 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
+| 17 | `check-agents` | The agent contract, Justfile metadata, recipe links and script unit tests pass | [Agent contract](agent-contract.md) |
+| 18 | `check-specs` | `allium check` reports no diagnostic and no finding | Fix the module; if missing, `just install-allium` |
+| 19 | `analyse-specs` | `allium analyse` reports no diagnostic and no finding | Same as gate 18 |
+| 20 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
+| 21 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
+| 22 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
 
 ## Gate principles
 
-- A gate must be able to fail; an untested ban proves nothing, as gate 8 shows.
+- A gate must be able to fail; an untested ban proves nothing, as gates 8 and 13 show.
 - Fix the cause; never lower a threshold. Suppress one lint with
   `#[expect(lint, reason = "...")]`, or adjust a wrong rule in config with a comment.
+- A secret found by `ripsecrets` is removed, never allowlisted.
 - Delete unreachable lines instead of writing contrived tests.
 - The binary's `main()` function counts towards coverage, because
   `crates/pachinko/tests/binary.rs` runs the built binary.
@@ -55,19 +56,21 @@ first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md) and
 
 ## Lockfile exceptions and gate setup
 
-Gates that resolve Cargo dependencies pass `--locked`, with two exceptions:
+Gates that resolve Cargo dependencies pass `--locked`, with one exception: the snapshot
+recipes, because `cargo-insta` cannot forward `--locked`; they run `lock-check` first and
+run offline.
 
-- `deps-unused`, because `cargo shear` takes no `--locked` flag.
-- The snapshot recipes, because `cargo-insta` cannot forward `--locked`; they run
-  `lock-check` first and run offline.
-
-Gates 3, 7, 9, 17 and 18 need per-worktree binaries in `.tools/bin`; a missing tool fails
+Gates 3, 7, 9, 18 and 19 need per-worktree binaries in `.tools/bin`; a missing tool fails
 the gate rather than skipping.
 
-Gates 4, 5 and 14 to 18 also run in gate 3 so each names its own failure. Clippy stays out
-of hooks because a cold build blocks commits for minutes. Untracked files outside
-`ai_tmp/` can fail gate 3. Under `prek`, `actionlint` cannot see `shellcheck`, so run
-`shellcheck` by hand on multi-line `run:` blocks.
+Gates 4, 5 and 15 to 19 also run in gate 3 so each names its own failure. Gate 3 also runs
+`dependency-policy` (decision 0007 and crate direction), `check-pins` (workflow, hook,
+pixi and nextest pins), `no-allow-attributes` (all `allow` forms in `crates/`),
+`thiserror-error-enum` (no hand-written `Error` impls), and `allium-bare-created` (no
+`let`-bound `Entity.created(` in `docs/specs/`). Clippy stays out of hooks because a cold
+build blocks commits for minutes. Untracked files outside `ai_tmp/` can fail gate 3. Under
+`prek`, `actionlint` cannot see `shellcheck`, so run `shellcheck` by hand on multi-line
+`run:` blocks.
 
 | Rules | Owner |
 | --- | --- |
@@ -76,18 +79,20 @@ of hooks because a cold build blocks commits for minutes. Untracked files outsid
 | Pre-commit hooks | [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) |
 | Licences, sources and bans | [`deny.toml`](../../deny.toml) |
 | Effects bans and test placement | [decision 0008](../decisions/0008-std-library.md) |
+| Public API checks | [`scripts/check_public_api.py`](../../scripts/check_public_api.py) and [decision 0039](../decisions/0039-rules-live-in-checks.md) |
 
 A new gate 8 ban needs a list entry and one break in `tests/fixtures/effects-violation/`,
-or gate 8 fails.
+or gate 8 fails. Gate 13 proves each of its rules once against
+`tests/fixtures/public-api-violation/`.
 
 ## Continuous integration
 
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 4 to 9, 12, 14, 19 to 21, and `test` instead of `test-doc` | via `check` |
+| `rust` | Gates 1, 2, 4 to 9, 12, 13, 15, 20 to 22, and `test` instead of `test-doc` | via `check` |
 | `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
-| `deny` | Gate 13 and `check-clean` | via `check` |
-| `documents` | `install-allium`, gate 3, gates 15 to 18, and `check-clean` | via `check` |
+| `deny` | Gate 14 and `check-clean` | via `check` |
+| `documents` | `install-allium`, gate 3, gates 16 to 19, and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
 | `check` | Requires `rust`, `coverage`, `deny`, `documents` and `image` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |

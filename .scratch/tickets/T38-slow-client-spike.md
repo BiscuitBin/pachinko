@@ -290,15 +290,14 @@ tickets that would land it are named. Nothing outside `.scratch/tickets/` change
 
 | Path | Class | Content |
 | --- | --- | --- |
-| `.scratch/tickets/README.md` | shared, own lines | T38's Status cell |
 | `.scratch/tickets/T38-slow-client-spike.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
 
-1. Create the worktree from `main` after T33 has merged (`README.md`, "How to pick up a
-   ticket") and run `just initialize` there (network, authorised by this step). Run
+1. Create the worktree from `main` after T33 has merged (`CONVENTIONS.md` §11) and run
+   `just initialize` there (network, authorised by this step). Run
    `just check` on the untouched worktree and quote its last line as the baseline.
-2. **The re-read.** Use the `plan-change` skill. Confirm the seven pins in Context
+2. **The re-read.** Confirm the seven pins in Context
    against `Cargo.lock`; if one has moved, re-locate every line this ticket cites in
    that crate by the item it names, and record the new lines. Re-read the module doc of
    `crates/pachinko/src/serve.rs`, `listen`, `serve`'s `# Errors`, `bounded` and
@@ -378,13 +377,12 @@ tickets that would land it are named. Nothing outside `.scratch/tickets/` change
    dated. An answer that names something outside the candidates is a new design:
    record it and stop again. Write nothing that implements the answer; name the
    tickets and the decision-record pull request that would, in Open points.
-9. **Merge and gate.** Use the `project-check` skill: `just check`, with `fix-quality`
-   for any failing recipe. Run `git fetch origin` (network, authorised by this step)
+9. **Merge and gate.** Run `just check`, fixing any failing recipe at its root. Run
+   `git fetch origin` (network, authorised by this step)
    and merge `origin/main` (`CONVENTIONS.md` §11). Rerun the Verification block at the
-   merge commit and requote it. Set `status: done` and T38's Status cell in
-   `.scratch/tickets/README.md` to `done`, and commit on the ticket branch with the hand-back
-   notes, each quoted output headed by the commit it ran at. No review runs before
-   this commit: since T38-1 only the maintainer's quoted answers and the status have
+   merge commit and requote it. Set `status: done` and commit on the ticket branch with
+   the hand-back notes, each quoted output headed by the commit it ran at. No review runs
+   before this commit: since T38-1 only the maintainer's quoted answers and the status have
    changed. **Authorisation required: push and open a pull request.** Stop and ask.
 
 ## Acceptance criteria
@@ -406,7 +404,7 @@ tickets that would land it are named. Nothing outside `.scratch/tickets/` change
   and the pull request that would land it are named in Open points.
 - The adversarial review in Steps ran (`CONVENTIONS.md` §14), and every valid finding
   is fixed or handed back.
-- `git diff --name-only origin/main...HEAD` lists `.scratch/tickets/README.md` and
+- `git diff --name-only origin/main...HEAD` lists
   `.scratch/tickets/T38-slow-client-spike.md` and nothing else.
 - `just check` is green at the commit that merges `origin/main`, and
   `git status --short` prints nothing.
@@ -430,7 +428,7 @@ rg -n '^name = "(tower-http|axum-server|tokio-util)"$' Cargo.lock; echo "exit $?
 # scratch work is ignored
 git check-ignore -v ai_tmp/t38; echo "exit $? (must be 0)"
 # positive control: the branch changed its two files; then nothing else
-git diff --name-only origin/main...HEAD; echo "exit $? (must list the two .scratch/tickets/ paths only)"
+git diff --name-only origin/main...HEAD; echo "exit $? (must list the one .scratch/tickets/ path only)"
 git diff --stat origin/main...HEAD -- crates docs Cargo.toml Cargo.lock Justfile; echo "exit $? (must print nothing)"
 just check; echo "exit $?"
 git status --short; echo "exit $?"

@@ -27,16 +27,11 @@ Specifications, under Understand, to see how the two relate.
 
 - [Repository map](project/repository-map.md) — where everything lives.
 - [Terminology](project/terminology.md) — the words this repository uses precisely.
-- [Make your first change](tutorials/first-change.md) — clone to green gate, through one small change and its tests.
 
 ## How to
 
-- [Develop locally](how-to/develop-locally.md)
-- [Test and debug](how-to/test-and-debug.md)
 - [Work with the specifications](how-to/work-with-the-specs.md)
 - [Maintain dependencies](how-to/maintain-dependencies.md)
-- [Build the container image](how-to/build-the-container-image.md)
-- [Deploy to GitHub Pages](how-to/deploy-to-github-pages.md)
 
 ## Understand
 
@@ -48,7 +43,6 @@ Specifications, under Understand, to see how the two relate.
 
 ## Look up
 
-- [Commands](reference/commands.md)
 - [Configuration](reference/configuration.md)
 - [Testing](reference/testing.md)
 - [Quality gates](reference/quality-gates.md)
@@ -59,7 +53,6 @@ Specifications, under Understand, to see how the two relate.
 ## Run it
 
 - [Maintenance](operations/maintenance.md)
-- [Troubleshooting](operations/troubleshooting.md)
 
 ## Decisions
 

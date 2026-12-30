@@ -1,0 +1,126 @@
+"""Enforce Cargo manifest dependency policy (decision 0007 and crate direction).
+
+Checks `[workspace.dependencies]` in `Cargo.toml` and every dependency table in
+`crates/*/Cargo.toml`:
+- Third-party dependencies write a full `x.y.z` requirement with no operator.
+- Third-party dependencies carry a `# ...` comment directly above (path and
+  `workspace = true` entries are exempt from repeating the note).
+- `crates/libpachinko/Cargo.toml` never names `pachinko` in any dependency
+  table, including dev-dependencies and build-dependencies.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re, sys, tomllib
+from typing import Any
+
+XYZ_RE = re.compile(r"^\d+\.\d+\.\d+$")
+DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
+SECTION_RE = re.compile(r"^\s*\[([^\[].*)\]\s*(?:#.*)?$")
+KEY_RE = re.compile(r"""^\s*["']?([A-Za-z0-9_-]+)["']?\s*[.=]""")
+
+
+def unquote(text: str) -> str:
+    return re.sub(r"[\"'\s]", "", text)
+
+
+def find_dep_lines(lines: list[str]) -> dict[tuple[str, str], int]:
+    """Map `(table, dependency)`, both without quotes or spaces, to a line number."""
+    section = ""
+    found: dict[tuple[str, str], int] = {}
+    for lineno, line in enumerate(lines, 1):
+        if m_sec := SECTION_RE.match(line):
+            section = unquote(m_sec.group(1))
+            parent, _, name = section.rpartition(".")
+            if parent.rpartition(".")[2] in DEP_TABLES:
+                found.setdefault((parent, name), lineno)
+        elif m_key := KEY_RE.match(line):
+            found.setdefault((section, m_key.group(1)), lineno)
+    return found
+
+
+def iter_dep_tables(data: dict[str, Any], is_root: bool):
+    if is_root:
+        ws_deps = data.get("workspace", {}).get("dependencies")
+        if isinstance(ws_deps, dict):
+            yield "workspace.dependencies", ws_deps
+        return
+    for table in DEP_TABLES:
+        if isinstance(data.get(table), dict):
+            yield table, data[table]
+    for cfg, body in (data.get("target") or {}).items():
+        if not isinstance(body, dict):
+            continue
+        for table in DEP_TABLES:
+            if isinstance(body.get(table), dict):
+                yield f"target.{cfg}.{table}", body[table]
+
+
+def check_manifest(path: Path, rel: str, inherited: dict[str, Any], *, is_root: bool, is_lib: bool) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    data = tomllib.loads(text)
+    lines = text.splitlines()
+    line_map = find_dep_lines(lines)
+    errors: list[str] = []
+
+    for section, deps in iter_dep_tables(data, is_root):
+        for name, spec in deps.items():
+            lineno = line_map.get((unquote(section), name))
+            loc = f"{rel}:{lineno}" if lineno else rel
+
+            source = inherited.get(name, spec) if isinstance(spec, dict) and spec.get("workspace") else spec
+            pkg = source.get("package", name) if isinstance(source, dict) else name
+            if is_lib and pkg == "pachinko":
+                errors.append(
+                    f"{loc}: libpachinko must not depend on pachinko in [{section}]; "
+                    "move shared code into libpachinko instead"
+                )
+
+            if isinstance(spec, dict) and spec.get("workspace"):
+                continue
+            is_path = isinstance(spec, dict) and "path" in spec
+            version = spec if isinstance(spec, str) else (spec.get("version") if isinstance(spec, dict) else None)
+            if not is_path:
+                if not isinstance(version, str) or not XYZ_RE.match(version):
+                    errors.append(
+                        f"{loc}: dependency '{name}' version {version!r} must be a bare 'x.y.z' caret requirement "
+                        "(no operator, decision 0007)"
+                    )
+                if lineno is None or lineno < 2 or not lines[lineno - 2].lstrip().startswith("#"):
+                    errors.append(
+                        f"{loc}: dependency '{name}' is missing a decision-0007 rationale comment directly above it"
+                    )
+            elif version is not None and (not isinstance(version, str) or not XYZ_RE.match(version)):
+                errors.append(
+                    f"{loc}: path dependency '{name}' version {version!r} must be a bare 'x.y.z' requirement"
+                )
+    return errors
+
+
+def check_repository(root: Path) -> list[str]:
+    errors: list[str] = []
+    root_toml = root / "Cargo.toml"
+    inherited: dict[str, Any] = {}
+    if root_toml.is_file():
+        workspace = tomllib.loads(root_toml.read_text(encoding="utf-8")).get("workspace", {})
+        inherited = workspace.get("dependencies", {})
+        errors.extend(check_manifest(root_toml, "Cargo.toml", {}, is_root=True, is_lib=False))
+    for manifest in sorted((root / "crates").glob("*/Cargo.toml")):
+        rel = manifest.relative_to(root).as_posix()
+        errors.extend(check_manifest(manifest, rel, inherited, is_root=False, is_lib=manifest.parent.name == "libpachinko"))
+    return errors
+
+
+def main() -> int:
+    errors = check_repository(Path.cwd())
+    for err in errors:
+        print(err, file=sys.stderr)
+    if errors:
+        return 1
+    print("dependency-policy: all Cargo manifests satisfy decision 0007 and crate direction")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

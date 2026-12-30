@@ -15,8 +15,8 @@ Accepted.
 ## Context
 
 The vendored Allium skills from `juxt/allium` link to supporting reference files. Our
-agent-contract checker fails on any extra file placed beside a `SKILL.md` under
-`.agents/skills/`.
+agent checker ([`scripts/check_agents.py`](../../scripts/check_agents.py)) permits only
+`<name>/SKILL.md` under `.agents/skills/`.
 
 ## Decision
 

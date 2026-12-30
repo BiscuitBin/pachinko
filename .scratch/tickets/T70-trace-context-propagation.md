@@ -275,7 +275,7 @@ reopens Decision `0033`):
 
 ### Risks (`CONVENTIONS.md` §13)
 
-- **Specification moves first (`AGENTS.md` invariant 1).** Trial the one-unit wording at
+- **Specification moves first (`AGENTS.md`).** Trial the one-unit wording at
   step 1 and stop if the Allium checker rejects it or requires a new field.
 - **Toolchain shadowing (`CONVENTIONS.md` §13).** Put `$HOME/.cargo/bin` ahead of `.pixi`
   on `PATH` before `just initialize` and `just check-toolchain`.
@@ -331,8 +331,7 @@ no new specification refusal, no Quint change, no spans and zero OpenTelemetry c
 | `loadgen/src/client.rs` | shared, own lines | Traced pull-reply unit fixture proving `loadgen` parses replies carrying `trace_context` under `just test-loadgen` |
 | `double/pachinko_double/model.py`, `publish.py`, `pull.py`, `lease_end.py`, `consuming.py`, `queue.py`, `invariants.py`, `inspection.py`, `__init__.py` | shared, own lines | Frozen `TraceContext` dataclass, per-version carry-through, and extended `HeldCopiesAgree` (`invariants.py:199`) |
 | `double/tests/test_publish.py`, `test_pull.py`, `test_deferral.py`, `test_lease_end.py`, `test_endings.py`, `test_expiry.py`, `test_invariants.py`, `test_interface.py`, `test_coverage.py`, `double/README.md`, `double/SPEC-NOTES.md` | shared, own lines | Mirror every new catalog row (landed in `docs/reference/testing.md` at step 4), context-only `HeldCopiesAgree` negative control (`test_invariants.py:182`), updated `SCENARIO_COUNT`, `double/README.md` and `double/SPEC-NOTES.md` |
-| `docs/reference/testing.md`, `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | New `SNNN` rows (Rust owner + Python double mirror, landed at step 4); wire contract, check order, consumer contract and batch-link policy; security limits; optional fixed-constants note; `libpachinko` API docs; landed status in `0033`; `Unreleased` changelog entries |
-| `.scratch/tickets/README.md` | shared, own lines | `T70`'s Status cell |
+| `docs/reference/testing.md`, `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `CHANGELOG.md` | shared, own lines | New `SNNN` rows (Rust owner + Python double mirror, landed at step 4); wire contract, check order, consumer contract and batch-link policy; security limits; optional fixed-constants note; `libpachinko` API docs; landed status in `0033`; `Unreleased` changelog entries |
 | `.scratch/tickets/T70-trace-context-propagation.md` | ticket | `status:` and hand-back notes |
 
 ## Steps
@@ -349,8 +348,8 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    worktree from `"${T70_BASE:?}"`, put `$HOME/.cargo/bin` ahead of `.pixi` on `PATH`, run
    `just initialize` (network, authorised), `just check-toolchain` and `just check`
    untouched, quoting its last line as baseline.
-1. **Trial the one-unit specification wording and draft the API proposal (`plan-change`
-   skill).** Read Decision `0033`, `docs/specs/pachinko.allium`, `docs/reference/http-api.md`,
+1. **Trial the one-unit specification wording and draft the API proposal.** Read Decision
+   `0033`, `docs/specs/pachinko.allium`, `docs/reference/http-api.md`,
    `docs/reference/testing.md` (recording next free `SNNN` IDs), both crates, `double/`
    and `loadgen/src/client.rs`. Save `just plan-spec pachinko` output, trial the one-unit
    wording in `docs/specs/pachinko.allium` through `just check-specs`, `just analyse-specs`
@@ -367,7 +366,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    (verified one-unit wording, `TraceContext` / `Version` API shape with recommended
    fallible `libpachinko` constructor, and `thiserror` wire messages plus optional
    `configuration.md` note) to the maintainer and quote the dated answers in the hand-back.
-3. **Specification edit (`spec-change` skill).** Apply the confirmed one-unit wording to
+3. **Specification edit.** Apply the confirmed one-unit wording to
    `docs/specs/pachinko.allium` (touching no Quint file) and run `just check-specs`,
    `just analyse-specs` and `just plan-spec pachinko`.
 4. **Catalog rows and red-first tests (`K05`, `K10`, `K12`, `K14`).** Land the new `SNNN`
@@ -393,7 +392,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
      `--max-pull-batch 1` lease recovery, lost-pull caveat and `> 128` origins batch.
    - Loadgen (`loadgen/src/client.rs`): one traced pull-reply unit fixture. It passes from
      the start, because the parser ignores fields it does not read; it guards that.
-5. **Library, double, service and loadgen implementation (`rust-change` skill).** Never
+5. **Library, double, service and loadgen implementation.** Never
    merge or cherry-pick `spike/t69-trace-propagation`. Implement `TraceContext`, `Version`,
    asserting doctests (`K16`), updated `RcRecords` `compile_fail` and zero
    context-dropping defaults (`K15`) in `crates/libpachinko` (zero new crates or effect
@@ -401,16 +400,16 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    `crates/pachinko` (zero changes to `Cargo.toml` or `Cargo.lock`). Run `just fmt-check`,
    `just clippy`, `just test`, `just test-doc-default`, `just test-loadgen`,
    `just coverage`, `just doc`, `just effects` and `just python-double`.
-6. **Handbook and changelog (`review-docs` skill).** Update `docs/reference/http-api.md`
+6. **Handbook and changelog.** Update `docs/reference/http-api.md`
    (wire schema, omitted `tracestate`, check order, the row a batch refusal names,
    consumer contract and batch-link policy), `docs/explanation/security-model.md`,
    `docs/reference/configuration.md` (per step 2), the doc comments in `crates/libpachinko`,
-   `crates/libpachinko/README.md`, `docs/explanation/architecture.md`, `double/README.md`,
+   `docs/explanation/architecture.md`, `double/README.md`,
    `double/SPEC-NOTES.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`
    (Status section to `Accepted. Landed on <YYYY-MM-DD> under T70.`; the index row needs no
    change), and `CHANGELOG.md` (noting breaking `libpachinko` API
    changes). Run `just check-docs` and `just python-double`.
-7. **Close (`project-check` skill).** Fetch `"${T70_BASE:?}"` and
+7. **Close.** Fetch `"${T70_BASE:?}"` and
    `refs/heads/spike/t69-trace-propagation:refs/remotes/origin/spike/t69-trace-propagation`
    (network, authorised; fail closed), merge or rebase onto `"${T70_BASE:?}"`, and confirm
    `T60`, `T71` and Decision `0033` remain present. Write hand-back notes while `todo`,
@@ -425,7 +424,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
    scenarios 1–12 pinned in their observable layers, traced `loadgen` fixture passing, and
    Decision `0033` landed. Apply valid fixes (re-running
    `prek run shell-fences` while `todo` if any fence changed), record `T70-2`, set
-   `status: done` here and in `.scratch/tickets/README.md`, commit, run Verification at
+   `status: done` here, commit, run Verification at
    final `HEAD`, and quote its output with `git status --short --untracked-files=all`
    empty. **Authorisation required:** pushing and opening the PR are asked separately.
 

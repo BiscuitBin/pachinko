@@ -333,6 +333,15 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Added
 
+- Decision 0039: replaced `bg-validate-agents` with `scripts/check_agents.py`, moved
+  agent rules into executable checks (`just public-api` via `scripts/check_public_api.py`
+  with its fixture crate, `dependency-policy` via `scripts/check_manifests.py`,
+  `check-pins` via `scripts/check_pins.py`, and `pygrep` hooks for `allow` attributes,
+  hand-written `Error` impls, and `let`-bound Allium creations), added an asserting doc
+  example to `pachinko::run`, annotated every public `Justfile` recipe with `[doc]` and
+  `[group]`, and removed `docs/reference/commands.md`, `.github/copilot-instructions.md`,
+  and the seven house skills. Removed the handbook pages, crate READMEs and tickets
+  README whose content was stale or owned elsewhere, and cut the pages that remain.
 - An Apache-2.0 service, `pachinko`, that writes its name and the library version.
 - `pachinko serve`: an HTTP/1.1 JSON API over one owner task holding the queue, with
   single-record publish, pull and the lease read, and `GET /healthz`; six flags for the listen address and the specification's five config

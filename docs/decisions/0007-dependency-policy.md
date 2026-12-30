@@ -23,14 +23,16 @@ this repository.
 
 We will write full `x.y.z` caret ranges in Cargo manifests and commit `Cargo.lock` as the
 pin. Every new crate, development dependencies included, requires a decision-0007 note
-explaining what it is for and why the crate cannot do without it. Write that note beside
-the range in the manifest and in the pull request; a new version of a crate already
-present needs none.
+explaining what it is for and why the crate cannot do without it. Write that note directly
+above the dependency in the manifest and in the pull request; the `dependency-policy` hook
+([`scripts/check_manifests.py`](../../scripts/check_manifests.py)) enforces the bare
+`x.y.z` format and the rationale comment, and a new version of a crate already present
+needs no new note.
 
 Recipes that build, test, lint, or document the workspace pass `--locked`, as do
-`just sync`, `just effects`, `just deny`, and `just audit`. Because snapshot recipes
-cannot pass `--locked`, they run `just lock-check` first and then run offline. We will
-keep no `.cargo/config.toml`.
+`just sync`, `just effects`, `just deny`, `just deps-unused`, and `just audit`. Because
+snapshot recipes cannot pass `--locked`, they run `just lock-check` first and then run
+offline. We will keep no `.cargo/config.toml`.
 
 ## Consequences
 

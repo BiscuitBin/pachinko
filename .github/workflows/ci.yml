@@ -60,6 +60,7 @@ jobs:
       - run: just test-doc-default
       - run: just snapshots-check
       - run: just doc
+      - run: just public-api
       - run: just deps-unused
       # Last in every gate job that runs recipes, as in `just check`: a recipe
       # that rewrites a tracked file or leaves an untracked one fails here, not

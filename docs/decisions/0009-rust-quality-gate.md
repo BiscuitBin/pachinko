@@ -21,8 +21,9 @@ gate recipes.
 ## Decision
 
 We will enable clippy's `pedantic` and `cargo` groups at `warn` locally and fail them in
-the gate. Suppressions must use `#[expect(lint, reason = "...")]` alone, and reviewers
-must reject an inner `#![allow]` that gives a reason, because no gate catches that form.
+the gate. Suppressions must use `#[expect(lint, reason = "...")]` alone; clippy rejects
+outer `#[allow]` and the `no-allow-attributes` hook rejects every `allow` attribute in
+`crates/**/*.rs`, including inner `#![allow]` with a reason and `cfg_attr(..., allow(...))`.
 
 We will enforce a 90% line-coverage floor met by simplifying code and never by lowering
 the threshold. Doctests run as their own gate outside coverage. We omit clippy from commit

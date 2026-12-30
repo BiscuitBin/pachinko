@@ -1,13 +1,12 @@
 [package]
 name = "pachinko"
 version = "0.1.0"
-# description, keywords, categories and readme are the metadata the clippy cargo
+# description, keywords and categories are part of the metadata the clippy cargo
 # group's cargo_common_metadata names. It skips a `publish = false` package, so they
 # are kept for the docs and for the day publishing is decided.
 description = "The pachinko service: libpachinko's queue over HTTP/JSON, supplying its effects."
 keywords = ["pachinko", "service", "binary"]
 categories = ["command-line-utilities"]
-readme = "README.md"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,7 +19,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-# Invariant 5: the service depends on the library, never the reverse. Without the
+# The service depends on the library, never the reverse. Without the
 # version beside the path, deny.toml's `wildcards = "deny"` rejects the dependency.
 libpachinko = { path = "../libpachinko", version = "0.1.0" }
 
