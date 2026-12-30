@@ -1,65 +1,71 @@
-# TEMPORARY: times each part of `check` alone. Removed before review.
+# TEMPORARY: times ways to build the image, and prek pruning. Removed before review.
 name: Measure
 on:
   pull_request:
 permissions:
   contents: read
-  actions: read
 env:
   CARGO_TERM_COLOR: never
-  CARGO_INCREMENTAL: '0'
 jobs:
-  image-plain:
+  image:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [plain, memory, dirty]
+        n: [1, 2, 3]
+    name: image-${{ matrix.how }}-${{ matrix.n }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Prepare
+        env:
+          HOW: ${{ matrix.how }}
+        run: |
+          free -m | head -2; df -h / /dev/shm; cat /etc/docker/daemon.json || true
+          case $HOW in
+          memory)
+            sudo mkdir -p /mnt/dockertmp; sudo mount -t tmpfs -o size=8g tmpfs /mnt/dockertmp
+            time sudo systemctl stop docker.socket docker containerd
+            sudo mkdir -p /mnt/dockertmp/docker /mnt/dockertmp/containerd /var/lib/docker /var/lib/containerd
+            sudo mount --bind /mnt/dockertmp/docker /var/lib/docker
+            sudo mount --bind /mnt/dockertmp/containerd /var/lib/containerd
+            time sudo systemctl start containerd docker ;;
+          dirty) sudo sysctl -w vm.dirty_ratio=80 vm.dirty_background_ratio=60 vm.dirty_expire_centisecs=60000 ;;
+          esac
       - run: docker build --progress plain --platform linux/amd64 --tag pachinko:dev .
       - run: docker run --rm pachinko:dev
-  image-gha-cache:
+  cached:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Fill
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           push: false
           tags: pachinko:dev
-          cache-from: type=gha
+          cache-from: type=gha,scope=measure
+          cache-to: type=gha,mode=max,scope=measure
+      - run: docker image rm pachinko:dev; docker builder prune -af >/dev/null; docker system prune -af >/dev/null
+      - name: Reuse, nothing changed
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: pachinko:dev
+          cache-from: type=gha,scope=measure
       - run: docker run --rm pachinko:dev
-  toolchain:
+  prek:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: rustup to disk
-        run: time rustup toolchain install
-      - name: rustup to memory
-        run: |
-          export RUSTUP_HOME=/dev/shm/rustup
-          time rustup toolchain install
-          du -sh /dev/shm/rustup/toolchains/*
-          du -sh /dev/shm/rustup/toolchains/*/* /dev/shm/rustup/toolchains/*/lib/* | sort -h | tail -14
-      - name: archive size and unpack
-        run: |
-          cd /dev/shm
-          rm -rf rustup/toolchains/*/share
-          time tar -cf tc.tzst --use-compress-program 'zstd -T0' rustup
-          ls -l tc.tzst
-          mkdir -p "$HOME/x" /dev/shm/x; sync
-          echo to-disk; time tar -xf tc.tzst --use-compress-program 'zstd -d' -C "$HOME/x"
-          echo to-memory; time tar -xf tc.tzst --use-compress-program 'zstd -d' -C /dev/shm/x
-  gates:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,51 +74,14 @@ jobs:
         with:
           cache-key: check
       - run: just install-allium
-      - name: Rust gates alone, one after another
+      - name: Hooks with parts of the prek cache removed and no network
         run: |
-          for g in lock-check clippy features test test-doc-default snapshots-check doc effects public-api coverage deny metrics deps-unused fmt-check toml-check; do
-            s=$(date +%s%N); just "$g" >/dev/null 2>&1; echo "$g $? $(( ($(date +%s%N)-s)/1000000 )) ms"
+          export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
+          t() { if PREK_SKIP=fmt-check,deps-unused prek run --all-files >"$RUNNER_TEMP/o" 2>&1; then echo "RESULT $1: pass"; else echo "RESULT $1: FAIL"; grep -E 'Failed|error|Error' "$RUNNER_TEMP/o" | head -5; tail -3 "$RUNNER_TEMP/o"; fi; }
+          t control
+          for d in cache tools/go repos; do
+            mv "$PREK_HOME/$d" "$RUNNER_TEMP/x"; t "without $d"
+            rm -rf "${PREK_HOME:?}/$d"; mv "$RUNNER_TEMP/x" "$PREK_HOME/$d"
           done
-      - name: Rust gates again from an empty target, three tracks
-        run: |
-          rm -rf target; t=$(date +%s%N)
-          (for g in clippy features test test-doc-default snapshots-check doc; do just $g; done >/dev/null 2>&1; echo "rust $(( ($(date +%s%N)-t)/1000000 )) ms") &
-          (for g in effects public-api; do just $g; done >/dev/null 2>&1; echo "isolated $(( ($(date +%s%N)-t)/1000000 )) ms") &
-          (just coverage >/dev/null 2>&1; echo "coverage $(( ($(date +%s%N)-t)/1000000 )) ms") &
-          wait
-      - name: Lint alone, then split
-        run: |
-          time just lint >/dev/null
-          t=$(date +%s%N)
-          (PREK_SKIP=markdownlint-cli2 just lint >/dev/null; echo "other $(( ($(date +%s%N)-t)/1000000 )) ms") &
-          (prek run --all-files markdownlint-cli2 >/dev/null; echo "markdownlint $(( ($(date +%s%N)-t)/1000000 )) ms") &
-          (python -B -m unittest discover -s tests/scripts >/dev/null 2>&1; echo "script-tests $(( ($(date +%s%N)-t)/1000000 )) ms") &
-          wait
-      - name: What prek needs
-        run: |
-          du -sh "$PREK_HOME"/* "$PREK_HOME"/tools/* | sort -h
-          mkdir "$RUNNER_TEMP/aside"
-          for d in tools/go tools/rustup cache repos; do
-            [ -e "$PREK_HOME/$d" ] || continue
-            mv "$PREK_HOME/$d" "$RUNNER_TEMP/aside/x"
-            if PREK_SKIP=fmt-check,deps-unused unshare -rn prek run --all-files >"$RUNNER_TEMP/o" 2>&1; then echo "without $d: pass"; else echo "without $d: FAIL"; tail -4 "$RUNNER_TEMP/o"; fi
-            rm -rf "${PREK_HOME:?}/$d"; mv "$RUNNER_TEMP/aside/x" "$PREK_HOME/$d"
-          done
-      - name: Lint without any Rust toolchain
-        run: |
-          mv "$HOME/.rustup" "$HOME/.rustup-off"
-          PREK_SKIP=fmt-check,deps-unused prek run --all-files | grep -v Passed || true
-  poll:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: When does the API report a finished job
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          i=0; while [ $i -lt 90 ]; do
-            j=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" || true)
-            printf '%s ' "$(date -u +%H:%M:%S.%N | cut -c1-10)"; printf '%s' "$j" | jq -c '[.jobs[]|select(.name|startswith("image"))|[.name,.status,.conclusion,.completed_at]]'
-            printf '%s' "$j" | jq -e '[.jobs[]|select(.name|startswith("image"))|.status]|all(.=="completed")' >/dev/null && break
-            i=$((i+1)); sleep 1
-          done
+          du -sh "$PREK_HOME"/repos/* "$PREK_HOME"/cache/* "$PREK_HOME"/hooks/* "$PREK_HOME"/tools/* | sort -h | tail -14
+          find "$PREK_HOME" | wc -l
