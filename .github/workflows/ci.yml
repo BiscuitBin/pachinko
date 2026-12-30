@@ -54,54 +54,92 @@ jobs:
         with:
           persist-credentials: false
 
-      # Start the two slow independent tasks right after checkout so they run
-      # while pixi and the tool caches restore. Each process is detached with
-      # stdin from /dev/null, its own log, and an atomic status file written
-      # last. Later steps wait for each and fail if its status is missing or
-      # non-zero.
-      - name: Start background image build and Rust toolchain install
+      # Start the Docker image build and smoke run right after checkout so it
+      # overlaps with pixi, the check cache restore, and the parallel gates.
+      # The process is detached with stdin from /dev/null, its own log, and an
+      # atomic status file written last; `scripts/ci-gates.sh run` always waits
+      # for it and fails if its status is missing or non-zero.
+      - name: Start background image build
         shell: sh
-        run: |
-          # TEMP-TIMING
-          printf 'TEMP-TIMING docker-info: %s\n' "$(docker info --format 'storage-driver={{.Driver}}' 2>&1 || true)"
-          sh scripts/ci-gates.sh start-bg "$RUNNER_TEMP/ci-bg" image
-          sh scripts/ci-gates.sh start-bg "$RUNNER_TEMP/ci-bg" toolchain
+        run: sh scripts/ci-gates.sh start-bg "$RUNNER_TEMP/ci-bg" image
 
-      - name: Set up pixi and tool caches
-        id: setup
+      - name: Set up pixi
         uses: ./.github/actions/setup
         with:
           cache-key: check
           install-toolchain: 'false'
           rust-cache: 'false'
+          tool-caches: 'false'
           run-installers: 'false'
 
-      # Over the network into the gitignored .tools/bin. bg-install-allium
-      # version-checks and downloads only when missing or stale; it does not
-      # need rustup, so it overlaps with the background install.
-      - name: Install Allium checker
-        run: just install-allium
-
-      - name: Wait for background Rust toolchain install
+      - name: Resolve check cache paths
+        id: cache-env
         shell: sh
-        run: sh scripts/ci-gates.sh wait-bg "$RUNNER_TEMP/ci-bg" toolchain
+        run: sh scripts/ci-gates.sh cache-env >> "$GITHUB_OUTPUT"
 
-      # Proves cargo is rustup's proxy on the pinned release before any build
-      # or cargo cache lookup.
+      # One combined cache for check holding the pinned Rust toolchain (without
+      # share/doc and share/man) plus its update-hashes metadata, .tools (with
+      # allium), and PREK_HOME. Keyed on runner OS, arch, runner image OS, and
+      # every file that pins them (pixi.lock pins allium via the tooling
+      # package). Saved below only after all of them are populated.
+      - name: Restore check cache
+        id: check-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.cache-env.outputs.toolchain-dir }}
+            !${{ steps.cache-env.outputs.toolchain-dir }}/share/doc
+            !${{ steps.cache-env.outputs.toolchain-dir }}/share/man
+            ${{ steps.cache-env.outputs.toolchain-hash }}
+            .tools
+            ${{ runner.temp }}/prek
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-env.outputs.image-os }}-check-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt', '.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+
+      - name: Install Rust toolchain on cache miss
+        if: steps.check-cache.outputs.cache-hit != 'true'
+        shell: sh
+        run: |
+          just install-toolchain
+          sh scripts/ci-gates.sh prune-toolchain
+
+      # Proves cargo is rustup's proxy on the pinned release and runs rustc,
+      # cargo, rustfmt, clippy-driver, rustdoc, and llvm-profdata offline. On
+      # any failure, uninstalls the toolchain, reinstalls, and proves it again.
       - name: Verify Rust toolchain
-        run: just check-toolchain
+        shell: sh
+        run: sh scripts/ci-gates.sh verify-toolchain
 
-      # Populate .tools and prek hooks only on a cache miss, now that the
-      # pinned Rust toolchain is installed.
       - name: Install non-conda tools on cache miss
-        if: steps.setup.outputs.tools-cache-hit != 'true'
-        run: just install-tools
+        if: steps.check-cache.outputs.cache-hit != 'true'
+        shell: sh
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        run: just install-tools
 
-      - name: Install pre-commit hooks on cache miss
-        if: steps.setup.outputs.prek-cache-hit != 'true'
-        run: just install-hooks
+      - name: Install Allium and pre-commit hooks on cache miss
+        if: steps.check-cache.outputs.cache-hit != 'true'
+        shell: sh
+        run: |
+          just install-allium
+          just install-hooks
+
+      - name: Ensure Allium checker is present
+        if: steps.check-cache.outputs.cache-hit == 'true'
+        shell: sh
+        run: '[ -x .tools/bin/allium ] || just install-allium'
+
+      - name: Save check cache on miss
+        if: steps.check-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.cache-env.outputs.toolchain-dir }}
+            !${{ steps.cache-env.outputs.toolchain-dir }}/share/doc
+            !${{ steps.cache-env.outputs.toolchain-dir }}/share/man
+            ${{ steps.cache-env.outputs.toolchain-hash }}
+            .tools
+            ${{ runner.temp }}/prek
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-env.outputs.image-os }}-check-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt', '.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
 
       # After the toolchain, because the key hashes the rustc version. Saved
       # from main only. Coverage's target/llvm-cov-target is deleted once
@@ -116,14 +154,15 @@ jobs:
       - name: Fetch Cargo dependencies
         run: cargo fetch --locked
 
-      # Run all parallel gate tracks (lint, rust, isolated, coverage) and wait
-      # for the background image build. Steps that are exact duplicates of hooks
-      # run by `just lint` (fmt-check, toml-check, deps-unused, check-docs,
-      # check-specs, analyse-specs, and scripts/check_agents.py) are not run a
-      # second time; script unit tests still run as `script-tests`.
+      # Run all parallel gate tracks (lint-markdownlint, lint-other, rust,
+      # isolated, coverage) and require the detached image build. Steps that
+      # are exact duplicates of hooks run by `just lint` (fmt-check,
+      # toml-check, deps-unused, check-docs, check-specs, analyse-specs, and
+      # scripts/check_agents.py) are not run a second time; script unit tests
+      # still run as `script-tests`.
       - name: Run quality gates
         shell: sh
-        run: sh scripts/ci-gates.sh run "$RUNNER_TEMP/ci-bg" image
+        run: sh scripts/ci-gates.sh run "$RUNNER_TEMP/ci-bg"
 
       # Only after the coverage floor passed: lcov.info is written by coverage's
       # last line, so an upload on failure would fail a second time for the
@@ -134,20 +173,6 @@ jobs:
           path: target/llvm-cov/lcov.info
           if-no-files-found: error
           retention-days: 7
-
-      # TEMP-TIMING: inspect PREK_HOME sizes and per-hook durations after the real gates.
-      - name: Measure prek cache and hook durations (TEMP-TIMING)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        shell: sh
-        run: |
-          # TEMP-TIMING
-          job_start=$(cat "$RUNNER_TEMP/ci-bg/job.start" 2>/dev/null || date +%s)
-          now=$(date +%s)
-          printf 'TEMP-TIMING before-prek-diag: +%ss (epoch %s)\n' "$((now - job_start))" "$now"
-          printf 'TEMP-TIMING prek-home-du:\n'
-          du -sh "$PREK_HOME" "$PREK_HOME"/* 2>/dev/null || true
-          printf 'TEMP-TIMING prek-hook-durations:\n'
-          prek run --all-files -v || true
 
       # Last, after everything that could write to the worktree: a gate that
       # rewrites a tracked file or leaves an untracked one fails here.

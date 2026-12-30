@@ -15,30 +15,27 @@ inputs:
   install-toolchain:
     description: >-
       Run `just install-toolchain` inside this action. Set to 'false' when the
-      caller already started rustup in the background.
+      caller manages the pinned toolchain itself.
     required: false
     default: 'true'
   rust-cache:
     description: >-
       Run Swatinem/rust-cache and `just sync` inside this action. Set to
-      'false' when the caller runs them after waiting for a background rustup.
+      'false' when the caller runs them after restoring the toolchain.
+    required: false
+    default: 'true'
+  tool-caches:
+    description: >-
+      Restore and save the separate .tools and prek caches. Set to 'false'
+      when the caller uses one combined cache for the check job.
     required: false
     default: 'true'
   run-installers:
     description: >-
       Run `just install-tools` and `just install-hooks` inside this action. Set
-      to 'false' when the caller runs them only on cache misses after a
-      background rustup finishes.
+      to 'false' when the caller runs them only on cache misses.
     required: false
     default: 'true'
-
-outputs:
-  tools-cache-hit:
-    description: Whether the .tools cache matched an exact key.
-    value: ${{ steps.tools-cache.outputs.cache-hit }}
-  prek-cache-hit:
-    description: Whether the prek cache matched an exact key.
-    value: ${{ steps.prek-cache.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -80,14 +77,10 @@ runs:
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-bin: false
     # .tools holds what pixi cannot: cargo-hack from tools.txt, rustqual
-    # built from source from tools-source.txt, and allium as a side effect of
-    # the check job (bg-install-allium version-checks, so a stale one is
-    # replaced). Keyed on both pin lists: a bumped line in either is a new
-    # key, and cargo-binstall skips a matching version already present on a
-    # hit. A key that missed a list would hit the old cache on a bump, and
-    # the new version would be installed, rustqual rebuilt, on every run and
-    # never saved, since a hit writes nothing back.
-    - id: tools-cache
+    # built from source from tools-source.txt, and allium where installed.
+    # Keyed on both pin lists: a bumped line in either is a new key, and
+    # cargo-binstall skips a matching version already present on a hit.
+    - if: inputs.tool-caches == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .tools
@@ -116,7 +109,7 @@ runs:
     # ripsecrets build, which every gate job would otherwise fetch again.
     # Keyed on both hook configs and on pixi.lock, which pins prek; saved on
     # any branch, like .tools.
-    - id: prek-cache
+    - if: inputs.tool-caches == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/prek
