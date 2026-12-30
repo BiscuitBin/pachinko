@@ -54,7 +54,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The tooling package's release tag, which also moves the allium pin. Held for dashboard approval; a vulnerability-fix pull request skips that approval.",
+      "description": "The tooling package's release tag. Held for dashboard approval; a vulnerability-fix pull request skips that approval.",
       "matchDepNames": ["biscuit-games-tooling"],
       "dependencyDashboardApproval": true
     },

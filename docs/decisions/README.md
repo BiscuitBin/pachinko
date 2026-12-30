@@ -20,7 +20,7 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0002](0002-specs-are-the-source-of-truth.md) | Specifications as the source of truth | Accepted |
 | [0003](0003-effects-behind-traits.md) | Effects behind traits | Accepted |
 | [0004](0004-hook-runner-and-checkers.md) | Hook runner and checkers | Accepted |
-| [0005](0005-project-managed-allium-cli.md) | A project-managed Allium binary | Accepted |
+| [0005](0005-project-managed-allium-cli.md) | A project-managed Allium binary | Superseded by 0040 |
 | [0006](0006-apache-2-0.md) | Apache-2.0 | Accepted |
 | [0007](0007-dependency-policy.md) | Dependency policy: caret ranges and `Cargo.lock` | Accepted |
 | [0008](0008-std-library.md) | A std library with effects banned by a gate | Accepted |
@@ -51,10 +51,11 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0037](0037-clean-slate.md) | A clean slate before the MVP | Accepted |
 | [0038](0038-shed-listing-and-new-pocket-first.md) | Shed-queue listing and new pocket first | Accepted |
 | [0039](0039-rules-live-in-checks.md) | Rules live in checks, not prose | Accepted |
+| [0040](0040-alliumpy-as-the-allium-checker.md) | Use alliumpy as the Allium checker | Accepted |
 
 Numbers are never reused, and a superseded record is marked, never deleted. Keep a
 record's file name and `canonical_for` value, because other repositories cite them.
-Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0040`.
+Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0041`.
 The earlier, longer texts remain in Git at commit `73e7e2e`.
 
 ## Writing a new one

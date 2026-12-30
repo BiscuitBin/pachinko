@@ -62,9 +62,9 @@ The release publish job fetches the tag again and refuses to publish if it moved
   ([`deny.toml`](../../deny.toml); lockfiles in
   [decision 0007](../decisions/0007-dependency-policy.md)).
 - Binaries in [`tools.txt`](../../tools.txt) pin versions with no checksum or signature
-  check beyond download transport;
-  [decision 0005](../decisions/0005-project-managed-allium-cli.md) owns the Allium
-  checksum.
+  check beyond download transport. `alliumpy` is pinned in
+  [`pyproject.toml`](../../pyproject.toml) and hashed in `pixi.lock`
+  ([decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md)).
 - `rustqual` builds from crates.io source, or takes a signed prebuilt binary, with the
   GitHub token unset ([decision 0012](../decisions/0012-metrics-gate.md)).
 - `just effects` misses unlisted crates or standard-library items, and unbuilt targets or

@@ -10,7 +10,7 @@ requires: []
 
 ## Status
 
-Accepted.
+Superseded by [decision 0040](0040-alliumpy-as-the-allium-checker.md).
 
 ## Context
 
