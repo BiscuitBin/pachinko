@@ -7,4 +7,4 @@
 # for the one tool below and no other by default. Renovate proposes each bump and holds
 # it for dashboard approval (decision 0018); take one release at a time, with
 # `just check` run on it.
-rustqual@1.8.3
+rustqual@1.13.1

@@ -14,18 +14,18 @@ channels = ["conda-forge"]
 # CI is linux-64; the maintainer is osx-arm64. osx-64 joins when a claim verifies it;
 # win-64 never: bg-install-allium and the Justfile are POSIX-only.
 platforms = ["linux-64", "osx-arm64"]
-requires-pixi = ">=0.83.0"
+requires-pixi = ">=0.87.0"
 
 [tool.pixi.dependencies]
 # Exact pins. An unqualified "3.14" would let the linux-64 solve pick 3.15.0rc2.
 python = "3.14.*"
-just = "==1.59.0"
-prek = "==0.5.7"
+just = "==1.60.0"
+prek = "==0.6.2"
 # For tools.txt and tools-source.txt only: cargo-hack and rustqual are not on conda-forge.
-cargo-binstall = "==1.26.1"
-cargo-nextest = "==0.9.150"
-cargo-llvm-cov = "==0.9.1"
-cargo-deny = "==0.20.2"
+cargo-binstall = "==1.31.0"
+cargo-nextest = "==0.9.155"
+cargo-llvm-cov = "==0.9.4"
+cargo-deny = "==0.22.3"
 cargo-insta = "==1.49.0"
 # A weekly report, never a gate (mutants.yml); decision 0017.
 # Verified 2026-10-23: neither conda-forge platform build depends on rust.
@@ -33,7 +33,7 @@ cargo-mutants = "==27.1.0"
 # T14, verified 2026-10-23 on both supported platforms; decision 0016.
 cargo-semver-checks = "==0.51.0"
 # conda-forge's newest on 2026-09-24; the pin follows conda-forge, not crates.io.
-cargo-shear = "==1.13.4"
+cargo-shear = "==1.14.1"
 taplo = "==0.10.0"
 
 [tool.pixi.pypi-dependencies]

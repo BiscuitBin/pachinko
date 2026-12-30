@@ -25,9 +25,9 @@ runs:
     # The environment holds no rust, so cargo stays the runner's rustup
     # proxy. The cache is keyed on pixi.lock's hash and written from main
     # only, for the reason rust-cache's save-if gives below.
-    - uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
+    - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
       with:
-        pixi-version: v0.83.0
+        pixi-version: v0.87.0
         manifest-path: pyproject.toml
         locked: true
         cache: true

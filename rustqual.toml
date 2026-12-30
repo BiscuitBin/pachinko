@@ -5,10 +5,12 @@
 # always runs.
 #
 # The rule of this file: every key that can fail the gate is written here, with a
-# value that was chosen, and none is left to rustqual's default. Three keys are left
-# out because they cannot fail it: `fail_on_warnings`, which the `metrics` recipe
-# passes as a flag; `allow_expect`, inert while `detect_error_handling` is off; and
-# `[weights]`, which only shapes a score no recipe sets a floor for.
+# value that was chosen, and none is left to rustqual's default. Keys that cannot
+# fail the gate are left out: `fail_on_warnings`, which the `metrics` recipe passes
+# as a flag; `allow_expect`, inert while `detect_error_handling` is off;
+# `allowed_magic_numbers`, inert while `detect_magic_numbers` is off; `nearly_full`,
+# which only emits an advisory note; and `[weights]`, which only shapes a score no
+# recipe sets a floor for.
 
 # Recursion stays an IOSP finding: a traversal keeps an explicit stack instead
 # (decision 0012).
@@ -38,8 +40,6 @@ max_cognitive = 15
 max_cyclomatic = 10
 max_nesting_depth = 4
 max_function_lines = 60
-# The nesting increment is what makes the measure SonarSource's cognitive complexity.
-include_nesting_penalty = true
 detect_magic_numbers = false
 # Owned elsewhere: `unsafe_code = "forbid"` in the workspace lint table.
 detect_unsafe = false
@@ -58,6 +58,21 @@ smell_threshold = 0.6
 weights = [0.4, 0.25, 0.15, 0.2]
 # Code lines before the first #[cfg(test)]; comments, docs and blanks are not counted.
 file_length = 500
+# Module names that hide their topic or mark an arbitrary split (SRP-004).
+topicless_names = [
+  "misc",
+  "helpers",
+  "helper",
+  "utils",
+  "util",
+  "common",
+  "stuff",
+  "other",
+  "others",
+  "extra",
+  "extras",
+]
+split_names = ["part", "phase", "step", "half", "piece", "chunk"]
 max_independent_clusters = 2
 min_cluster_statements = 5
 
