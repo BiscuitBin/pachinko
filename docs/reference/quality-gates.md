@@ -94,19 +94,19 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 4 to 9, 12, 13, 15, 19, 20, 24, and `test` instead of `test-doc` | via `check` |
+| `rust` | Gates 1, 2, 6 to 9, 12 to 14, 19, 20, 24, and `test` instead of `test-doc` | via `check` |
 | `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
-| `deny` | Gate 14 and `check-clean` | via `check` |
-| `documents` | Gate 3, gates 16 to 18, and `check-clean` | via `check` |
+| `lint` | Gate 3, which covers gates 4, 5, 15, 16, 18, 21 and 22; gate 17, for the script unit tests; and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
-| `python` | Gates 1, 21 to 24 | via `check` |
-| `check` | Requires `rust`, `coverage`, `deny`, `documents`, `image`, and `python` | yes, sole required check |
+| `python` | Gates 1, 23 and 24 | via `check` |
+| `check` | Requires `rust`, `coverage`, `lint`, `image`, and `python` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |
 | `audit` | `just audit` on pull requests and weekly | no |
 | `mutants` | `just mutants` weekly | no |
 
 Changing a pull request's base branch fails `check` until you push, or close and reopen
 ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
+[Decision 0042](../decisions/0042-plain-ci-jobs.md) explains why the jobs use plain steps.
 
 ## Adding a gate
 

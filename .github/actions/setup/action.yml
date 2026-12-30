@@ -11,6 +11,12 @@ inputs:
       Shared key for the cargo cache, one per job, so that an instrumented
       coverage build never restores over a plain one.
     required: true
+  hooks:
+    description: >-
+      Whether to restore and prepare the prek hook environments. A job that
+      runs no hook passes 'false' and starts sooner.
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -32,6 +38,15 @@ runs:
         cache: true
         cache-write: ${{ github.ref == 'refs/heads/main' }}
         activate-environment: true
+    # The download takes about 11 seconds, so keep the installed toolchain. The
+    # glob matches version-named toolchains, which is the pin and not the
+    # runner's own `stable`. rustup still checks the restored copy below.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.rustup/toolchains/[0-9]*
+          ~/.rustup/update-hashes/[0-9]*
+        key: ${{ runner.os }}-${{ runner.arch }}-rustup-${{ hashFiles('rust-toolchain.toml') }}
     # The runner image ships rustup, and rustup 1.28 or later reads
     # rust-toolchain.toml when given no toolchain, so the pin stays in one
     # file. dtolnay/rust-toolchain is not used: at a SHA it requires a
@@ -74,19 +89,22 @@ runs:
     - run: just sync
       shell: bash
     # prek's cache outside the workspace, so check-clean's snapshot never
-    # sees it. PREK_HOME is the variable prek 0.5.3 reads for that cache.
-    - run: echo "PREK_HOME=${{ runner.temp }}/prek" >> "$GITHUB_ENV"
+    # sees it. PREK_HOME is the variable prek reads for that cache.
+    - if: inputs.hooks == 'true'
+      run: echo "PREK_HOME=${{ runner.temp }}/prek" >> "$GITHUB_ENV"
       shell: bash
     # The seven hook clones, the Go, Node and rustup toolchains and the
-    # ripsecrets build, which every gate job would otherwise fetch again.
+    # ripsecrets build, which would otherwise be fetched again.
     # Keyed on both hook configs and on pixi.lock, which pins prek; saved on
     # any branch, like .tools.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - if: inputs.hooks == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/prek
         key: ${{ runner.os }}-${{ runner.arch }}-prek-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
     # The prepare and the lychee warm are the point; the shim it writes into
     # the runner's .git is harmless. After this step the action reaches the
     # network no more; a job's own audit step still does.
-    - run: just install-hooks
+    - if: inputs.hooks == 'true'
+      run: just install-hooks
       shell: bash

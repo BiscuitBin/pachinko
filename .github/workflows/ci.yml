@@ -45,13 +45,13 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: rust
+          hooks: 'false'
       # One recipe per step, in the gate's order, so a failure names itself
-      # in the step list. `check-toolchain` first: it proves the runner's
+      # in the step list. `fmt-check`, `toml-check` and `deps-unused` are hooks
+      # that `lint` runs. `check-toolchain` first: it proves the runner's
       # cargo is rustup's proxy on the pinned release before anything builds.
       - run: just check-toolchain
       - run: just lock-check
-      - run: just fmt-check
-      - run: just toml-check
       - run: just clippy
       - run: just metrics
       - run: just effects
@@ -61,7 +61,10 @@ jobs:
       - run: just snapshots-check
       - run: just doc
       - run: just public-api
-      - run: just deps-unused
+      # Licences, bans and sources are answerable from the registry index
+      # `just sync` fetched. Advisories are audit.yml's, because they need the
+      # RustSec database over the network.
+      - run: just deny
       # Last in every gate job that runs recipes, as in `just check`: a recipe
       # that rewrites a tracked file or leaves an untracked one fails here, not
       # only locally. `image` runs no recipe and has no setup, so none.
@@ -78,6 +81,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: coverage
+          hooks: 'false'
       - run: just coverage
       # Only after the floor passed: the recipe writes lcov.info in its last
       # line, so an upload on failure would fail a second time for the
@@ -91,25 +95,8 @@ jobs:
           retention-days: 7
       - run: just check-clean
 
-  deny:
-    name: deny
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: deny
-      # Licences, bans and sources are answerable from the registry index
-      # `just sync` fetched. Advisories are audit.yml's, because they need the
-      # RustSec database over the network.
-      - run: just deny
-      - run: just check-clean
-
-  documents:
-    name: documents
+  lint:
+    name: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -118,15 +105,12 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          cache-key: documents
+          cache-key: lint
+      # Every hook, which includes the documentation, specification, TOML,
+      # format, unused-dependency and Python style checks.
       - run: just lint
-      - run: just check-docs
+      # For the script unit tests; its other half is also a hook.
       - run: just check-agents
-      # Already run by the hook gate above; repeated here so a specification
-      # regression names itself in the step list rather than inside `lint`.
-      # The same duplication as check-docs and check-agents, for the same
-      # reason.
-      - run: just check-specs
       - run: just check-clean
 
   image:
@@ -137,16 +121,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Layers are reused only when their inputs are unchanged. mode=min saves
+      # the final image's layers and not the base image, which came slower from
+      # this cache than from Docker Hub (decision 0042). Only main saves, so a
+      # pull request does not pay for the export.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: 'false'
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
         with:
           context: .
           platforms: linux/amd64
           push: false
-          load: true
           tags: pachinko:dev
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=image-min
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=min,scope=image-min' || '' }}
       - run: docker run --rm pachinko:dev
 
   python:
@@ -160,9 +149,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: python
+          hooks: 'false'
       - run: just check-toolchain
-      - run: just py-lint
-      - run: just py-typecheck
+      # `py-lint` and `py-typecheck` are hooks that `lint` runs.
       - run: just py-test
       - run: just check-clean
 
@@ -184,7 +173,7 @@ jobs:
 
   # The one required check (decision 0028). It needs every
   # gate job and fails if a pull request's base branch changed or if any gate
-  # job (`rust`, `coverage`, `deny`, `documents`, `image`, `python`) did not succeed.
+  # job (`rust`, `coverage`, `lint`, `image`, `python`) did not succeed.
   # Branch protection names `check` alone and never changes when a job is added,
   # renamed or moved into a reusable workflow: a new gate job both joins `needs`
   # here and adds its own `!= 'success'` line below. `if: always()` makes it
@@ -193,7 +182,7 @@ jobs:
   # shell line.
   check:
     name: check
-    needs: [rust, coverage, deny, documents, image, python]
+    needs: [rust, coverage, lint, image, python]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -210,8 +199,7 @@ jobs:
           ${{
           needs.rust.result != 'success' ||
           needs.coverage.result != 'success' ||
-          needs.deny.result != 'success' ||
-          needs.documents.result != 'success' ||
+          needs.lint.result != 'success' ||
           needs.image.result != 'success' ||
           needs.python.result != 'success'
           }}
