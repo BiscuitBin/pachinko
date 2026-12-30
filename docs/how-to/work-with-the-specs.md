@@ -11,6 +11,10 @@ requires: []
 [Specifications](../explanation/specifications.md) explains why behaviour lives under
 `docs/specs/`. A new module copies the root's header sections, and the root imports it.
 
+When the maintainer decides an `open question`, state the ruling in the specification and
+delete the question in the same commit. If the ruling adds behaviour, keep the question
+until its code and tests land with it. Question numbers never change.
+
 ## Waivers
 
 A finding is never waived. Waive a diagnostic only when the construct is valid Allium that

@@ -23,10 +23,6 @@ requires: []
 
 ## Cut a release
 
-Before the first tag, confirm the GitHub environment `release` exists with the maintainer
-as required reviewer. Otherwise the first run creates it unprotected and publishes without
-approval.
-
 `cargo release` needs the network even for a dry run or a tag, because it looks up the
 crates.io index although nothing is published. Ask before running it. The pinned
 `cargo-release` is in `.tools/bin`, so first run `export PATH="$PWD/.tools/bin:$PATH"`.

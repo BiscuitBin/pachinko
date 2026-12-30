@@ -8,7 +8,9 @@ The section numbers have gaps because tickets cite them by number.
 
 - **Pickup.** Start a ticket from `main`, in its own worktree on its `branch:` name, only
   after every ticket in `depends_on` has merged. Run `just initialize` in the new
-  worktree; picking up a ticket authorises that network step.
+  worktree; picking up a ticket authorises that network step. Then run `just check` before
+  any edit and quote its last line as the baseline. If it is red, `main` is broken: fix
+  that in its own pull request, not in this ticket.
 - **Files touched.** Change only files the ticket lists, plus its own `status:` and
   hand-back notes. Hand back anything else.
 - **Lockfiles.** After a rebase or merge, regenerate `Cargo.lock` and `pixi.lock`; never
@@ -41,7 +43,9 @@ not the author's reasoning.
 
 - **Lenses.** `conformance` checks the diff against the ticket; `breakage` looks for how
   the checks could pass while the claim is false. Reviewers return their findings in
-  their final message, and the author saves findings and verdicts under
+  their final message, because a read-only one cannot write files. A `codex exec` run in
+  the background waits for input forever without `< /dev/null`. The author saves findings
+  and verdicts under
   `ai_tmp/review/<id>-<n>/` (where `<n>` counts checkpoints from 1; a second round adds
   `-2`).
 - **Triage and apply.** Agents that neither wrote the change nor reviewed it judge each
