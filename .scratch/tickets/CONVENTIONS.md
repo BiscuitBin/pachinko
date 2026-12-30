@@ -111,8 +111,8 @@ slate (decision 0037); they can still be read at commit `2ea0c5f`.
   re-runs the std inventory against the new release and bans any new item that reaches
   an effect, with a fixture line that breaks it (decision 0008), because a std item is
   not banned until it is listed. Renovate's `rust toolchain` pull request now carries the
-  bump, and `docs/operations/maintenance.md` ("Per toolchain release") holds the
-  procedure.
+  bump. The "Rust toolchain" row of `docs/how-to/maintain-dependencies.md` and the "Each
+  Rust release" row of `docs/operations/maintenance.md` hold the procedure.
 - **pixi's rust shadows rustup** in a shell that does not source `~/.cargo/env`;
   `check-toolchain` is the alarm.
 - **The small denominator.** Two crates with three items: one untested branch breaches

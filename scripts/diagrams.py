@@ -1108,6 +1108,49 @@ def handbook_shutdown():
     return svg(830, 350, "Shutdown, step by step", desc, b)
 
 
+def handbook_worktrees():
+    """What each worktree holds for itself, and what every worktree shares."""
+    b = [text(16, 22, "What a worktree has of its own", size=15, bold=True)]
+
+    own = (
+        (".pixi", "tools, Python and prek"),
+        (".tools/bin", "allium, rustqual, cargo-release"),
+        ("target", "build output"),
+    )
+    for x, name in ((16, "Primary checkout"), (424, "Secondary worktree")):
+        b.append(frame(x, 42, 390, 150))
+        b.append(text(x + 14, 62, name, size=13, bold=True))
+        for i, (path, holds) in enumerate(own):
+            y = 78 + i * 36
+            b.append(box(x + 14, y, 362, 30, fill="info"))
+            b.append(text(x + 26, y + 15, path, size=12, bold=True, mono=True))
+            b.append(text(x + 122, y + 15, holds, size=12, muted=True))
+
+    b.append('<rect x="16" y="264" width="798" height="92" rx="10" class="box none dash"/>')
+    # Both use the shared hooks; only the primary checkout writes them.
+    b.append(arrow([(110, 192), (110, 276)], accent=True))
+    b.append(text(120, 218, "just install-hooks", size=12, mono=True))
+    b.append(text(120, 236, "writes the hook", size=12, muted=True))
+    b.append(arrow([(330, 276), (330, 254), (520, 254), (520, 192)], dash=True))
+    b.append(text(530, 218, "each commit runs the shared hook,", size=12, muted=True))
+    b.append(text(530, 236, "from any worktree", size=12, muted=True))
+
+    b.append(box(30, 276, 370, 40, fill="warn"))
+    b.append(text(42, 296, ".git/hooks", size=12, bold=True, mono=True))
+    b.append(text(138, 296, "one pre-commit hook", size=12, muted=True))
+    b.append(box(430, 276, 370, 40, "rustup toolchains, Cargo and prek caches", size=12))
+    b.append(text(415, 338, "Shared by every worktree", size=12, muted=True, anchor="middle", bold=True))
+
+    desc = (
+        "Two boxes, the primary checkout and a secondary worktree. Each has its own .pixi with the "
+        "tools, Python and prek, its own .tools/bin with allium, rustqual and cargo-release, and its "
+        "own target. Below, shared by every worktree: one pre-commit hook in .git/hooks, which just "
+        "install-hooks writes from the primary checkout and which each commit runs from any worktree, "
+        "and the user's rustup toolchains, Cargo cache and prek cache."
+    )
+    return svg(830, 370, "What a worktree has of its own", desc, b)
+
+
 DECISION_DIAGRAMS = {
     "0003/effects-boundary.svg": effects_boundary,
     "0019/owner-task.svg": owner_task,
@@ -1129,6 +1172,7 @@ HANDBOOK_DIAGRAMS = {
     DOCS / "project" / "terminology" / "record-life.svg": handbook_record_life,
     DOCS / "explanation" / "tick-order" / "one-tick.svg": handbook_one_tick,
     DOCS / "reference" / "http-api" / "shutdown.svg": handbook_shutdown,
+    DOCS / "how-to" / "develop-locally" / "worktrees.svg": handbook_worktrees,
 }
 
 
