@@ -1,0 +1,95 @@
+# TEMPORARY: compares two Docker layer cache modes. Removed before review.
+name: Measure
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  fill-min:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: pachinko:dev
+          cache-to: type=gha,mode=min,scope=t-min
+  read-min:
+    needs: fill-min
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: read-min-${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move Docker storage to memory
+        run: |
+          sudo systemctl stop docker.socket docker containerd
+          sudo mkdir -p /mnt/docker-ram
+          sudo mount -t tmpfs -o size=8g tmpfs /mnt/docker-ram
+          sudo mkdir -p /mnt/docker-ram/docker /mnt/docker-ram/containerd
+          sudo mount --bind /mnt/docker-ram/docker /var/lib/docker
+          sudo mount --bind /mnt/docker-ram/containerd /var/lib/containerd
+          sudo systemctl start containerd docker
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: pachinko:dev
+          cache-from: type=gha,scope=t-min
+      - run: docker run --rm pachinko:dev
+  fill-max:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: pachinko:dev
+          cache-to: type=gha,mode=max,scope=t-max
+  read-max:
+    needs: fill-max
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: read-max-${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move Docker storage to memory
+        run: |
+          sudo systemctl stop docker.socket docker containerd
+          sudo mkdir -p /mnt/docker-ram
+          sudo mount -t tmpfs -o size=8g tmpfs /mnt/docker-ram
+          sudo mkdir -p /mnt/docker-ram/docker /mnt/docker-ram/containerd
+          sudo mount --bind /mnt/docker-ram/docker /var/lib/docker
+          sudo mount --bind /mnt/docker-ram/containerd /var/lib/containerd
+          sudo systemctl start containerd docker
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: pachinko:dev
+          cache-from: type=gha,scope=t-max
+      - run: docker run --rm pachinko:dev
