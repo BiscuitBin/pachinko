@@ -60,10 +60,10 @@ first move.
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `frontmatter <field> disagrees with the manifest` | Usually list order; `title` must match the level-one heading | Copy order from `docs/manifest.yml`; match `title` to the level-one heading |
+| `frontmatter <field> disagrees with the manifest` or `the level-one heading disagrees with the title` | Usually list order, or a `title` changed in one place | Copy the value, order included, from `docs/manifest.yml`; the level-one heading must equal the manifest's `title` |
 | `not reachable from docs/README.md` | No link from `docs/README.md` reaches it | Link the page from `docs/README.md` or a page it reaches |
 | `unexpected managed file` | File under `.agents/`, `.claude/` or `.codex/` is not a declared skill or `.claude/settings.json` | Ignore local tool state in `.gitignore`; put real content in `.agents/skills/` with its bridges |
-| `must stay a thin pointer to the canonical skill` | Bridge gained text or frontmatter drifted | Copy the canonical frontmatter and fixed body ([Agent contract](../reference/agent-contract.md)) |
+| `must stay a thin pointer to the canonical skill` or `frontmatter must match the canonical skill` | Bridge body or frontmatter differs from the fixed form | Copy the canonical frontmatter and fixed body ([Agent contract](../reference/agent-contract.md)) |
 
 ## Effects
 

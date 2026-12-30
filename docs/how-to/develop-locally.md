@@ -18,7 +18,8 @@ Local development supports Linux x86-64 and macOS on Apple silicon only.
 | `pixi` | Version 0.83.0 or newer, from [pixi.sh](https://pixi.sh) |
 | `just` | Run `pixi global install just` or use any installed `just`; without one, run `pixi run --frozen just <recipe>` |
 | Docker | Needed only for [Build the container image](build-the-container-image.md) |
-| `gh` and `npx` | Needed only for [Maintain dependencies](maintain-dependencies.md) |
+| `gh` | Needed only for [Maintain dependencies](maintain-dependencies.md), [Deploy to GitHub Pages](deploy-to-github-pages.md) and [Maintenance](../operations/maintenance.md) |
+| `npx` | Needed only for [Maintain dependencies](maintain-dependencies.md) |
 
 Put `~/.cargo/bin` first on `PATH` so `command -v cargo` prints `~/.cargo/bin/cargo`. See
 [Troubleshooting](../operations/troubleshooting.md) for toolchain errors.

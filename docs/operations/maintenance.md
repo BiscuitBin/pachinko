@@ -23,10 +23,10 @@ Nothing runs in production. The only deployed artefact is the API reference
 
 ## Cut a release
 
-Release one crate at a time; no release exists yet
-([decision 0016](../decisions/0016-release-process.md) explains why). The steps below
-show a `libpachinko` patch `0.1.1`. Substitute `pachinko` for the service, and leave out
-`patch` for a first `0.1.0` release without a bump.
+Release one crate at a time
+([decision 0016](../decisions/0016-release-process.md) gives the reasons). The steps below
+show a `libpachinko` patch `0.1.1`. Substitute `pachinko` for the service. No release
+exists yet: to release the current `0.1.0` first, leave out `patch`.
 
 Before you start, put `.tools/bin` on `PATH` because neither your shell nor `pixi run`
 includes `cargo-release`. Its commands query the crates.io index and need the network.
@@ -57,7 +57,8 @@ Steps marked **Needs approval** each require the maintainer's separate authorisa
    passes. Make no tag on the branch.
 5. On `main`, run `git pull --ff-only`. Confirm the changelog heading date equals
    `date -u +%F` and the notes are not empty; if the day changed, merge a pull request
-   that fixes the date. Before a first tag, review `SECURITY.md`, `CHANGELOG.md` and
+   that fixes the date, then pull again. Repeat this check if the UTC day changes before
+   you push the tag. Before a first tag, review `SECURITY.md`, `CHANGELOG.md` and
    `README.md` for claims the release would make false.
 6. **Needs approval:** Run `cargo release tag -p libpachinko --execute`. Confirm
    `git cat-file -t libpachinko-v0.1.1` prints `tag`, and

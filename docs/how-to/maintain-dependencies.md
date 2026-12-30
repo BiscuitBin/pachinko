@@ -10,8 +10,9 @@ requires: []
 
 `renovate.json` owns the update groups ([decision 0018](../decisions/0018-renovate.md)).
 Renovate lists every pending move on the **Dependency Dashboard** issue and opens a pull
-request only when you approve it there, except for a vulnerability fix, which opens
-without approval. Nothing merges by itself.
+request only when you approve it there. The exception is a vulnerability fix, which opens
+without approval while the repository's vulnerability alerts are on. Nothing merges by
+itself.
 
 See [Configuration](../reference/configuration.md) for pins that stay in step, and
 [decision 0011](../decisions/0011-tool-manager.md) for which file owns each tool.
@@ -26,7 +27,7 @@ See [Configuration](../reference/configuration.md) for pins that stay in step, a
 | `pixi` | Renovate (`pyproject.toml` floor and `.github/actions/setup/action.yml` exact version together) | Read the diff |
 | Tools in `pyproject.toml` | Renovate (relocks `pixi.lock`; `cargo-nextest` also in `.config/nextest.toml`) | Read the diff |
 | `tools.txt` | Renovate | Before approving, check the release has Linux and macOS archives (CI installs on Linux only), then run `just install-tools` |
-| `tools-source.txt` | Renovate | Take one release at a time and run `just check` on each, because `rustqual` is a gate |
+| `tools-source.txt` | Renovate | Take one release at a time; run `just install-tools`, then `just check` on each, because `rustqual` is a gate |
 | `biscuit-games-tooling` | Renovate | Follow [Move the tooling package](#move-the-tooling-package) |
 | `lychee` | By hand | Follow [Move a hook or action](#move-a-hook-or-action) |
 | `requires-python` | By hand | Move it alongside the `python` pin in `pyproject.toml` |

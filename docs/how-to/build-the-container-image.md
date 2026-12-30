@@ -20,8 +20,8 @@ The container prints `pachinko <version>` and exits 0. The image contains no she
 cannot open one in it.
 
 If the build fails with `Rust base image mismatch`, the `Dockerfile`'s `rust` tag and
-`rust-toolchain.toml` disagree. Update the tag, its digest, `rust-toolchain.toml` and
-`rust-version` together.
+`rust-toolchain.toml` disagree. Update the tag, its digest and `rust-toolchain.toml`
+together, and `rust-version` in `Cargo.toml` when the minor version changes.
 
 CI builds and runs the image on every pull request and publishes none
 ([decision 0015](../decisions/0015-container-image.md)).

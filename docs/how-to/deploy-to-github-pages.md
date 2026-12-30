@@ -12,9 +12,9 @@ Every push to `main` publishes both crates' API reference at
 [https://biscuitbin.github.io/pachinko/](https://biscuitbin.github.io/pachinko/)
 ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)). A run of
 [`.github/workflows/pages.yml`](../../.github/workflows/pages.yml) started by hand from
-`main` deploys too; from another branch it builds and publishes nothing. Either action is
-a deployment and needs maintainer authorisation. A failed deployment blocks no merge, and
-the workflow's comments explain the jobs.
+`main` deploys too; from another branch it builds and publishes nothing. Pushing to `main`
+and starting that run are both deployments, so each needs the maintainer's authorisation.
+A failed deployment blocks no merge. The workflow's comments explain the jobs.
 
 Never create a branch that differs from `main` only in case, such as `Main`. GitHub
 ignores case in workflow expressions and concurrency groups, so only the environment rule
@@ -57,8 +57,14 @@ Check that this prints `main`:
 gh api repos/BiscuitBin/pachinko/environments/github-pages/deployment-branch-policies --jq '.branch_policies[].name'
 ```
 
-A `deployment_branch_policy` of `null` lets every branch deploy. To allow only protected
-branches (`main` is the only protected branch), run:
+If it prints nothing, read the environment's rule. `"protected_branches": true` is also
+correct, and is what the repair below sets. `null` lets every branch deploy:
+
+```console
+gh api repos/BiscuitBin/pachinko/environments/github-pages --jq .deployment_branch_policy
+```
+
+To allow only protected branches (`main` is the only protected branch), run:
 
 ```console
 printf '%s\n' '{"deployment_branch_policy": {"protected_branches": true, "custom_branch_policies": false}}' | gh api -X PUT repos/BiscuitBin/pachinko/environments/github-pages --input -

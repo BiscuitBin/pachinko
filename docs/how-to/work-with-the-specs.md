@@ -8,8 +8,9 @@ requires: []
 
 # Work with the specifications
 
-In a new worktree, run `just install-allium` (needs the network) before running any
-specification check ([decision 0005](../decisions/0005-project-managed-allium-cli.md)).
+In a new worktree, run `just initialize` (needs the network) before any specification
+check. It installs the pinned checker
+([decision 0005](../decisions/0005-project-managed-allium-cli.md)).
 
 One module exists today: [`docs/specs/pachinko.allium`](../specs/pachinko.allium). Its
 header states `Scope`, `Includes` and `Excludes`. Read the whole module before editing.

@@ -20,7 +20,7 @@ untouched, checked only for JSON shape, decoded byte length and safe ASCII chara
 with no W3C syntax parser, no broker spans, no OpenTelemetry dependency, no new effect
 trait and no Quint model change.
 
-The prior research sits in `docs/explanation/prior-art.md` ("Evidence for distributed
+The prior research sits in `.scratch/research/prior-art.md` ("Evidence for distributed
 tracing across queues and brokers") and `.scratch/tickets/T69-distributed-tracing-research.md`.
 The throwaway branch `spike/t69-trace-propagation`
 (`b750c55..46b28f1a0420888a6dcb4c06c725b4b7120fc622`, commits
@@ -331,7 +331,7 @@ no new specification refusal, no Quint change, no spans and zero OpenTelemetry c
 | `loadgen/src/client.rs` | shared, own lines | Traced pull-reply unit fixture proving `loadgen` parses replies carrying `trace_context` under `just test-loadgen` |
 | `double/pachinko_double/model.py`, `publish.py`, `pull.py`, `lease_end.py`, `consuming.py`, `queue.py`, `invariants.py`, `inspection.py`, `__init__.py` | shared, own lines | Frozen `TraceContext` dataclass, per-version carry-through, and extended `HeldCopiesAgree` (`invariants.py:199`) |
 | `double/tests/test_publish.py`, `test_pull.py`, `test_deferral.py`, `test_lease_end.py`, `test_endings.py`, `test_expiry.py`, `test_invariants.py`, `test_interface.py`, `test_coverage.py`, `double/README.md`, `double/SPEC-NOTES.md` | shared, own lines | Mirror every new catalog row (landed in `docs/reference/testing.md` at step 4), context-only `HeldCopiesAgree` negative control (`test_invariants.py:182`), updated `SCENARIO_COUNT`, `double/README.md` and `double/SPEC-NOTES.md` |
-| `docs/reference/testing.md`, `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/reference/api.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | New `SNNN` rows (Rust owner + Python double mirror, landed at step 4); wire contract, check order, consumer contract and batch-link policy; security limits; optional fixed-constants note; `libpachinko` API docs; landed status in `0033`; `Unreleased` changelog entries |
+| `docs/reference/testing.md`, `docs/reference/http-api.md`, `docs/explanation/security-model.md`, `docs/reference/configuration.md`, `docs/explanation/architecture.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`, `crates/libpachinko/README.md`, `CHANGELOG.md` | shared, own lines | New `SNNN` rows (Rust owner + Python double mirror, landed at step 4); wire contract, check order, consumer contract and batch-link policy; security limits; optional fixed-constants note; `libpachinko` API docs; landed status in `0033`; `Unreleased` changelog entries |
 | `.scratch/tickets/README.md` | shared, own lines | `T70`'s Status cell |
 | `.scratch/tickets/T70-trace-context-propagation.md` | ticket | `status:` and hand-back notes |
 
@@ -404,7 +404,7 @@ Sol (`gpt-6.2-sol`) and Codex Astra (`gpt-6-astra`), both lenses (`conformance` 
 6. **Handbook and changelog (`review-docs` skill).** Update `docs/reference/http-api.md`
    (wire schema, omitted `tracestate`, check order, the row a batch refusal names,
    consumer contract and batch-link policy), `docs/explanation/security-model.md`,
-   `docs/reference/configuration.md` (per step 2), `docs/reference/api.md`,
+   `docs/reference/configuration.md` (per step 2), the doc comments in `crates/libpachinko`,
    `crates/libpachinko/README.md`, `docs/explanation/architecture.md`, `double/README.md`,
    `double/SPEC-NOTES.md`, `docs/decisions/0033-distributed-tracing-context-propagation.md`
    (Status section to `Accepted. Landed on <YYYY-MM-DD> under T70.`; the index row needs no
@@ -618,6 +618,17 @@ exit "$fail"
   request 118 at `3d2fef2`. What remains is the implementation and its tests, in the MVP.
   The ticket's steps that name the deleted library, double, service and Quint files no
   longer apply as written.
+- **2026-12-29:** The Verification script cannot pass on the clean slate, and its acceptance
+  criteria need a new ruling before pickup. These parts have lost their subject:
+  - The catalogue check reads `| SNNN |` rows from `docs/reference/testing.md` and
+    `double/tests/`. That page now lists scenarios without ids, and the double is gone.
+  - `just check-quint`, `just quint-needed`, `just verify-quint`, `just test-loadgen` and
+    `just python-double` no longer exist.
+  - Step 0 and the script look for `T60` and `T71` on the base. Both are done and were
+    removed; read them at commit `2ea0c5f`.
+  - The `tracing` positive control fails until the MVP depends on that crate.
+  - The deleted page `docs/reference/api.md` is no longer cited; rustdoc is the library's
+    API reference.
 
 ## Open points
 
