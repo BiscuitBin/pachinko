@@ -55,7 +55,7 @@ Use the `rust-change` skill. The effect is a trait libpachinko defines, with a f
 
 <important if="you are writing or changing a module under docs/specs/">
 
-Use the `spec-change` skill, which hands Allium work to the `allium` skill. The specification moves first and the code follows. Never silently resolve an `open question` block; it marks a product decision. Run `just check-specs` and `just analyse-specs`, and `just plan-spec <module>` for the test obligations; these run the pinned checker, so never trust a bare `allium` on `PATH`. A fresh worktree needs `just install-allium`, which reaches the network, before either check can pass.
+Use the `spec-change` skill, which hands Allium work to the `allium` skill. The specification moves first and the code follows. Never silently resolve an `open question` block; it marks a product decision. Run `just check-specs` and `just analyse-specs`, and `just plan-spec <module>` for the test obligations; these run the pinned checker, so never trust a bare `allium` on `PATH`. A fresh worktree needs `just initialize`, which reaches the network, before either check can pass.
 
 </important>
 
