@@ -29,8 +29,7 @@ crates.io index although nothing is published. Ask before running it. The pinned
 
 1. On branch `release/<crate>-v<version>`, with release notes committed, run
    `cargo release patch -p <crate> --no-tag --execute`. For the first release, omit
-   `patch` to release the existing `0.1.0`, and first rewrite the `Unreleased` notes,
-   which still describe the removed code.
+   `patch` to release the existing `0.1.0`.
 2. Merge by pull request. Never tag the branch: the workflow rejects a tag that has not
    reached `main`.
 3. On updated `main`, confirm the changelog date is today's UTC date, then run
