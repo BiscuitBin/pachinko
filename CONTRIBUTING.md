@@ -16,7 +16,7 @@ flowchart LR
 
 ## Setup
 
-Install `rustup`, `pixi` 0.83.0 or newer, and `just` on Linux x86-64 or macOS on Apple
+Install `rustup`, `pixi` 0.87.0 or newer, and `just` on Linux x86-64 or macOS on Apple
 silicon; Windows is unsupported. Any `just` can start the recipes, because nested calls
 use the pinned one; with none installed, use `pixi global install just`. Put
 `~/.cargo/bin` first on `PATH`, because `cargo` from pixi, Homebrew or a distribution
