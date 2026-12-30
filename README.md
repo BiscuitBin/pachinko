@@ -1,82 +1,33 @@
 # pachinko
 
-[![CI](https://github.com/BiscuitBin/pachinko/actions/workflows/ci.yml/badge.svg)](https://github.com/BiscuitBin/pachinko/actions/workflows/ci.yml)
+> **Design, not yet built.** The [specification](docs/specs/pachinko.allium) wins where
+> they differ.
 
-A small work queue, written in Rust and served over HTTP/JSON, that hands each consumer
-an exclusive lease on one *pocket* of records at a time, and lets a higher-ranked version
-of a record replace the one still waiting.
+**Not usable yet.** The binary prints its version and exits, with no crates.io release,
+prebuilt binary or published image.
 
-**Status: clean slate before the MVP.** The project is being rebuilt from its Allium
-specification ([`docs/specs/pachinko.allium`](docs/specs/pachinko.allium)), and nothing is
-served yet ([decision 0037](docs/decisions/0037-clean-slate.md)). Both crates are stubs
-while the specification merges and the MVP is built; neither crate is published to
-crates.io.
+Pachinko is a work queue over HTTP/JSON. Each consumer gets an exclusive lease on one
+pocket of records at a time, and a higher-ranked version replaces the one waiting.
 
-## How it works
+## When to use pachinko
 
-> **Status: not implemented.** The code this section describes was removed on 2026-12-29
-> ([decision 0037](docs/decisions/0037-clean-slate.md)). It is kept as design input for the
-> MVP. Where it and [`docs/specs/pachinko.allium`](docs/specs/pachinko.allium) disagree, the
-> specification wins.
+| Use it when | Look elsewhere when |
+| --- | --- |
+| Only the newest state of each key matters | Every version must be processed: a superseded waiting version is never delivered |
+| Work for one tenant must not run in two places | Many consumers must handle one key at once |
+| Publishers can republish after a restart | You need durability: the queue lives in memory only |
+| It runs on a private network or behind a proxy | You need built-in authentication or TLS |
+| One queue per deployment is enough | You need topics, worker pools or priorities: run one deployment each |
+| | You must read or replay dead letters: nothing can yet |
 
-Publishers put keyed, ranked records into pockets, and each consumer works through one
-pocket at a time under an exclusive lease.
+## How ranks and leases work
 
-```mermaid
-flowchart LR
-    P["Publishers"] -- "(1) PUT record at rank N<br/>a higher rank replaces it" --> A
-    subgraph S ["pachinko serve"]
-        A["pocket tenant-a"]
-        T(["lease timer"])
-        T -. "(4) or 5 min with no pull, ack, nack or renew (by default):<br/>the lease lapses, the pocket keeps its place" .-> A
-    end
-    A <== "(2) pull · (3) ack or nack · (4) release" ==> C["Consumer"]
-    classDef leased fill:#fde68a,stroke:#b45309,color:#000
-    class A leased
-```
+Publishers supply each rank, a signed 64-bit integer. Lower ranks report `stale`; equal
+ranks are refused.
 
-The everyday loop is the one any work queue has: publish, pull, ack.
-
-```mermaid
-sequenceDiagram
-    participant P as Publisher
-    participant Q as pachinko
-    participant C1 as Consumer c1
-    P->>Q: PUT tenant-a/k1 at rank 1
-    Q-->>P: created
-    C1->>Q: pull
-    Q-->>C1: batch [k1 rank 1] and a lease on tenant-a
-    C1->>Q: ack tenant-a/k1
-    Q-->>C1: new expires_at
-```
-
-One pocket has one consumer at a time. A second consumer gets a different pocket, and a
-consumer that goes quiet loses its lease without losing the pocket's turn.
-
-```mermaid
-sequenceDiagram
-    participant Q as pachinko
-    participant C1 as Consumer c1
-    participant C2 as Consumer c2
-    Note over Q: tenant-a and tenant-b each hold a record
-    C1->>Q: pull
-    Q-->>C1: lease on tenant-a
-    C2->>Q: pull
-    Q-->>C2: lease on tenant-b, never tenant-a
-    C2->>Q: ack tenant-b/k1
-    Q-->>C2: new expires_at
-    Note over C1: goes quiet
-    Note over Q: the lease timer lapses c1's lease
-    Note over Q: tenant-a keeps its place at the front
-    C2->>Q: release
-    Q-->>C2: idle and lease id, tenant-b has no records left
-    C2->>Q: pull
-    Q-->>C2: lease on tenant-a
-```
-
-The newest version of a record wins. A higher rank replaces the waiting version, a lower
-one is answered `stale` and leaves the waiting version in place, and a version that
-arrives while its record is held waits for the lease.
+**An ack does not finish the job.** An acked record leaves the queue, and its pocket is
+freed, only when the lease ends. A consumer that pulls and acks in a loop keeps its
+pocket for ever, so it must release.
 
 ```mermaid
 sequenceDiagram
@@ -86,64 +37,57 @@ sequenceDiagram
     P->>Q: PUT tenant-a/k1 at rank 1
     Q-->>P: created
     P->>Q: PUT tenant-a/k1 at rank 2
-    Q-->>P: superseded, rank 2 replaces rank 1
-    P->>Q: PUT tenant-a/k1 at rank 1, late
-    Q-->>P: stale, rank 2 stays
+    Q-->>P: superseded (rank 2 replaces rank 1)
+    P->>Q: PUT tenant-a/k1 at rank 1
+    Q-->>P: stale (rank 2 stays)
     C1->>Q: pull
     Q-->>C1: lease on tenant-a, batch [k1 rank 2]
     P->>Q: PUT tenant-a/k1 at rank 3
-    Q-->>P: superseded
-    Note over Q: c1 still holds rank 2
-    Note over Q: rank 3 waits for the lease
+    Q-->>P: superseded (rank 3 waits behind rank 2)
     C1->>Q: ack tenant-a/k1
     Q-->>C1: new expires_at
     Note over Q: k1 stays held at rank 2 until the lease ends
     C1->>Q: release
     Q-->>C1: queued and lease id
-    Note over Q: rank 2 is consumed and rank 3 is queued
+    Note over Q: rank 2 is consumed, rank 3 is queued, no other pocket waits
     C1->>Q: pull
     Q-->>C1: lease on tenant-a, batch [k1 rank 3]
 ```
 
-A pocket whose lease ends with no records left goes idle until a publish into it, unless
-the lease lapsed and the lapse parks it. A pocket whose lease lapses three times (by
-default), with no ack, nack, release or revival in between, parks until a publish adds
-or raises a record in it; an ack or a nack resets that count, so a pocket left with no
-records parks only when the limit is one. Expiry runs on a sweep, so a late action the
-service applies before the lapse is not refused for being late; its other checks still
-apply
-([decision 0019](docs/decisions/0019-service-runtime-tokio-and-http.md)). The
-[HTTP API](docs/reference/http-api.md) has every route and reply, and the specification,
-[`docs/specs/pachinko.allium`](docs/specs/pachinko.allium), decides the behaviour.
+A record neither acked nor nacked is handed out again after a release or a lapse.
+Consumers must tolerate repeats.
 
-## Run it
+A periodic tick lapses leases past their expiry time. A consumer that stops loses its
+lease 5 minutes after its last pull, ack, nack or renew by default, plus the wait for the
+next tick. The pocket keeps its place. After 3 consecutive lapses by default, pachinko
+parks the pocket until a publish adds or raises a record.
 
-```console
-$ cargo run -p pachinko --locked
-pachinko 0.1.0
+```mermaid
+sequenceDiagram
+    participant Q as pachinko
+    participant C1 as Consumer c1
+    participant C2 as Consumer c2
+    Note over Q: tenant-a is queued ahead of tenant-b
+    C1->>Q: pull
+    Q-->>C1: lease on tenant-a
+    C2->>Q: pull
+    Q-->>C2: lease on tenant-b
+    C2->>Q: ack tenant-b/k1
+    Q-->>C2: new expires_at
+    Note over C1: stops working
+    Note over Q: a tick lapses c1's lease while c2 holds tenant-b
+    Note over Q: tenant-a keeps its place at the front
+    C2->>Q: release
+    Q-->>C2: idle and lease id
+    C2->>Q: pull
+    Q-->>C2: lease on tenant-a
 ```
 
-[Build the container image](docs/how-to/build-the-container-image.md) packages the binary.
+## Documentation and licence
 
-## Using pachinko
-
-- [HTTP API](docs/reference/http-api.md): every route, reply and error code, acks included.
-- [Configuration](docs/reference/configuration.md): the flags `serve` takes and their defaults.
-- [Security model](docs/explanation/security-model.md): what an unauthenticated service exposes.
-- [The Rust library](crates/libpachinko/README.md): `libpachinko`, the queue without the
-  server, with its [API reference](https://biscuitbin.github.io/pachinko/).
-- [The specification](docs/specs/pachinko.allium): the behaviour, and its open questions.
-- [Decision 0019](docs/decisions/0019-service-runtime-tokio-and-http.md): why tokio, one owner task and HTTP/JSON.
-- [The handbook](docs/README.md): development, architecture and operations.
-
-## Contributing
-
-Follow [Develop locally](docs/how-to/develop-locally.md) for the prerequisites, then run
-`just initialize`, which needs the network, and `just check`, which is read-only. Read
-[AGENTS.md](AGENTS.md) before changing anything; work is planned as tickets under
-`.scratch/tickets/`, each on its own branch and worktree. [CHANGELOG.md](CHANGELOG.md) records
-changes, and [SECURITY.md](SECURITY.md) says how to report a vulnerability privately.
-
-## Licence
-
-Both crates are licensed under Apache-2.0. See [LICENSE](LICENSE).
+- Reference and security: [HTTP API](docs/reference/http-api.md),
+  [Configuration](docs/reference/configuration.md),
+  [Security model](docs/explanation/security-model.md),
+  [Specification](docs/specs/pachinko.allium) and [SECURITY.md](SECURITY.md)
+- Contributing and licence: [CONTRIBUTING.md](CONTRIBUTING.md); Apache-2.0
+  ([LICENSE](LICENSE))
