@@ -325,10 +325,14 @@ class CiGatesTests(unittest.TestCase):
             "check-specs": {"check-specs"},
         }
 
+        ci_cache_action = (REPO_ROOT / ".github" / "actions" / "ci-cache" / "action.yml").read_text(encoding="utf-8")
         for recipe in recipes:
             with self.subTest(recipe=recipe):
                 if recipe == "check-toolchain":
-                    self.assertIn("sh scripts/ci-toolchain.sh verify", "\n".join(job_lines["check"]))
+                    check_text = "\n".join(job_lines["check"])
+                    self.assertIn("uses: ./.github/actions/ci-cache", check_text)
+                    self.assertIn("profile: check", check_text)
+                    self.assertIn("sh scripts/ci-toolchain.sh verify", ci_cache_action)
                     self.assertIn("just check-toolchain", TOOLCHAIN_SCRIPT.read_text(encoding="utf-8"))
                 elif recipe == "lint":
                     self.assertIn("lint-other", ci_gates.get("lint", set()))

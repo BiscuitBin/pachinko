@@ -258,6 +258,54 @@ class WaitCiJobsTests(unittest.TestCase):
         self.assertIn("timed out after 60s", detail)
         self.assertEqual(clock.sleeps, [1.0] * 45 + [5.0] * 3)
 
+    def test_ci_workflow_jobs_match_waiter_lists_and_have_no_needs(self) -> None:
+        ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        jobs = parse_workflow_jobs(ci_text)
+
+        self.assertTrue(wait_ci_jobs.REQUIRED_JOBS.isdisjoint(wait_ci_jobs.EXEMPT_JOBS))
+        self.assertEqual(
+            set(jobs),
+            wait_ci_jobs.REQUIRED_JOBS | wait_ci_jobs.EXEMPT_JOBS,
+            "every job in ci.yml must be in REQUIRED_JOBS or EXEMPT_JOBS",
+        )
+        gate_jobs = wait_ci_jobs.REQUIRED_JOBS | {"check"}
+        for name in sorted(gate_jobs):
+            self.assertFalse(
+                jobs[name]["has_needs"],
+                f"gate job '{name}' must not declare `needs` (waiter could miss unscheduled jobs)",
+            )
+
+        # Negative control: parser detects both an unlisted job and `needs:`.
+        sample = "jobs:\n  lint:\n    needs: [image]\n    runs-on: ubuntu-latest\n  extra:\n    runs-on: ubuntu-latest\n"
+        parsed = parse_workflow_jobs(sample)
+        self.assertEqual(set(parsed), {"lint", "extra"})
+        self.assertTrue(parsed["lint"]["has_needs"])
+        self.assertFalse(parsed["extra"]["has_needs"])
+
+
+def parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, bool]]:
+    """Parse top-level jobs under `jobs:` and note whether each declares `needs:`."""
+    jobs: dict[str, dict[str, bool]] = {}
+    in_jobs = False
+    current: str | None = None
+    for line in workflow_text.splitlines():
+        if line.startswith("jobs:"):
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line and not line[0].isspace() and not line.startswith("#"):
+            break
+        if line.startswith("  ") and not line.startswith("   ") and line.rstrip().endswith(":"):
+            name = line.strip()[:-1]
+            if name and not name.startswith("#"):
+                current = name
+                jobs[current] = {"has_needs": False}
+                continue
+        if current is not None and line.startswith("    needs:"):
+            jobs[current]["has_needs"] = True
+    return jobs
+
 
 if __name__ == "__main__":
     unittest.main()
