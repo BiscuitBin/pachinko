@@ -311,7 +311,9 @@ no new specification refusal, no Quint change, no spans and zero OpenTelemetry c
   effect trait in `crates/libpachinko`.
 - No HTTP `traceparent`, `tracestate` or `baggage` header reading, fallback or merge.
 - No new refusal in `docs/specs/pachinko.allium`, no cap on
-  `GET /consumers/{consumer_id}/lease`, no shed HTTP route (`T39` stays deferred), no
+  `GET /consumers/{consumer_id}/lease`, no shed HTTP route (recorded in
+  `docs/decisions/0038-shed-listing-and-new-pocket-first.md`, deferred until after the
+  MVP), no
   early shed reclamation (specified but not yet built), and no merging or cherry-picking
   of `spike/t69-trace-propagation`.
 

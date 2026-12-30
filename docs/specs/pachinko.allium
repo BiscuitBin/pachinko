@@ -221,6 +221,11 @@ entity Pocket {
         status != leased implies active_leases.count = 0
     }
 
+    -- Decided by the maintainer on 2026-11-13.
+    invariant QueuedHasRecords {
+        status = queued implies records.count > 0
+    }
+
     invariant IdleHasNoRecords {
         status = idle implies records.count = 0
     }
@@ -793,7 +798,9 @@ rule ReviveParkedPocket {
 -- PullClaimsFrontPocket claims only a queued pocket, every rule that
 -- makes a pocket queued creates a record, requires one that outlasts the
 -- lease or answers a publish that leaves one, and a pocket loses records
--- only when a lease ends, in the rules under "Lease end".
+-- only when a lease ends, in the rules under "Lease end" — the
+-- reachability argument supporting QueuedHasRecords (decided by the
+-- maintainer on 2026-11-13).
 rule PullWithinLease {
     when: Pull(queue, consumer, limit)
     let at = max(now, queue.latest)

@@ -32,6 +32,12 @@ active lease answered by `RecordNotHeld` (404 `record_not_held`, carrying both s
 keys, as does `MarkConflict`, while `Marked` keeps its fields); and (3) Rust's
 `PublishError::EqualRank` gains `pocket_key`. Everything else of this contract stands.
 
+**Note, 2026-12-29.** Where this record says the id's timestamp is `now`, or that `LeaseIds`
+is handed `now`, read the claim's held time, `at = max(now, queue.latest)`, the same time as
+`granted_at`. The maintainer ruled this on 2026-12-10 under `T50` ("(A) at, the held time
+(Recommended)") for the reason [decision 0026](0026-clock-model.md) gives: an outcome has one
+time. The Pull comment in [`pachinko.allium`](../specs/pachinko.allium) says so.
+
 ## Context
 
 [`pachinko.allium`](../specs/pachinko.allium) says what each action does to the state and little

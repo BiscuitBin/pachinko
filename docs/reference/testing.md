@@ -126,7 +126,7 @@ The tests of `docs/specs/pachinko.allium` follow one layout.
   rules to it, so it predicts both the outcome and the whole post-state, branch A of
   decision 0019, the `InvalidRecordName` and `EqualRank` refusals and every row of the reconciliation at a
   lease's end included; a step that should change nothing must leave the snapshot
-  equal. After each step it checks all 48 invariants by name, `TimeNeverDecreases`, every declared
+  equal. After each step it checks all 49 invariants by name, `TimeNeverDecreases`, every declared
   transition, `OldestFirst`, `ExclusivePocket`, `OneVisitPerKeyPerLease`,
   `HeldSetStableUntilLeaseEnds`, `MarksStandHoweverLeaseEnds` and `LeaseIdsNeverReused`, reading every limit
   and TTL from the queue's own `config()`, and it holds each consumer id's lease read

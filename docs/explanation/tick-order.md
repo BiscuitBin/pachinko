@@ -133,14 +133,16 @@ surface gives the entry sequence today.
 
 ![At 0 prepare two held records per pocket, defer a new s and nack d. At 10 A then B gives both shed lists A then B, and a reversed control gives B then A. All entries are due at 30. Both implementations report no lapsed leases and two counts of two.](tick-order/paired-shed.svg)
 
-A T39 listing could expose the list order if it reads out the storage order.
+A shed listing under
+[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) could expose the
+list order if it reads out the storage order.
 `NeverRefusedForCapacity` separately specifies reclaiming superseded records by
 minimum `shed_at` before any dead letter, then dead letters by minimum `nacked_at`.
 It leaves stamp ties open. If a reclaim implementation uses arrival for ties,
 evicting one of two tied entries can expose a different survivor even through
 an unordered listing. The current route and queue source show no such listing
 or capacity reclaim. These are consequences of prospective interfaces.
-[T39](../../.scratch/tickets/T39-decide-q2-q6.md)
+[Decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md)
 
 ### Zero TTLs drain in the lapse's tick
 
@@ -259,8 +261,10 @@ library boundary. Each point T41 gathered evidence for was ruled in
   the next tick.
 - **Order and tick report:** Ruled as `TickAppliesInOrder` and `TickReportsLeasesAndCounts`
   (report of lapsed leases in order plus two decay counts; the Python double's `TickReport`
-  narrows its decay fields to counts to match). `T39` still owns any future shed listing
-  and capacity tie-break, and `T55` made Rust's grant-order tie-break independent of
+  narrows its decay fields to counts to match).
+  [Decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) records the
+  shed-listing ruling and leaves the listing order (beside capacity tie-breaks) undecided
+  for a future ticket, and `T55` made Rust's grant-order tie-break independent of
   `LeaseId` before T43 ([decision 0025](../decisions/0025-caller-contract.md)).
   [Decision 0026](../decisions/0026-clock-model.md)
 
@@ -288,7 +292,8 @@ T41 put four ordering questions to T42; all four were ruled on 2026-12-08 in
    still needs a decision if which entry survives matters.
    **Ruled, 2026-12-08 ("By lapse order (Recommended)"):** shed entries across several
    lease ends are added in lapse order (after `HeldRecordsOldestFirst` within each lease
-   end); equal `shed_at` capacity eviction ties stay open for T39.
+   end); equal `shed_at` capacity eviction ties stay open alongside the listing order in
+   [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md).
 4. Should due decays keep the current category sequence, merge by deadline,
    or leave the category sequence open? Within a category, should the order
    follow insertion, expiry then arrival, or be left open? At a first tick of

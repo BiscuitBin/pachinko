@@ -69,6 +69,7 @@
     {"path": "decisions/0031-quint-cost-cut-and-ceiling.md", "title": "Decision 0031: Cut Quint pass and mutant shards by measured cost and enforce the 20-minute ceiling in CI", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_quint_cost_cut"], "requires": []},
     {"path": "decisions/0033-distributed-tracing-context-propagation.md", "title": "Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_distributed_tracing"], "requires": []},
     {"path": "decisions/0036-work-orders-under-scratch.md", "title": "Decision 0036: Work orders live under .scratch/", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_work_orders_under_scratch"], "requires": []},
-    {"path": "decisions/0037-clean-slate.md", "title": "Decision 0037: A clean slate before the MVP", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_clean_slate"], "requires": []}
+    {"path": "decisions/0037-clean-slate.md", "title": "Decision 0037: A clean slate before the MVP", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_clean_slate"], "requires": []},
+    {"path": "decisions/0038-shed-listing-and-new-pocket-first.md", "title": "Decision 0038: An operator lists the shed queues, and a new pocket can go first", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_shed_listing_and_new_pocket_first"], "requires": []}
   ]
 }

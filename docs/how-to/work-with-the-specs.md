@@ -88,9 +88,10 @@ separate deployments. The two that remain:
   carry.
 - Question 6, a new pocket jumping the queue.
 
-The maintainer has ruled on both, and `.scratch/tickets/T39-decide-q2-q6.md` records
-the rulings. Each adds behaviour no implementation has, so its line stays in the module
-until that ticket lands the specification, the code and the tests together.
+The maintainer has ruled on both, and
+[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) records the
+rulings. Each adds behaviour no implementation has, so its line stays in the module until
+a future ticket lands the specification, the code and the tests together.
 
 ## Tooling
 

@@ -54,6 +54,7 @@ as `open question` blocks — see [Specifications](../explanation/specifications
 | [0033](0033-distributed-tracing-context-propagation.md) | Distributed tracing: carry per-version trace context untouched, no service spans |
 | [0036](0036-work-orders-under-scratch.md) | Work orders live under .scratch/ |
 | [0037](0037-clean-slate.md) | A clean slate before the MVP |
+| [0038](0038-shed-listing-and-new-pocket-first.md) | An operator lists the shed queues, and a new pocket can go first |
 
 Decision 0004 is superseded in part by decision 0011, which names the consequences of
 0004 it replaces and the ones that stand. Decision 0014 is superseded by decision 0019,
@@ -139,7 +140,12 @@ sentence on the `shell-fences` hook's scope (T87, ruled 2026-12-17).
 Decision 0037 records removing the Rust implementations, the Python double, the Quint
 model and its tooling, `loadgen/`, `fuzz/` and every third-party crate dependency to start
 from a clean slate before merging to `main` and building the MVP (ruled 2026-12-29).
-The next decision is 0038 (0034 is reserved by T52
+Decision 0038 records the rulings on the root module's two remaining open questions — a
+read-only operator listing of the shed queues (question 2, ruled 2026-11-24) and the
+opt-in `new_pocket_first` deployment switch (question 6, ruled 2026-11-23 and 2026-11-24)
+— alongside the points still undecided before new tickets land them after the MVP
+(recorded 2026-12-29).
+The next decision is 0039 (0034 is reserved by T52
 and 0035 by T36; 0032 is free, and so is 0029, held for T47, which amended 0022 instead of writing one).
 
 ## Writing a new one

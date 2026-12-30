@@ -256,6 +256,18 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
 
 ### Added
 
+- `docs/specs/pachinko.allium` adds `invariant QueuedHasRecords` on `entity Pocket`
+  (`status = queued implies records.count > 0`, raising the specification from `48` to
+  `49` invariants, ruled on 2026-11-13) and names it in the `PullWithinLease`
+  reachability comment.
+- [Decision 0038](docs/decisions/0038-shed-listing-and-new-pocket-first.md) records the
+  maintainer's rulings on the root module's two remaining open questions — a read-only
+  operator listing of the shed queues (question 2, ruled 2026-11-24) and the opt-in
+  `new_pocket_first` deployment switch (question 6, ruled 2026-11-23 and 2026-11-24) —
+  with the undecided points still to settle before new tickets land them after the MVP.
+- [Decision 0025](docs/decisions/0025-caller-contract.md) gains a dated note (2026-12-29)
+  recording the 2026-12-10 ruling that a new lease id's timestamp uses the claim's held
+  time `at = max(now, queue.latest)` (the same time as `granted_at`, per decision 0026).
 - The queue's workloads as divan benches, W1 publish, W2 supersede, W3 pull 16, ack and
   release, W4 publish with every fifth op a consume step, and W5 pull then lapse on
   tick, each at 10, 1,000 and 100,000 pockets in ops per second, one op a library call;
@@ -478,11 +490,11 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `fuzz/` and third-party dependencies) was removed for a clean slate before the MVP
   (decision 0037); the crate now holds a stub `run()` and binary that print
   `pachinko <version>` and exit.
-- 101 finished or superseded work orders under `.scratch/` (`apalache/`, `python-double/`,
-  `quint-model/`, `quint-studio/` and 57 tickets under `.scratch/tickets/`) were removed
+- 104 finished or superseded work orders under `.scratch/` (`apalache/`, `python-double/`,
+  `quint-model/`, `quint-studio/` and 60 tickets under `.scratch/tickets/`) were removed
   for the clean slate (decision 0037) and stay in Git history at commit `2ea0c5f`; the
-  research reports under `.scratch/research/` and the five tickets that still matter
-  (`T32`, `T38`, `T39`, `T50`, `T70`) beside `CONVENTIONS.md` and `README.md` stay.
+  research reports under `.scratch/research/` and the two tickets that still matter
+  (`T38`, `T70`) beside `CONVENTIONS.md` and `README.md` stay.
 - BREAKING: `SettleReply` and the `{"outcome": "acked"}` / `{"outcome": "nacked"}`
   reply fields on ack and nack, replaced by `{"expires_at": <ms>}`.
 - BREAKING: the join routes, `POST /publishers/{publisher_id}` and

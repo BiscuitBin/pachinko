@@ -42,8 +42,9 @@ obvious it looks; the module's open questions mark the decisions no code may ans
 
 - **No answer to an open question.** Who reads the superseded and dead-letter queues
   and whether a new pocket jumps the queue, the two open questions in the root module,
-  are answered by the maintainer and by no code yet: each stays an open question until
-  `.scratch/tickets/T39-decide-q2-q6.md` lands it.
+  are answered by the maintainer
+  ([decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md)) and by no
+  code yet: each stays an open question until a future change lands it.
   [Terminology](terminology.md) holds the domain's words.
 - **No persistence, authentication or TLS.** The queue lives in the service's memory and
   is lost when it stops; the HTTP surface is unauthenticated and binds loopback by

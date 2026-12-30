@@ -1,14 +1,14 @@
 # Work-order tickets for `pachinko`
 
-This directory holds the active, deferred and still-relevant work orders for
+This directory holds the two surviving work orders (`T38` and `T70`) for
 `BiscuitBin/pachinko`, a Rust workspace of a library, `libpachinko`, and a service built
 around it, `pachinko`. `CONVENTIONS.md` is the shared design every ticket obeys and cites
 by section; read it first, then the ticket.
 
-The finished and superseded work orders from the bootstrap, first implementation, Python
-double, Apalache, Quint model and Quint Studio series were removed for the clean slate
-(decision 0037) and can still be read at commit `2ea0c5f`. New tickets will be written
-here when the new implementation is planned.
+The 104 finished or superseded work orders (60 of them tickets) from the bootstrap, first
+implementation, Python double, Apalache, Quint model and Quint Studio series were removed
+for the clean slate (decision 0037) and can still be read at commit `2ea0c5f`. New tickets
+will be written here when the new implementation is planned.
 
 Pushing, opening pull requests, tagging, filing these as GitHub issues, changing
 repository or organisation settings, installing a GitHub App and editing any other
@@ -24,25 +24,17 @@ snapshot.
 
 | Id | Title | File | Depends on | Parallel with | Status |
 | --- | --- | --- | --- | --- | --- |
-| T32 | Specification follow-up: expiry count on ack, empty pulls, and two new open questions | `T32-spec-follow-up.md` | T31 | T33, T34 | done |
 | T38 | Slow-client spike: the unbounded connection, and existing ways to bound it | `T38-slow-client-spike.md` | T33 | none | deferred |
-| T39 | Land the operator listing of the shed queues (question 2) and new-pocket-first (question 6), both ruled | `T39-decide-q2-q6.md` | T35, T40, T49 | none | deferred |
-| T50 | Land the lease's id through every layer: a UUIDv7 whose ids only rise, behind LeaseIds handed now, hyphenated lower case on the wire (decision 0025, ruled) | `T50-lease-id.md` | T43 | none | done |
 | T70 | Land per-version trace_context carry-through across the specification, library, double, service, catalog and handbook (decision 0033) | `T70-trace-context-propagation.md` | T60, T71 | none | todo |
 
 ## Dependency graph
 
-None of the five surviving tickets depends on another surviving ticket; every ticket
-named in their `Depends on` cells (`T31`, `T33`, `T35`, `T40`, `T43`, `T49`, `T60`,
-`T71`) is `done` and archived at commit `2ea0c5f`.
+Neither of the two surviving tickets depends on the other; every ticket named in their
+`Depends on` cells (`T33`, `T60`, `T71`) is `done` and archived at commit `2ea0c5f`.
 
 - **`T70`** (`todo`) stays open to land decision 0033 (`trace_context` carry-through) on
   the new implementation.
-- **`T38`** and **`T39`** (`deferred`) stay held for post-MVP work or a maintainer
-  decision on moving their rulings.
-- **`T32`** and **`T50`** (`done`) stay until the maintainer decides on the unrecorded
-  ruling notes they carry (`QueuedHasRecords` in `T32`, and decision 0025's `at`
-  amendment note in `T50`).
+- **`T38`** (`deferred`) stays held for post-MVP work on slow-client connection bounds.
 
 ## How to pick up a ticket
 

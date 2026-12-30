@@ -34,13 +34,13 @@ the decisions, the handbook and the Rust and document gates intact:
 
 - **Removed:** the Rust implementation of both crates with its tests and benches, the
   Python double with its specification notes, the Quint model with all its tooling
-  (removed for now), `loadgen/`, `fuzz/`, every third-party crate dependency, and the 101
+  (removed for now), `loadgen/`, `fuzz/`, every third-party crate dependency, and the 104
   finished or superseded work orders under `.scratch/` (`apalache/`, `python-double/`,
-  `quint-model/`, `quint-studio/` and 57 tickets under `.scratch/tickets/`).
+  `quint-model/`, `quint-studio/` and 60 tickets under `.scratch/tickets/`).
 - **Kept:** the Allium specification (`docs/specs/`), the decision records, the handbook,
   the research reports under `.scratch/research/`, the tickets under `.scratch/tickets/`
-  that still matter (`T32`, `T38`, `T39`, `T50` and `T70`, beside `CONVENTIONS.md` and
-  `README.md`), all other tooling, `double/diagrams/`, and the effects gate's fixture
+  that still matter (`T38` and `T70`, beside `CONVENTIONS.md` and `README.md`), all other
+  tooling, `double/diagrams/`, and the effects gate's fixture
   (`tests/fixtures/effects-violation/`). Two stub crates (`libpachinko` with `version()`,
   and `pachinko`, whose binary prints `pachinko <version>` and exits) keep every Rust
   gate running.
@@ -53,9 +53,11 @@ the decisions, the handbook and the Rust and document gates intact:
   [decision 0025](0025-caller-contract.md),
   [decision 0026](0026-clock-model.md),
   [decision 0027](0027-no-joining.md),
-  [decision 0030](0030-record-names-and-put-route.md) and
-  [decision 0033](0033-distributed-tracing-context-propagation.md) still stand, and
-  `docs/specs/pachinko.allium` holds the behaviour. Only their implementations are gone.
+  [decision 0030](0030-record-names-and-put-route.md),
+  [decision 0033](0033-distributed-tracing-context-propagation.md) and
+  [decision 0038](0038-shed-listing-and-new-pocket-first.md) still stand;
+  `docs/specs/pachinko.allium` holds the behaviour already landed (while open questions 2
+  and 6 wait on new tickets under decision 0038). Only their implementations are gone.
 
 ## Consequences
 
