@@ -4,7 +4,7 @@ This workspace holds the library `libpachinko` and the service `pachinko`. Both 
 
 `docs/specs/pachinko.allium` decides behaviour and wins over the code. Change behaviour there first, and leave any `open question` for the maintainer.
 
-`just --list` is the only command interface. Work is done when `just check` passes and `git status --short` is empty after the commit. When `just check` fails, rerun the recipe it names. Fix a failing gate at its cause; never lower a threshold or disable a check.
+`just --list` is the only command interface. Work is done when `just check` passes and `git status --short` is empty after the commit. Fix a failing gate at its cause; never lower a threshold or disable a check.
 
 Ask before anything leaves the worktree (push, pull request, tag, publish, issue, or repository setting), before running a recipe in the `network` group, and before destroying work you did not make. A push to `main` deploys the API reference.
 
