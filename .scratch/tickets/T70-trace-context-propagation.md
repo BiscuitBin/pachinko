@@ -615,6 +615,13 @@ exit "$fail"
 
 ## Hand-back notes
 
+- **2026-12-29:** The specification (`docs/specs/pachinko.allium`), decision 0033's status
+  (`docs/decisions/0033-distributed-tracing-context-propagation.md` and
+  `docs/decisions/README.md`) and the design pages landed on the clean slate from pull
+  request 118 at `3d2fef2`. What remains is the implementation and its tests, in the MVP.
+  The ticket's steps that name the deleted library, double, service and Quint files no
+  longer apply as written.
+
 ## Open points
 
 - **One-unit specification wording:** trialled at step 1 against `just check-specs`,
