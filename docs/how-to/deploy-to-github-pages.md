@@ -79,8 +79,8 @@ this handbook gives, because it is the one the Pages settings report.
   artefact; the upload leaves dotfiles out, so cargo's `.lock` file is not published.
   This job holds `contents: read` and nothing else.
 - **`deploy`** publishes the artefact. It holds `pages: write` and `id-token: write`, the
-  only write scopes outside `release.yml`, whose `publish` job holds `contents: write`
-  ([decision 0016](../decisions/0016-release-process.md)), and it checks nothing out
+  only write scopes outside `release.yml`, whose `publish` job holds `contents: write`,
+  and it checks nothing out
   and runs no code from the repository. It proves itself to Pages with the run's own
   identity token; no secret is stored. It runs only when the ref is `main`.
 
@@ -122,6 +122,5 @@ browser's.
 ## Related pages
 
 - [Decision 0013: The API reference on GitHub Pages](../decisions/0013-api-reference-on-github-pages.md)
-- [API reference](../reference/api.md)
 - [Quality gates](../reference/quality-gates.md)
 - [Maintenance](../operations/maintenance.md)

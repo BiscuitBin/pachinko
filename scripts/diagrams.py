@@ -8,8 +8,9 @@ the SVG. Standard library only. Every SVG carries its own light and dark
 colours, chosen by `prefers-color-scheme`, and an opaque background, so it
 stays legible when the page's theme and the reader's system theme differ.
 
-Decision diagrams illustrate rules from docs/specs/pachinko.allium. The tick
-diagrams illustrate the implementation observations in docs/explanation/tick-order.md.
+Decision and handbook diagrams illustrate the design in docs/specs/pachinko.allium and
+docs/reference/http-api.md. The nine in TICK_FLOWS and TICK_TIMELINES show the removed
+implementations, and no page embeds them.
 """
 
 import math

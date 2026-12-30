@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 268" width="760" height="268" role="img" aria-labelledby="title desc">
+<title id="title">The service's clock against the wall clock</title>
+<desc id="desc">Two charts of a clock's reading against true time. In the first, the wall clock is stepped back and later forward; the service's clock, read from the wall clock once at start and then advanced by monotonic time, rises steadily through both steps. In the second, the machine is suspended: the service's clock stands still while it sleeps and stays behind until a restart, so a lease lasts its awake time.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="268" rx="8" class="bg"/>
+<text x="16" y="18" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">The wall clock is stepped</tspan></text>
+<path d="M16 36 L16 214 L360 214" class="edge"/>
+<text x="24" y="42" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="24" dy="0">reading</tspan></text>
+<text x="360" y="228" font-size="11" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="360" dy="0">true time</tspan></text>
+<path d="M46 200 L136 155 L136 187 L236 137 L236 87 L340 35" class="edge dash"/>
+<path d="M46 200 L346 50" class="edge accent" stroke-width="2.4"/>
+<circle cx="46" cy="200" r="4" class="head accent"/>
+<text x="56" y="205" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="56" dy="0">read once at start</tspan></text>
+<text x="162" y="192" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="162" dy="0">stepped back</tspan></text>
+<text x="228" y="84" font-size="11" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="228" dy="0">stepped forward</tspan></text>
+<text x="400" y="18" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="400" dy="0">The machine is suspended</tspan></text>
+<path d="M400 36 L400 214 L744 214" class="edge"/>
+<text x="408" y="42" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="408" dy="0">reading</tspan></text>
+<text x="744" y="228" font-size="11" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="744" dy="0">true time</tspan></text>
+<rect x="520" y="36" width="84" height="178" class="box plain" stroke="none"/>
+<text x="562" y="50" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="562" dy="0">asleep</tspan></text>
+<path d="M430 200 L730 50" class="edge dash"/>
+<path d="M430 200 L520 155 L604 155 L730 92" class="edge accent" stroke-width="2.4"/>
+<circle cx="430" cy="200" r="4" class="head accent"/>
+<text x="744" y="168" font-size="11" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="744" dy="0">behind until a restart:</tspan><tspan x="744" dy="14.3">a lease lasts its</tspan><tspan x="744" dy="14.3">awake time</tspan></text>
+<path d="M16 252 L46 252" class="edge accent" stroke-width="2.4"/>
+<text x="54" y="252" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="54" dy="0">the service's clock: wall clock at start, plus monotonic time</tspan></text>
+<path d="M430 252 L460 252" class="edge dash"/>
+<text x="468" y="252" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="468" dy="0">the wall clock</tspan></text>
+</svg>

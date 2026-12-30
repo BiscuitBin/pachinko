@@ -483,6 +483,17 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   a held key answers `superseded` while the version the consumer holds stays held.
 - A stale publish leaves a parked pocket parked with its count, and the `equal_rank`
   message no longer calls the refusal a placeholder.
+- The README and the handbook's explanation, project and reference pages were rewritten
+  from scratch: tables and diagrams first, and prose only where it explains better. The
+  README is now for users, and `CONTRIBUTING.md` is new. Four pages were merged into others
+  and removed: purpose and scope, layering, quality philosophy and the API reference page.
+  The full prior-art survey moved to `.scratch/research/prior-art.md`. The earlier texts
+  stay in Git history at commit `73e7e2e`.
+- The decision records were rewritten from scratch as short architecture decision records:
+  status, context, decision and consequences, with a table or a diagram in place of prose
+  where one will do. `scripts/diagrams.py` draws thirteen of the diagrams as SVGs that
+  follow the reader's light or dark system theme. Numbers and file names are unchanged and
+  14 titles are shorter. The earlier texts stay in Git history at commit `73e7e2e`.
 
 ### Removed
 

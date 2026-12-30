@@ -37,6 +37,9 @@ Every field is required unless marked optional.
   `--max-pull-batch` and accepts the request.
 - `POST /records` applies rows in order as one command: no other request runs between
   rows, and `equal_rank` undoes nothing. Single `PUT` answers `409`.
+- `created` means a new pocket and record; `new_key`, a new record in an existing pocket;
+  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so the stored
+  version stays.
 - Publishing above stored rank returns `superseded` even when a consumer holds the key,
   without telling the publisher.
 
@@ -84,7 +87,7 @@ name checks report broken rules.
 
 ### Names in the PUT path
 
-![A PUT path splits at its last literal slash into pocket_key and record_key.](http-api/record-path.svg)
+![A PUT path splits at its last literal slash into pocket_key and record_key, and is decoded after the split; an encoded slash is refused.](../decisions/0030/name-split.svg)
 
 | Path after `/records/` | `pocket_key` | `record_key` |
 | --- | --- | --- |
@@ -144,8 +147,8 @@ The first failing check is the answer.
 | 8 | Queue | `equal_rank` | Per row | | `lease_not_active`, `lease_not_yours`; ack and nack also `record_not_held`, `mark_conflict` | Error codes |
 
 - On `POST /records`, any failure in checks 1 to 7 refuses the batch before a row
-  applies. Each check runs across every row before the next starts, so an earlier check
-  on a later row wins and names the first bad row.
+  applies. Each check runs across every row before the next starts, so an earlier check on a later row wins and names the first bad row. Check 2 counts rows
+  from 0 (`records[1]`); checks 4 to 7 count from 1 (`row 2`).
 - Check 1 uses `Content-Length` before reading, or bytes read without one, before
   `Content-Type`.
 - A missing or wrong `Content-Type` answers `400` instead of `415`.
@@ -176,6 +179,10 @@ nothing; `408` leaves it unknown.
   requests wait (`NeverRefusedForCapacity`, [specification](../specs/pachinko.allium)).
 - No route answers `500`. The service maps unknown library refusals to `503` `not_ready`
   and logs an error.
+- A failed lease-id source is not a refusal: the service stops at the first pull that
+  needs a new id, and that pull gets no reply.
+- Messages quote `pocket_key` and `record_key` separately. A key over 1,024 bytes is cut at
+  a character boundary and followed by its length in bytes.
 
 ## Readiness, timeout and shutdown
 
@@ -209,7 +216,7 @@ request heads or connection count; put a proxy in front
 
 ![Timeline of shutdown on SIGTERM or SIGINT across the two grace windows.](http-api/shutdown.svg)
 
-The process exits `0` when all tasks end; the exit status after an overrun is undecided.
+A clean stop exits `0`, and aborting a task exits non-zero.
 A request still open at exit gets no reply. The queue lives in memory: a restart starts
 empty and earlier lease ids are inactive.
 
@@ -225,4 +232,4 @@ empty and earlier lease ids are inactive.
 
 - How `consumer_id` is percent-encoded in a path.
 - What routes other than `GET /readyz` answer while starting.
-- The exit status when shutdown overruns its grace.
+- The exit status when shutdown cuts a connection but aborts no task.

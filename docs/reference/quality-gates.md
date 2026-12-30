@@ -38,7 +38,7 @@ first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md) and
 | 16 | `check-agents` | The agent contract holds | [Agent contract](agent-contract.md) |
 | 17 | `check-specs` | `allium check` reports no diagnostic and no finding | Fix the module; if missing, `just install-allium` |
 | 18 | `analyse-specs` | `allium analyse` reports no diagnostic and no finding | Same as gate 17 |
-| 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | `just snapshots-review` |
+| 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
 | 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
 | 21 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
 
@@ -48,8 +48,10 @@ first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md) and
 - Fix the cause; never lower a threshold. Suppress one lint with
   `#[expect(lint, reason = "...")]`, or adjust a wrong rule in config with a comment.
 - Delete unreachable lines instead of writing contrived tests.
-- `main` stays covered: `crates/pachinko/tests/binary.rs` runs the built binary.
-- Remove any gate without a recorded decision.
+- The binary's `main()` function counts towards coverage, because
+  `crates/pachinko/tests/binary.rs` runs the built binary.
+- Every gate should trace to a decision. If one does not, ask the maintainer; never remove
+  it yourself.
 
 ## Lockfile exceptions and gate setup
 
@@ -94,11 +96,6 @@ or gate 8 fails.
 
 Changing a pull request's base branch fails `check` until you push, or close and reopen
 ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
-
-Outside-gate recipes sit in [Commands](commands.md);
-[decision 0015](../decisions/0015-container-image.md),
-[decision 0016](../decisions/0016-release-process.md) and
-[decision 0017](../decisions/0017-mutation-bench-and-fuzz.md) explain why.
 
 ## Adding a gate
 

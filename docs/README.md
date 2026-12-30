@@ -25,7 +25,6 @@ Specifications, under Understand, to see how the two relate.
 
 ## Start here
 
-- [Purpose and scope](project/purpose-and-scope.md) — what the workspace is for, and what it is not.
 - [Repository map](project/repository-map.md) — where everything lives.
 - [Terminology](project/terminology.md) — the words this repository uses precisely.
 - [Make your first change](tutorials/first-change.md) — clone to green gate, through one small change and its tests.
@@ -41,13 +40,11 @@ Specifications, under Understand, to see how the two relate.
 
 ## Understand
 
-- [Architecture](explanation/architecture.md) — how a library and the service around it are put together, and where effects live.
-- [Tick order](explanation/tick-order.md) — how one tick processes leases and shed entries, and what callers can see.
-- [Layering and dependency direction](explanation/layering.md) — which crate and module may depend on which.
+- [Architecture](explanation/architecture.md) — the two crates, which may depend on which, and where effects live.
+- [Tick order](explanation/tick-order.md) — what one tick does, in order, and what callers can see.
 - [Specifications](explanation/specifications.md) — why behaviour is written down before it is built.
-- [Prior art](explanation/prior-art.md) — what comparable queues and databases do, as evidence for the open questions.
+- [Prior art](explanation/prior-art.md) — the nearest queues and stores, and what each lacks.
 - [Security model](explanation/security-model.md) — what the library and the HTTP service do and do not defend.
-- [Quality philosophy](explanation/quality-philosophy.md) — why each gate exists.
 
 ## Look up
 
@@ -57,7 +54,6 @@ Specifications, under Understand, to see how the two relate.
 - [Quality gates](reference/quality-gates.md)
 - [Documentation contract](reference/documentation-contract.md)
 - [Agent contract](reference/agent-contract.md)
-- [API reference](reference/api.md)
 - [HTTP API](reference/http-api.md) — the service's routes, bodies and error codes.
 
 ## Run it
@@ -70,9 +66,9 @@ Specifications, under Understand, to see how the two relate.
 - [Architecture decisions](decisions/README.md) — the record of what was chosen and why.
 - [Decision 0015: The container image](decisions/0015-container-image.md)
 - [Decision 0016: The release process](decisions/0016-release-process.md)
-- [Decision 0017: Mutation testing, benchmarks and fuzzing](decisions/0017-mutation-bench-and-fuzz.md)
+- [Decision 0017: Mutation testing and benchmarks](decisions/0017-mutation-bench-and-fuzz.md)
 - [Decision 0018: Dependency updates through Renovate](decisions/0018-renovate.md)
-- [Decision 0019: The service runtime: tokio, one owner task and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
+- [Decision 0019: Service runtime: tokio, one owner task and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0026: The clock model](decisions/0026-clock-model.md)
-- [Decision 0033: Distributed tracing: carry per-version trace context untouched, no service spans](decisions/0033-distributed-tracing-context-propagation.md)
+- [Decision 0033: Trace context carried untouched](decisions/0033-distributed-tracing-context-propagation.md)
 - [Decision 0037: A clean slate before the MVP](decisions/0037-clean-slate.md)

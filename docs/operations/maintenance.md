@@ -27,7 +27,7 @@ against a crate in `Cargo.lock` is fixed by moving that crate, not by ignoring i
 Read the week's `mutants` workflow too. Download its `mutants` artifact and inspect
 `outcomes.json`, the missed-mutant list and the individual logs in `mutants.out/`.
 Use [Testing](../reference/testing.md#mutation-testing) to interpret the outcomes and
-[Quality philosophy](../explanation/quality-philosophy.md) to resolve survivors.
+resolve survivors.
 The report runs Monday at 07:00 UTC and by hand. If its mutation step takes more than
 fifteen minutes, raise the workflow's thirty-minute timeout before it becomes a limit.
 

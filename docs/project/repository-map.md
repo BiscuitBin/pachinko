@@ -40,5 +40,6 @@ target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Ignored by Git; never commit
 come from `biscuit-games-tooling` in [`pyproject.toml`](../../pyproject.toml), outside
 `scripts/`.
 
-Root configuration files are listed in [Configuration](../reference/configuration.md), and
-`Justfile` recipes are listed in [Commands](../reference/commands.md).
+Each root configuration file explains its own keys in comments.
+[Configuration](../reference/configuration.md) lists the pins and settings to change
+together, and [Commands](../reference/commands.md) lists the recipes.

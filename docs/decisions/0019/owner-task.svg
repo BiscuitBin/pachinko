@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270" role="img" aria-labelledby="title desc">
+<title id="title">One task owns the queue</title>
+<desc id="desc">Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each handler sends a command on a bounded channel to one owner task and waits for its reply. The sweep timer sends ticks on a lane of its own, which the owner polls first. The owner applies every command and tick in one order, without a mutex, and keeps the records in memory behind the PocketRecords trait.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="270" rx="8" class="bg"/>
+<rect x="16" y="92" width="112" height="52" rx="6" class="box plain"/>
+<text x="72" y="110.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="72" dy="0">publishers</tspan><tspan x="72" dy="15.6">and consumers</tspan></text>
+<rect x="196" y="28" width="548" height="226" rx="10" class="frame"/>
+<text x="210" y="46" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="210" dy="0">pachinko, one process</tspan></text>
+<rect x="228" y="80" width="112" height="52" rx="6" class="box plain"/>
+<rect x="222" y="86" width="112" height="52" rx="6" class="box plain"/>
+<rect x="216" y="92" width="112" height="52" rx="6" class="box plain"/>
+<text x="272" y="118" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="272" dy="0">axum handlers</tspan></text>
+<path d="M128 118 L216 118" class="edge"/>
+<polygon points="216,118 208.0,113.5 208.0,122.5" class="head"/>
+<text x="162" y="90.85" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="162" dy="0">HTTP/1.1</tspan><tspan x="162" dy="14.3">JSON</tspan></text>
+<rect x="478" y="86" width="124" height="64" rx="6" class="box info"/>
+<text x="540" y="109.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="540" dy="0">owner task:</tspan><tspan x="540" dy="16.9">owns the queue</tspan></text>
+<path d="M340 104 L478 104" class="edge"/>
+<polygon points="478,104 470.0,99.5 470.0,108.5" class="head"/>
+<text x="409" y="92" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="409" dy="0">commands (bounded)</tspan></text>
+<path d="M478 134 L328 134" class="edge dash"/>
+<polygon points="328,134 336.0,138.5 336.0,129.5" class="head"/>
+<text x="409" y="146" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="409" dy="0">reply</tspan></text>
+<text x="540" y="70" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="540" dy="0">one order, no mutex</tspan></text>
+<rect x="216" y="194" width="112" height="36" rx="6" class="box warn"/>
+<text x="272" y="212" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="272" dy="0">sweep timer</tspan></text>
+<path d="M328 212 L540 212 L540 150" class="edge accent"/>
+<polygon points="540,150 535.5,158.0 544.5,158.0" class="head accent"/>
+<text x="434" y="200" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="434" dy="0">tick: own lane, polled first</tspan></text>
+<rect x="650" y="92" width="78" height="52" rx="6" class="box plain"/>
+<text x="689" y="110.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="689" dy="0">records</tspan><tspan x="689" dy="15.6">in memory</tspan></text>
+<path d="M602 118 L650 118" class="edge"/>
+<polygon points="650,118 642.0,113.5 642.0,122.5" class="head"/>
+<text x="689" y="166" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="689" dy="0">behind the</tspan><tspan x="689" dy="14.3">PocketRecords</tspan><tspan x="689" dy="14.3">trait</tspan></text>
+</svg>

@@ -25,10 +25,8 @@ The service binds loopback by default
 | Clients sending one consumer id share its lease undetected ([decision 0027](../decisions/0027-no-joining.md)); lease ids are not secrets ([decision 0025](../decisions/0025-caller-contract.md)) | Distinct consumer ids and network isolation |
 | Payloads and trace context are unchecked caller claims ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) | Consumers treating both as untrusted |
 
-Superseded and nacked payloads stay in memory until decay, 12 hours by default. Record
-the transport and authentication for the operator listing
-([decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md)) here when it
-lands.
+Superseded and nacked payloads stay in memory for 12 hours by default, or until the queue
+must reclaim their space.
 
 ### Request-shape limits
 
@@ -37,8 +35,8 @@ Request limits bound shape, never capacity; see
 [decision 0033](../decisions/0033-distributed-tracing-context-propagation.md).
 
 Memory is unbounded. A publisher inside every request limit can grow memory without end,
-because the queue never refuses for capacity and never removes a record. The deployment
-must bound memory.
+because the queue never refuses a publish for capacity and never removes a live record to
+make room. The deployment must bound memory.
 
 The service bounds handler run time only. Silent connections, slow request heads and open
 connections stay uncapped, so a proxy or firewall must add connection limits and header
@@ -78,10 +76,11 @@ Mend's Renovate app is the one external party with write access across the organ
 sets `automerge` to `false`, and updates wait for dashboard approval except vulnerability
 fixes.
 
-Three controls rest on GitHub settings that no file here proves:
+Four controls rest on GitHub settings that no file here proves:
 
 | Setting | What it must be | Why it matters |
 | --- | --- | --- |
 | Renovate installation | Reads administration, Dependabot alerts, metadata, packages and members; writes checks, contents, commit statuses, issues, pull requests and workflows | Gives Renovate write access across the whole organisation |
 | Branch protection on `main` | Requires a green `check` from GitHub Actions, with no review | Because `main` requires no review, `automerge` must stay off |
 | `release` environment | Requires a reviewer before publishing | Prevents a tag push from publishing without approval |
+| `github-pages` environment | Lets only `main` deploy | Limits which branch can use the deploy job's write permissions |

@@ -66,8 +66,9 @@ See [Maintain dependencies](../how-to/maintain-dependencies.md) for how `lock` a
 
 ## Writers and side effects
 
-Six recipes modify tracked files: `format`, `fix`, `lock`, `lock-upgrade`,
-`snapshots-accept` and `diagrams`. Every recipe in `just check` is read-only.
+Seven recipes modify tracked files: `format`, `fix`, `lock`, `lock-upgrade`,
+`snapshots-review`, `snapshots-accept` and `diagrams`. Every recipe in `just check` is
+read-only.
 
 Read the diff after `just snapshots-accept` before committing. `just check-clean` alone
 requires a clean `git status`; inside `just check` it compares with the run's start.

@@ -20,7 +20,7 @@ variable, `RUST_LOG` included.
 | --- | --- | --- | --- |
 | `--listen` | `127.0.0.1:8080` | | Bind address; port `0` picks a free port |
 | `--lease-ttl-ms` | `300000` | `0` | Lease life after claim, pull, ack, nack or renew |
-| `--max-consecutive-expiries` | `3` | `1` | Lapses in a row that park a pocket |
+| `--max-consecutive-expiries` | `3` | `1` | Lapses that park a pocket, with no ack, nack, release or revival between them |
 | `--max-pull-batch` | `100` | `1` | Most records one pull hands out |
 | `--superseded-ttl-ms` | `43200000` | `0` | Superseded or stale version lifetime |
 | `--dead-letter-ttl-ms` | `43200000` | `0` | Dead letter lifetime after its lease ends |
@@ -28,8 +28,8 @@ variable, `RUST_LOG` included.
 | `--max-payload-bytes` | `1048576` | `1` | One decoded payload |
 | `--max-body-bytes` | `16777216` | Formula below | One request body |
 | `--request-timeout-ms` | `30000` | `1` | Handler run time before `408` |
-| `--shutdown-grace-ms` | `5000` | `0` | Each of shutdown's two waits |
-| `--sweep-ms` | `1000` | `1` | Pause between lapse and decay sweeps |
+| `--shutdown-grace-ms` | `5000` | `0` | Each of shutdown's two waits; at `0` the first is skipped and the second is 1 second |
+| `--sweep-ms` | `1000` | `1` | Pause between ticks; one tick applies the lapses and decays that are due |
 | `--log-level` | `info` | | `error`, `warn`, `info`, `debug` or `trace`, lower case; requests log at `debug` |
 
 - `--max-body-bytes` must be at least `ceil(max_payload_bytes / 3) * 4 + 90` (1,398,194
@@ -46,6 +46,7 @@ Start failures exit `1` on standard error:
 | --- | --- |
 | Unknown flag, missing or bad value, overflow, service limit below minimum | `pachinko: usage:` naming the flag |
 | Any of the five specification values below minimum, negatives included | `pachinko: invalid configuration:` listing broken bounds in [specification](../specs/pachinko.allium) order |
+| Address in use, a wall clock before the Unix epoch, or no system randomness | `pachinko:` and the cause |
 
 ## Developer settings
 
@@ -69,9 +70,7 @@ Config files explain their own keys in comments. Renovate moves most pins; see
 | Coverage floor | `Justfile` (`coverage_floor`) | None; never lower it |
 | Gate list | `pyproject.toml` (`recipes`) | `.github/workflows/ci.yml` |
 
-Neither crate reads environment variables
-([decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)). These variables
-change what a developer gets:
+Neither crate reads environment variables. These variables change what a developer gets:
 
 | Variable | Effect |
 | --- | --- |

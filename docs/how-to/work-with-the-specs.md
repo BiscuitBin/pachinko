@@ -52,7 +52,7 @@ Import it from the root using `use "./<module>.allium" as <alias>`, replacing bo
 placeholders with its actual name and alias. Update the root's header and this
 page's module table to reflect its new responsibility.
 
-Record domain terms in [Terminology](../project/terminology.md). Run both spec
+Define domain terms in the module's Vocabulary section, which owns them. Run both spec
 gates and plan the new module, then follow the test and implementation loop above.
 
 ## Handle an open question

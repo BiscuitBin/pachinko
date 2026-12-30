@@ -48,7 +48,8 @@ requires: []
 ## Not covered
 
 Links from the root `README.md` do not count for reachability. `check-docs` skips
-`https://` links; run `just check-links-online`, and link to external pages whole.
+`https://` links; run `just check-links-online`, and
+never link to a `#fragment` on an external page, because nothing checks it.
 `lychee` checks `![...]` image links, while `bg-validate-docs` skips them.
 
 `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` and `crates/*/README.md` sit

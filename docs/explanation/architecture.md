@@ -17,7 +17,7 @@ happens. The service depends on `libpachinko`, never the reverse. The
 Both crates are stubs today. `libpachinko` exports `version()`, and the `pachinko` binary
 prints `pachinko <version>` and exits.
 
-![Pachinko depends on libpachinko and supplies real implementations of its effect traits to reach the outside world, while fakes sit beside the traits.](architecture/effects-boundary.svg)
+![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 
 ## The effects boundary
 
@@ -52,8 +52,11 @@ module uses only what its specification module imports. Because `rustc` allows c
 between modules, `just metrics` will hold that rule once a second specification module
 exists. It will use `[[architecture.pattern]]` entries in
 [`rustqual.toml`](../../rustqual.toml) and a fixture
-([decision 0012](../decisions/0012-metrics-gate.md)). Inside `libpachinko`, code also
-names each item by its module path and avoids root re-exports, which code review enforces.
+([decision 0012](../decisions/0012-metrics-gate.md)).
+
+`lib.rs` will re-export the public interface at the crate root. Code inside `libpachinko`
+still names each item by its module path, such as `crate::ids::Rank` and never
+`crate::Rank`, so that those entries can match it. Code review enforces this.
 
 ## Rulings that bind the rebuild
 
@@ -79,5 +82,5 @@ The rulings below stand for the rebuild
 | Consumer ids accepted on first use; publishers send none | [specification](../specs/pachinko.allium), [decision 0027](../decisions/0027-no-joining.md) |
 | Record names, name-check refusal order and `PUT /records/{*name}` | [specification](../specs/pachinko.allium), [decision 0030](../decisions/0030-record-names-and-put-route.md) |
 | Trace context carried untouched, with no service spans | [specification](../specs/pachinko.allium), [decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) |
-| Read-only shed listing and new pocket first (not in the specification yet) | [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) |
+| Read-only shed listing and new pocket first: after the MVP, with open points to ask the maintainer first | [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) |
 | Public types are `Send + Sync + 'static`, `Clone`, `Debug` and `#[non_exhaustive]`; errors are `thiserror` enums | [`AGENTS.md`](../../AGENTS.md) |

@@ -59,7 +59,7 @@ docker stop -t 15 pachinko
 ```
 
 Use `GET /readyz` as the health check: it answers 204 while serving and 503 while
-starting or stopping ([HTTP API](../reference/http-api.md#get-readyz)). The flags are in
+starting or stopping ([HTTP API](../reference/http-api.md)). The flags are in
 [Configuration](../reference/configuration.md#service-flags); the service reads no
 environment variable.
 

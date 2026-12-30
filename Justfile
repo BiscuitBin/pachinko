@@ -43,8 +43,8 @@ install-toolchain:
 # and cargo-binstall passes --locked through to `cargo install`. It tries a
 # signed cargo-quickinstall build first, and would take one that appeared for
 # the pin; --only-signed refuses an unsigned one, and an upstream release
-# asset, which nothing would sign, is refused too (decision 0012). That pass runs without a GitHub token, so no build script it
-# compiles can read one; its one quickinstall lookup needs no rate-limit lift.
+# asset, which nothing would sign, is refused too. That pass runs without a
+# GitHub token, so no build script it compiles can read one; its one quickinstall lookup needs no rate-limit lift.
 # A pass whose list is empty is skipped, since cargo binstall with no crate
 # fails; the guard is plain sh, so it holds for GNU and BSD alike. sed, not
 # grep, strips the comments: it exits 0 on a list with no pins but still fails,
