@@ -23,9 +23,20 @@ default:
 
 # Every recipe that calls a tool from the pixi environment depends on this, so a
 # fresh worktree names the recipe to run instead of a bare `command not found`.
+# Each script there holds the worktree's own path, so a moved or renamed worktree
+# breaks them all, and pixi refuses to repair an environment in place.
 [private]
 _env:
-    @test -x .pixi/envs/default/bin/bg-project-check || { printf '%s\n' 'this worktree has no tools yet; run just initialize' >&2; exit 2; }
+    #!/bin/sh
+    set -eu
+    script=.pixi/envs/default/bin/bg-project-check
+    if [ ! -f "$script" ]; then
+        printf '%s\n' 'this worktree has no tools yet; run just initialize' >&2
+        exit 2
+    elif ! head -n 2 "$script" | grep -qF -e "$(pwd -P)/" -e "$PWD/"; then
+        printf '%s\n' 'this worktree was moved, which breaks its tools; delete .pixi, then run just initialize' >&2
+        exit 2
+    fi
 
 # One explicit first-run command. Never stages, commits, tags, or pushes.
 [group('setup')]
