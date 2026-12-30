@@ -26,22 +26,29 @@ Trigger to `check` complete, measured on 2026-12-30. Each sample is one push and
 | Warm, nothing under `crates/` changed | `ae815d3` | 25, 27, 27, 27, 27, 27, 29, 29, 30, 33 | 9 of 10 |
 | Warm, a file under `crates/` changed | `11d8640` | 28, 29, 29, 30, 36, 39 | 4 of 6 |
 
-So the target is met when the Docker image can reuse its layers, and not yet when Rust code
-changes.
+| Warm, after `record-queue` and its Python bindings were merged in | `c75e19f` | 46, 48, 51, 52 | 0 of 4 |
 
-A warm run is one where every cache already holds what the run needs. All figures here come
-from stub crates with no external dependencies, on GitHub's free `ubuntu-latest` runners.
+So the target was met with the stub crates when the Docker image could reuse its layers. It
+is **not met** since the first external dependencies arrived: `check` now spends 21 to 29
+seconds on its gates instead of 3 to 4, because each pull request run compiles `pyo3` and
+its dependencies again. `rust-cache` saves only from `main`, so nothing was saved yet when
+these four runs were taken.
+
+A warm run is one where the tool caches already hold what the run needs. All runs used
+GitHub's free `ubuntu-latest` runners. Only the last row has external dependencies.
 
 ## Where the time goes
 
-Approximate figures for a warm run, measured on 2026-12-30:
+Approximate figures for a warm run, measured on 2026-12-30. They predate the external
+dependencies except where a row says otherwise:
 
 | Part | Seconds | Within our control |
 | --- | --- | --- |
 | GitHub starts the job | 7 to 9, and up to 12 | No |
 | `check`: job setup and checkout | 2 to 3 | Little |
 | `check`: restore one 444 MB archive and prove it | 5 to 9 | Yes |
-| `check`: Rust gates | 3 to 4 | Yes |
+| `check`: Rust gates, before external dependencies | 3 to 4 | Yes |
+| `check`: Rust gates, with `pyo3` and no saved build | 21 to 29 | Yes |
 | `check`: upload `lcov.info` | 1 to 2 | Yes |
 | `check`: see that the last other job has finished, then end | 3 to 4 | Partly |
 | `image`: build when `crates/` changed | 11 to 18 | Yes |
@@ -70,34 +77,40 @@ and a cost for each, and one pull request with the changes the maintainer accept
 
 Each lead is an idea, not a finding, unless it says it was measured.
 
-1. **A smaller archive for `check`.** The pixi environment carries tools that only other
+1. **Compiled dependencies. Start here.** Time pull requests once a run on `main` has saved
+   `rust-cache`; that alone may recover much of the loss. Then look at `coverage`: it took
+   10 seconds in one run, and its instrumented build is deleted so that it never mixes with
+   the plain one, so it compiles every dependency each time. A separate cache for it, or a
+   job of its own, would keep them apart. `py-test` builds with other `pyo3` features and
+   may compile it once more.
+2. **A smaller archive for `check`.** The pixi environment carries tools that only other
    jobs use, such as `cargo-mutants` and `cargo-semver-checks`. The toolchain carries LLVM
    tools that no gate runs. Measure the restore time with each group left out.
-2. **Native parallel steps.** GitHub added `background` and `parallel` steps in June 2026.
+3. **Native parallel steps.** GitHub added `background` and `parallel` steps in June 2026.
    They could restore caches at the same time. On 2026-12-30 the pinned `actionlint` 1.7.12
    rejected the syntax and upstream support was still an open pull request
    (`https://github.com/rhysd/actionlint/pull/694`). Start by checking whether a release
    supports it.
-3. **The coverage upload.** Nothing reads the `lcov` artefact. Ask whether it is still
+4. **The coverage upload.** Nothing reads the `lcov` artefact. Ask whether it is still
    wanted; the coverage gate does not depend on it.
-4. **The image build when Rust code changes. Start here:** it is what keeps those runs over
-   30 seconds. Layer reuse does not help there, and most of the time is the download and
+5. **The image build when Rust code changes.** With stub crates, it was what kept those
+   runs over 30 seconds. Layer reuse does not help there, and most of the time is the download and
    unpacking of the 292 MB `rust` base image. Look for a smaller base image, or a build
    stage that needs less of it. Saving the base image in GitHub's cache (`mode=max`) was
    tried: a partial match then took 15 to 21 seconds to fetch it, against about 3 from
    Docker Hub.
-5. **Seeing sooner that a job has finished.** GitHub's API reports a finished job a second
+6. **Seeing sooner that a job has finished.** GitHub's API reports a finished job a second
    or more late. Look for an earlier signal that still fails closed.
-6. **Larger runners.** They cost money by the minute, and the maintainer ruled them out for
+7. **Larger runners.** They cost money by the minute, and the maintainer ruled them out for
    the first round. Price them only if the free options fall short.
-7. **Cold runs.** After a pin changes, one run took 105 seconds, mostly preparing hook
+8. **Cold runs.** After a pin changes, one run took 105 seconds, mostly preparing hook
    environments. When the `rustqual` pin itself changes, compiling it adds almost 3 minutes.
    The first run on `main` after such a merge is cold too. Find out what a prebuilt tool
    archive would cost to maintain.
-8. **Cache storage.** On 2026-12-30 the repository held 10.5 GB of caches, over GitHub's
+9. **Cache storage.** On 2026-12-30 the repository held 10.5 GB of caches, over GitHub's
    default limit of 10 GB, partly from this work's experiments. Each new key adds about
    730 MB for `check` and `lint` together. Check whether eviction makes warm runs cold.
-9. **CodeQL.** GitHub's default setup scans every pull request, and its Rust analysis took
+10. **CodeQL.** GitHub's default setup scans every pull request, and its Rust analysis took
    133 to 166 seconds in three runs. It is not a required check, so it does not hold up a
    merge. Moving it to pushes on `main` and a weekly run would mean a finding appears after
    the merge. That is a security setting, so the maintainer decides.
@@ -133,4 +146,4 @@ None yet.
 
 ## Open points
 
-- Whether 30 seconds is still the right target once the crates have dependencies.
+- Whether 30 seconds is still the right target now that the crates have dependencies.
