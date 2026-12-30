@@ -6,9 +6,10 @@ Litestream) and estimates monthly Google Cloud costs on Google Kubernetes Engine
 Cloud Storage (GCS) at 1,000 and 100,000 events per second.
 
 This report is research only. It makes no decision and changes no code, specification, decision
-record, or handbook page. Repository links and facts match branch `quint-spec` at commit `355e0be`
-(2026-12-29). Crate versions, upstream features, and Google Cloud list prices come from primary
-sources checked on 2026-12-29 and 2026-12-30.
+record, or handbook page. Repository facts and MVP Rust code references (`actor.rs`, `queue.rs`,
+`records.rs`, `tests/queue/invariants.rs`) come from commit `355e0be` (2026-12-29), before the
+clean-slate reset on `main`. Crate versions, upstream features, and Google Cloud list prices come
+from primary sources checked on 2026-12-29 and 2026-12-30.
 
 ## Key findings
 
@@ -35,10 +36,10 @@ sources checked on 2026-12-29 and 2026-12-30.
   `unsafe_code = "forbid"` in [`Cargo.toml`](../../../Cargo.toml)), and LMDB's OpenLDAP Public
   License (`OLDAP-2.8`) is not in [`deny.toml`](../../../deny.toml).
 - **Every storage engine requires two design changes in `pachinko`.** First, the single Tokio owner
-  task in [`crates/pachinko/src/actor.rs`](../../../crates/pachinko/src/actor.rs) must group
-  multiple commands into one commit instead of syncing one command at a time. Second, `pachinko`
-  must save whole-`Queue` outcomes together, not just individual pockets behind
-  [`PocketRecords`](../../../crates/libpachinko/src/records.rs), to keep lease-end updates atomic
+  task (MVP `crates/pachinko/src/actor.rs`) must group multiple commands into one commit instead of
+  syncing one command at a time. Second, `pachinko` must save whole-`Queue` outcomes together, not
+  just individual pockets behind `PocketRecords` (MVP `crates/libpachinko/src/records.rs`), to keep
+  lease-end updates atomic
   ([decision 0020](../../../docs/decisions/0020-held-set-until-lease-ends.md)) and lease IDs
   strictly rising across restarts
   ([decision 0025](../../../docs/decisions/0025-caller-contract.md)).
@@ -104,8 +105,8 @@ Any storage layer must fit the rules and measurements already in `pachinko` at c
 
 | Requirement | Where it is defined | Why it matters for storage |
 | --- | --- | --- |
-| Single Tokio owner task | [`crates/pachinko/src/actor.rs`](../../../crates/pachinko/src/actor.rs) (`own`, `COMMAND_CAPACITY = 1024`), [decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md) | One task applies commands one at a time. Syncing to disk or GCS after every single command would make throughput collapse. The owner must batch commits. |
-| Whole-queue state | [`crates/libpachinko/src/queue.rs`](../../../crates/libpachinko/src/queue.rs), [`crates/libpachinko/src/records.rs`](../../../crates/libpachinko/src/records.rs) | `PocketRecords` holds only one pocket's records. `Queue` also holds `active_by_consumer`, `pockets`, `leases`, `shed`, `next_position`, `latest`, and `last_lease_id`. |
+| Single Tokio owner task | MVP `crates/pachinko/src/actor.rs` (`own`, `COMMAND_CAPACITY = 1024`), [decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md) | One task applies commands one at a time. Syncing to disk or GCS after every single command would make throughput collapse. The owner must batch commits. |
+| Whole-queue state | MVP `crates/libpachinko/src/queue.rs`, `crates/libpachinko/src/records.rs` | `PocketRecords` holds only one pocket's records. `Queue` also holds `active_by_consumer`, `pockets`, `leases`, `shed`, `next_position`, `latest`, and `last_lease_id`. |
 | Atomic lease-end updates | [decision 0020](../../../docs/decisions/0020-held-set-until-lease-ends.md), [decision 0025](../../../docs/decisions/0025-caller-contract.md) | Ending a lease must reconcile all held records in one atomic step. Lease IDs (`last_lease_id`) must also never repeat or move backward after a restart. |
 | Unbounded queue and large payloads | [`docs/specs/pachinko.allium`](../../../docs/specs/pachinko.allium), [decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md) | `NeverRefusedForCapacity` forbids rejecting writes when full. Payloads reach 1 MiB (16 MiB body, 1,000 rows per batch). Superseded and dead-letter items stay for 12 hours by default. In-memory `MemoryRecords` grew to 4,510 MiB RAM in 10 seconds of MVP batch load (8,191 MiB in PR 38). |
 | High throughput baseline | [decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md) | Measured on loopback in the MVP: 60,439 single publishes/s (64 clients) and 904,824 batch rows/s (8 clients, 256 rows/batch). |
@@ -139,7 +140,7 @@ per serialized event, and a 730-hour month, excluding the `$73/mo` GKE cluster f
 | --- | --- | --- | --- |
 | [SlateDB](https://slatedb.io/) (`0.18.1`) | Low for GCS; pure Rust (`object_store` `gcp` uses `rustls`, no `openssl-sys`). | Young (started 2024, pre-1.0, releases every 2 months with backward-compatible upgrades). Backed by multiple organizations under the [Commonhaus Foundation](https://www.commonhaus.org/activity/220.html). | Built-in deterministic simulation testing (DST) and fault injection. Delegates raw byte durability to GCS. |
 | [Fjall](https://fjall-rs.github.io/) (`3.1.13`) | Low build effort (100% safe Rust); medium work to build GCS backups. | Growing (started 2023; v3 shipped in 2026; `lsm-tree` v4 RC underway). **High bus-factor risk:** mainly one maintainer. | Model tests, targeted fuzzing, file checksums, and safe Rust. Still fixing edge cases (such as MVCC GC and flush-sync stalls). No DST or Jepsen tests. |
-| Custom command WAL + GCS snapshots | Medium: you write framing, checksums, and recovery, but skip mapping `Queue` into KV bytes. | 100% owned by `pachinko`. No upstream bus factor, but maintainers own all upkeep. | Small code surface. `pachinko`'s Allium spec, Quint model, and proptest suite ([`tests/queue/invariants.rs`](../../../crates/libpachinko/tests/queue/invariants.rs)) can test crash replay directly. |
+| Custom command WAL + GCS snapshots | Medium: you write framing, checksums, and recovery, but skip mapping `Queue` into KV bytes. | 100% owned by `pachinko`. No upstream bus factor, but maintainers own all upkeep. | Small code surface. `pachinko`'s Allium spec, Quint model, and proptest suite (MVP `tests/queue/invariants.rs`) can test crash replay directly. |
 | [`redb`](https://github.com/cberner/redb) (`5.0.1`) | Very low build effort: pure Rust, 100% safe caller API, fits `deny.toml` and `Dockerfile`. Medium-high work to build GCS backups and compaction scheduling. | Mature for Rust (started 2021, v5.0.1, 5.1k stars, 20M+ downloads, used by Iroh and Bitcoin Ordinals). **High bus-factor risk:** primarily one maintainer (`cberner`). | `cargo-fuzz` targets, integration tests, page checksums, and `check_integrity()`. Recent releases still fixed rare savepoint, I/O-error, and repair bugs. No DST or Jepsen tests. |
 | [LMDB](https://www.openldap.org/doc/admin27/guide.html) via [`heed`](https://github.com/meilisearch/heed) (`0.23.1`) | **Blocked by two repo rules:** `heed`'s `unsafe fn open` conflicts with `unsafe_code = "forbid"`, and LMDB's `OLDAP-2.8` license is not in `deny.toml`. Plain C build is lighter than RocksDB's C++17/`libclang`. | **Battle-tested C core** (15+ years, Symas/OpenLDAP, optional paid support, used by Postfix, PowerDNS, Monero, Meilisearch). `heed` is actively maintained by Meilisearch (36 contributors). | 15+ years of production hardening across mission-critical systems. **Caveat:** stable `mdb.master` has no page checksums (`mdb.master3` / `heed3` adds them but is not yet stable). |
 | [SQLite](https://www.sqlite.org/) + [Litestream](https://litestream.io/) | Low app code, but bundles C SQLite and adds a Go sidecar process, complicating [decision 0015](../../../docs/decisions/0015-container-image.md). | **Split:** SQLite has 25+ years of consortium-funded support. Litestream (`0.5.x`, pre-1.0) is backed by Fly.io with a smaller team. | SQLite is the industry gold standard (100% MC/DC via TH3, power-loss and OOM fault injection). Litestream is widely used but less exhaustively tested than SQLite. |
@@ -238,9 +239,8 @@ and the earlier `LogRecords` prototype noted in
   command records (carrying the stamped time `at` and any granted `LeaseId`) before replying. Reads
   stay in RAM at full speed. Sequential WAL writes avoid LSM compaction overhead. Closed WAL
   segments and periodic snapshots upload straight to GCS via `object_store`. You can also use
-  `pachinko`'s existing proptest walk
-  ([`crates/libpachinko/tests/queue/invariants.rs`](../../../crates/libpachinko/tests/queue/invariants.rs))
-  to test torn-tail truncation and crash replay directly.
+  `pachinko`'s existing proptest walk (MVP `crates/libpachinko/tests/queue/invariants.rs`) to test
+  torn-tail truncation and crash replay directly.
 - **Trade-offs:** Memory stays unbounded. If unconsumed backlogs grow larger than a node's RAM,
   you still need disk spill or a key-value store. Maintainers also own WAL framing, checksums,
   segment rotation, crash recovery, and format upgrades.
@@ -510,19 +510,19 @@ Hyperdisk Balanced local read mirror (`ObjectStoreMirror`) at 100,000 events/s a
 ## Changes pachinko needs regardless of engine
 
 1. **Add group commit to the Tokio owner loop.**
-   In [`crates/pachinko/src/actor.rs`](../../../crates/pachinko/src/actor.rs), `own` currently pops
-   and runs one command at a time. Calling `fdatasync` per command limits local disk to roughly
-   500–2,000 ops/s, and calling GCS `PUT` per command limits throughput to roughly 10–30 ops/s. To
-   keep high throughput with any storage engine, `own` needs to drain a batch of ready commands (up
-   to a count or time limit), write them as one WAL frame, `WriteBatch`, or transaction, wait for
-   one durable commit, and then send all `oneshot` replies in that batch.
+   In the MVP owner task (`crates/pachinko/src/actor.rs`), `own` pops and runs one command at a
+   time. Calling `fdatasync` per command limits local disk to roughly 500–2,000 ops/s, and calling
+   GCS `PUT` per command limits throughput to roughly 10–30 ops/s. To keep high throughput with any
+   storage engine, `own` needs to drain a batch of ready commands (up to a count or time limit),
+   write them as one WAL frame, `WriteBatch`, or transaction, wait for one durable commit, and then
+   send all `oneshot` replies in that batch.
 2. **Persist whole-`Queue` outcomes, not only `PocketRecords`.**
    One `PullClaimsFrontPocket`, `Release`, or `Tick` changes `pockets`, `leases`,
    `active_by_consumer`, `shed`, `next_position`, `latest`, and `last_lease_id` alongside the
-   pocket's records. Putting persistence only behind the per-pocket
-   [`PocketRecords`](../../../crates/libpachinko/src/records.rs) trait cannot guarantee atomic
-   lease-end reconciliation ([decision 0020](../../../docs/decisions/0020-held-set-until-lease-ends.md))
-   or protect `last_lease_id` from reuse after a crash
+   pocket's records. Putting persistence only behind a per-pocket `PocketRecords` trait (MVP
+   `crates/libpachinko/src/records.rs`) cannot guarantee atomic lease-end reconciliation
+   ([decision 0020](../../../docs/decisions/0020-held-set-until-lease-ends.md)) or protect
+   `last_lease_id` from reuse after a crash
    ([decision 0025](../../../docs/decisions/0025-caller-contract.md)). Persistence must wrap the
    whole `Queue` outcome.
 
