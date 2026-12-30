@@ -28,5 +28,22 @@ They stay in Git history at commit `aa5ca5b`.
 - An Apache-2.0 binary that prints `pachinko <version>` and exits. It serves nothing yet.
 - A container image, built with `just image` and not published.
 
+## record-queue [Unreleased][record-queue-unreleased]
+
+### Added
+
+- Scaffolding for the single-pocket record queue library (working placeholder name), with
+  an isolated specification directory under `crates/record-queue/specs/` and a `version()`
+  stub.
+
+## record-queue-py [Unreleased][record-queue-py-unreleased]
+
+### Added
+
+- Scaffolding for PyO3 Python bindings (`record_queue`), PEP 484 stubs, `pytest` smoke
+  tests, and `just` recipes (`py-build`, `py-shell`, `py-lint`, `py-typecheck`, `py-test`).
+
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
+[record-queue-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
+[record-queue-py-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

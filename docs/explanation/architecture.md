@@ -8,14 +8,20 @@ requires: []
 
 # Architecture
 
-The workspace holds two crates
-([decision 0001](../decisions/0001-library-and-service.md)). `libpachinko` holds the
-domain and performs no effect. `pachinko` is the service and the only place an effect
-happens. The service depends on `libpachinko`, never the reverse. The
-[specification](../specs/pachinko.allium) decides the behaviour of both crates.
+The workspace holds four crates
+([decision 0001](../decisions/0001-library-and-service.md),
+[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md)).
+`libpachinko` holds the multi-pocket domain and performs no effect; `pachinko` is the
+service and supplies real effects; `record-queue` (working placeholder name) holds the
+queue within a single pocket with no effects; and `record-queue-py` exposes
+`record-queue` to Python via PyO3. `pachinko` depends on `libpachinko` and
+`record-queue-py` depends on `record-queue`, never the reverse. The
+[specification](../specs/pachinko.allium) and `crates/record-queue/specs/` decide
+behaviour.
 
-Both crates are stubs today. `libpachinko` exports `version()`, and the `pachinko` binary
-prints `pachinko <version>` and exits.
+All four crates are stubs today. `libpachinko` and `record-queue` export `version()`,
+`record-queue-py` exposes `record_queue.version()`, and the `pachinko` binary prints
+`pachinko <version>` and exits.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 

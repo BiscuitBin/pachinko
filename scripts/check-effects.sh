@@ -140,12 +140,14 @@ run_clippy() {
     fi
 }
 
-# Check 0. The effect bans are libpachinko's alone, so the root file holds none.
+# Check 0. The effect bans belong to the pure libraries alone, so the root file
+# holds none, and every pure library's clippy.toml must restate the root file
+# verbatim and carry the same effect: entries as crates/libpachinko/clippy.toml.
 if grep -q 'reason = "effect:' clippy.toml; then
-    printf '%s\n' 'effects: clippy.toml holds an effect: entry; the bans belong in crates/libpachinko/clippy.toml' >&2
+    printf '%s\n' 'effects: clippy.toml holds an effect: entry; the bans belong in crates/libpachinko/clippy.toml and crates/record-queue/clippy.toml' >&2
     exit 1
 fi
-# Then the libpachinko file, less comments, blank lines and its effect entries,
+# Then each pure library's file, less comments, blank lines and its effect entries,
 # must read line for line as the root file does, in order. Removing the effect
 # entries leaves its disallowed-methods array empty, and an empty array, which
 # the root file does not have, is dropped too.
@@ -159,59 +161,71 @@ normalise() {
     '
 }
 root_lines=$(normalise clippy.toml)
-lib_lines=$(normalise "$api_bans")
-if [ "$root_lines" != "$lib_lines" ]; then
-    printf '%s\n' "effects: $api_bans differs from clippy.toml beyond its effect entries." >&2
-    mkdir -p "$target"
-    printf '%s\n' "$root_lines" > "$target/clippy-root.txt"
-    printf '%s\n' "$lib_lines" > "$target/clippy-libpachinko.txt"
-    diff "$target/clippy-root.txt" "$target/clippy-libpachinko.txt" >&2 || :
-    printf '%s\n' "clippy reads only the crate's file for libpachinko; restate the root file there." >&2
-    exit 1
-fi
-
-# Check 1, crates.
-tree=$(crate_tree -p libpachinko)
-# Positive control: a tree that does not name libpachinko itself proves nothing.
-if ! printf '%s\n' "$tree" | grep -q '^libpachinko '; then
-    printf '%s\n' "$tree" >&2
-    printf '%s\n' 'effects: cargo tree did not list libpachinko itself' >&2
-    exit 1
-fi
-hits=$(banned_in_tree "$tree")
-if [ -n "$hits" ]; then
-    printf '%s\n' "$tree" >&2
-    printf 'effects: libpachinko depends on a banned crate:\n%s\nwant none; put the effect behind a trait in libpachinko with a fake beside it, and implement it in pachinko\n' "$hits" >&2
-    exit 1
-fi
-
-# Check 1, std APIs. libpachinko's own clippy.toml is named outright, which is
-# the file clippy would find for it anyway. Three passes: with every feature and
-# with none, so code behind either `cfg(feature)` or `cfg(not(feature))` is
-# compiled by one of them, and with every feature in the release profile, so code
-# behind `cfg(not(debug_assertions))`, which ships in every release build, is too.
-# Code behind a target the host is not stays unseen (linting it would need that
-# target's std installed), as does code behind `cfg(not(clippy))`, which clippy
-# never compiles, and behind any custom `--cfg` these passes do not set. The two
-# lints are forbidden outright, so an `#[allow]`, an `#[expect]` or a `[lints]`
-# entry in libpachinko cannot silence a ban: it fails to compile instead. Each
-# pass sets its flags as the positional parameters, which the script has no other
-# use for.
-for pass in all none release; do
-    case $pass in
-    all) set -- --all-features ;;
-    none) set -- --no-default-features ;;
-    release) set -- --all-features --release ;;
-    esac
-    run_clippy "$PWD/crates/libpachinko" -p libpachinko --all-targets "$@" -- \
-        -F clippy::disallowed_methods -F clippy::disallowed_types
-    hits=$(banned_in_clippy "$clippy_out")
-    if [ -n "$hits" ] || [ "$clippy_status" -ne 0 ]; then
-        printf '%s\n' "$clippy_out" >&2
-        printf 'effects: clippy %s over libpachinko exited %s, want 0\nbanned APIs used:\n%s\nwant none; put the effect behind a trait in libpachinko with a fake beside it, and implement it in pachinko\n' \
-            "$*" "$clippy_status" "$hits" >&2
+for crate in libpachinko record-queue; do
+    crate_bans="crates/$crate/clippy.toml"
+    if [ ! -f "$crate_bans" ]; then
+        printf 'effects: missing %s\n' "$crate_bans" >&2
         exit 1
     fi
+    crate_lines=$(normalise "$crate_bans")
+    if [ "$root_lines" != "$crate_lines" ]; then
+        printf '%s\n' "effects: $crate_bans differs from clippy.toml beyond its effect entries." >&2
+        mkdir -p "$target"
+        printf '%s\n' "$root_lines" > "$target/clippy-root.txt"
+        printf '%s\n' "$crate_lines" > "$target/clippy-$crate.txt"
+        diff "$target/clippy-root.txt" "$target/clippy-$crate.txt" >&2 || :
+        printf 'clippy reads only the crate'"'"'s file for %s; restate the root file there.\n' "$crate" >&2
+        exit 1
+    fi
+    crate_api_paths=$(sed -n 's/^ *{ path = "\([^"]*\)", reason = "effect:.*/\1/p' "$crate_bans" | sort)
+    if [ "$(grep -c 'reason = "effect:' "$crate_bans")" -ne "$(printf '%s\n' "$crate_api_paths" | wc -l)" ]; then
+        printf '%s\n' "effects: an effect: entry in $crate_bans is not one line of the form" \
+            '  { path = "...", reason = "effect: ..." },' >&2
+        exit 1
+    fi
+    if [ "$crate_api_paths" != "$api_paths" ]; then
+        printf 'effects: %s effect entries disagree with %s\n' "$crate_bans" "$api_bans" >&2
+        printf 'only in %s:\n%s\n' "$crate_bans" "$(minus "$crate_api_paths" "$api_paths")" >&2
+        printf 'only in %s:\n%s\n' "$api_bans" "$(minus "$api_paths" "$crate_api_paths")" >&2
+        exit 1
+    fi
+done
+
+# Check 1, crates and std APIs for every pure library crate.
+for crate in libpachinko record-queue; do
+    tree=$(crate_tree -p "$crate")
+    # Positive control: a tree that does not name the crate itself proves nothing.
+    if ! printf '%s\n' "$tree" | grep -q "^$crate "; then
+        printf '%s\n' "$tree" >&2
+        printf 'effects: cargo tree did not list %s itself\n' "$crate" >&2
+        exit 1
+    fi
+    hits=$(banned_in_tree "$tree")
+    if [ -n "$hits" ]; then
+        printf '%s\n' "$tree" >&2
+        printf 'effects: %s depends on a banned crate:\n%s\nwant none; keep effects out of pure library crates\n' "$crate" "$hits" >&2
+        exit 1
+    fi
+
+    # Check 1, std APIs. Three passes: with every feature, with none, and with
+    # every feature in the release profile. The two lints are forbidden outright,
+    # so an `#[allow]`, an `#[expect]` or a `[lints]` entry cannot silence a ban.
+    for pass in all none release; do
+        case $pass in
+        all) set -- --all-features ;;
+        none) set -- --no-default-features ;;
+        release) set -- --all-features --release ;;
+        esac
+        run_clippy "$PWD/crates/$crate" -p "$crate" --all-targets "$@" -- \
+            -F clippy::disallowed_methods -F clippy::disallowed_types
+        hits=$(banned_in_clippy "$clippy_out")
+        if [ -n "$hits" ] || [ "$clippy_status" -ne 0 ]; then
+            printf '%s\n' "$clippy_out" >&2
+            printf 'effects: clippy %s over %s exited %s, want 0\nbanned APIs used:\n%s\nwant none; keep effects out of pure library crates\n' \
+                "$*" "$crate" "$clippy_status" "$hits" >&2
+            exit 1
+        fi
+    done
 done
 
 # Check 2. The fixture is its own workspace, so the same commands reach it
@@ -273,17 +287,17 @@ fi
 
 # Check 3. pachinko is linted with the root clippy.toml, as gate 6 lints it, and
 # may use every effect. --no-deps keeps libpachinko, which check 1 covers, out of
-# this run's findings. The crate bans need no such check: `-p libpachinko`
-# scopes them by construction.
+# this run's findings. The crate bans need no such check: `-p` scopes them by
+# construction.
 run_clippy '' -p pachinko --all-targets --all-features --no-deps
 hits=$(banned_in_clippy "$clippy_out")
 if [ -n "$hits" ] || [ "$clippy_status" -ne 0 ]; then
     printf '%s\n' "$clippy_out" >&2
-    printf 'effects: clippy over pachinko exited %s, want 0\nstd-API bans fired:\n%s\nwant none: the bans are libpachinko'"'"'s alone\n' \
+    printf 'effects: clippy over pachinko exited %s, want 0\nstd-API bans fired:\n%s\nwant none: the bans are for pure library crates alone\n' \
         "$clippy_status" "$hits" >&2
     exit 1
 fi
 
-printf 'effects: libpachinko names none of %s banned crates and uses none of %s banned std APIs;\n' \
+printf 'effects: libpachinko and record-queue name none of %s banned crates and use none of %s banned std APIs;\n' \
     "$(printf '%s\n' "$crate_names" | wc -l | tr -d ' ')" "$(printf '%s\n' "$api_paths" | wc -l | tr -d ' ')"
 printf '%s\n' 'effects: the fixture trips every ban exactly once, and pachinko trips none.'

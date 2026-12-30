@@ -58,6 +58,12 @@ class CheckManifestsTests(unittest.TestCase):
             ("libpachinko-depends-on-pachinko", "crates/libpachinko/Cargo.toml", '[dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
             ("libpachinko-renamed-pachinko", "crates/libpachinko/Cargo.toml", '[dev-dependencies]\nsvc = { package = "pachinko", path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
             ("libpachinko-target-dep-pachinko", "crates/libpachinko/Cargo.toml", '[target.\'cfg(unix)\'.dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("libpachinko-depends-on-record-queue-py", "crates/libpachinko/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
+            ("pachinko-depends-on-record-queue-py", "crates/pachinko/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
+            ("record-queue-depends-on-libpachinko", "crates/record-queue/Cargo.toml", '[dependencies]\nlibpachinko = { path = "../libpachinko", version = "0.1.0" }\n', "must not depend on libpachinko"),
+            ("record-queue-depends-on-pachinko", "crates/record-queue/Cargo.toml", '[dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("record-queue-depends-on-py", "crates/record-queue/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
+            ("record-queue-py-depends-on-libpachinko", "crates/record-queue-py/Cargo.toml", '[dependencies]\nlibpachinko = { path = "../libpachinko", version = "0.1.0" }\n', "must not depend on libpachinko"),
             ("note-on-another-target", "crates/pachinko/Cargo.toml", '[target.\'cfg(unix)\'.dependencies]\n# Note.\nnix = "1.0.0"\n\n[target.\'cfg(windows)\'.dependencies]\nnix = "1.0.0"\n', "rationale comment"),
         ]
         for label, rel, content, expected in cases:
@@ -68,6 +74,41 @@ class CheckManifestsTests(unittest.TestCase):
                     write(root, rel, content)
                     errors = check_manifests.check_repository(root)
                     self.assertTrue(any(expected in e for e in errors), f"{label}: {errors}")
+
+    def test_lint_mirror_check(self) -> None:
+        ws_lints = (
+            '[workspace]\nmembers = ["crates/*"]\n\n'
+            '[workspace.lints.rust]\nunsafe_code = "forbid"\nmissing_docs = "warn"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write(root, "Cargo.toml", ws_lints)
+            write(root, "crates/record-queue/Cargo.toml", '[package]\nname = "record-queue"\nversion = "0.1.0"\n\n[lints]\nworkspace = true\n')
+            write(
+                root,
+                "crates/record-queue-py/Cargo.toml",
+                '[package]\nname = "record-queue-py"\nversion = "0.1.0"\n\n'
+                '[lints.rust]\nunsafe_code = "deny"\nmissing_docs = "warn"\n',
+            )
+            self.assertEqual(check_manifests.check_repository(root), [])
+
+            write(
+                root,
+                "crates/record-queue-py/Cargo.toml",
+                '[package]\nname = "record-queue-py"\nversion = "0.1.0"\n\n'
+                '[lints.rust]\nunsafe_code = "deny"\n',
+            )
+            errors = check_manifests.check_repository(root)
+            self.assertTrue(any("[lints.rust].missing_docs" in e for e in errors), errors)
+
+            write(
+                root,
+                "crates/record-queue/Cargo.toml",
+                '[package]\nname = "record-queue"\nversion = "0.1.0"\n\n'
+                '[lints.rust]\nunsafe_code = "deny"\nmissing_docs = "warn"\n',
+            )
+            errors = check_manifests.check_repository(root)
+            self.assertTrue(any("record-queue must inherit" in e for e in errors), errors)
 
 
 if __name__ == "__main__":

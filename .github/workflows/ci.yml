@@ -149,6 +149,23 @@ jobs:
           cache-to: type=gha,mode=max
       - run: docker run --rm pachinko:dev
 
+  python:
+    name: python
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: python
+      - run: just check-toolchain
+      - run: just py-lint
+      - run: just py-typecheck
+      - run: just py-test
+      - run: just check-clean
+
   # Advisory before 1.0; independent of the required check aggregate.
   semver:
     name: semver
@@ -167,7 +184,7 @@ jobs:
 
   # The one required check (decision 0028). It needs every
   # gate job and fails if a pull request's base branch changed or if any gate
-  # job (`rust`, `coverage`, `deny`, `documents`, `image`) did not succeed.
+  # job (`rust`, `coverage`, `deny`, `documents`, `image`, `python`) did not succeed.
   # Branch protection names `check` alone and never changes when a job is added,
   # renamed or moved into a reusable workflow: a new gate job both joins `needs`
   # here and adds its own `!= 'success'` line below. `if: always()` makes it
@@ -176,7 +193,7 @@ jobs:
   # shell line.
   check:
     name: check
-    needs: [rust, coverage, deny, documents, image]
+    needs: [rust, coverage, deny, documents, image, python]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -195,6 +212,7 @@ jobs:
           needs.coverage.result != 'success' ||
           needs.deny.result != 'success' ||
           needs.documents.result != 'success' ||
-          needs.image.result != 'success'
+          needs.image.result != 'success' ||
+          needs.python.result != 'success'
           }}
         run: exit 1

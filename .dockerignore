@@ -60,8 +60,10 @@
 # loop would otherwise append here itself.
 **/.allium-loop/
 
-# Python bytecode from repository scripts or their unit tests.
+# Python bytecode and tool caches from repository scripts or manual runs.
 **/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
 
 # Git metadata and work orders under .scratch/ are not build inputs.
 **/.git
