@@ -4,6 +4,15 @@ use std::io::{self, Write};
 
 /// Writes the library version to `out`.
 ///
+/// ```
+/// let mut out = Vec::new();
+/// assert!(pachinko::run(&mut out).is_ok());
+/// assert_eq!(
+///     out,
+///     format!("pachinko {}\n", libpachinko::version()).into_bytes()
+/// );
+/// ```
+///
 /// # Errors
 ///
 /// Returns the error `out` gives when it cannot be written.

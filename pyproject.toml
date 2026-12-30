@@ -55,6 +55,7 @@ recipes = [
   "test-doc",
   "coverage",
   "doc",
+  "public-api",
   "deny",
   "deps-unused",
   "check-docs",

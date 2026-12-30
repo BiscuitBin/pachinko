@@ -413,6 +413,13 @@ coverage:
 doc:
     RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked
 
+# Verify public API traits (Send, Sync, Clone, no lifetime), Error-is-enum, and
+# asserting doc examples via rustdoc JSON, probed against its fixture crate.
+[group('gate')]
+[doc('Verify public API traits, error enums, and asserting doc examples')]
+public-api:
+    python -B scripts/check_public_api.py
+
 # What GitHub Pages serves: the API reference `doc` builds, from an empty
 # target/doc so that nothing stale is published, and a root index.html that
 # links to both crates' pages, because stable rustdoc writes none. Not a
