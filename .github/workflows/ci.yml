@@ -72,7 +72,7 @@ jobs:
           push: false
           tags: pachinko:dev
           cache-from: type=gha
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
+          cache-to: type=gha,mode=max
 
       - name: Smoke-test container image
         run: docker run --rm pachinko:dev
