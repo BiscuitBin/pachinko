@@ -42,4 +42,4 @@ come from `biscuit-games-tooling` in [`pyproject.toml`](../../pyproject.toml), o
 
 Each root configuration file explains its own keys in comments.
 [Configuration](../reference/configuration.md) lists the pins and settings to change
-together, and [Commands](../reference/commands.md) lists the recipes.
+together, and `just --list` lists the recipes.

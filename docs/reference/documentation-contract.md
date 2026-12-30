@@ -30,17 +30,17 @@ requires: []
 ## Example
 
 ```json
-{"path": "reference/commands.md", "title": "Commands", "kind": "reference",
+{"path": "reference/configuration.md", "title": "Configuration", "kind": "reference",
  "audience": ["contributor", "maintainer", "operator", "agent"],
- "canonical_for": ["command_reference"], "requires": []}
+ "canonical_for": ["configuration_reference"], "requires": []}
 ```
 
 ```yaml
 ---
-title: "Commands"
+title: "Configuration"
 kind: "reference"
 audience: [contributor, maintainer, operator, agent]
-canonical_for: [command_reference]
+canonical_for: [configuration_reference]
 requires: []
 ---
 ```

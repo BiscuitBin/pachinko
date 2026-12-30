@@ -48,7 +48,6 @@ Specifications, under Understand, to see how the two relate.
 
 ## Look up
 
-- [Commands](reference/commands.md)
 - [Configuration](reference/configuration.md)
 - [Testing](reference/testing.md)
 - [Quality gates](reference/quality-gates.md)
