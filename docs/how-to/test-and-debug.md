@@ -30,7 +30,8 @@ Put `RUST_BACKTRACE=1` before any command to print a backtrace. See
 
 ## Narrow down a failing test
 
-1. Run the test alone. If it passes alone and fails in the suite, look for shared state.
+1. Run the test alone. If it passes alone and fails in the suite, look for shared state,
+   such as a stubbed global.
 2. Work the expected result out by hand from
    [`docs/specs/pachinko.allium`](../specs/pachinko.allium), which decides behaviour, and
    never weaken an assertion to pass.

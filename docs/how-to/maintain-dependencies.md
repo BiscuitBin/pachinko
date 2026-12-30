@@ -29,6 +29,7 @@ See [Configuration](../reference/configuration.md) for pins that stay in step, a
 | `tools.txt` | Renovate | Before approving, check the release has Linux and macOS archives (CI installs on Linux only), then run `just install-tools` |
 | `tools-source.txt` | Renovate | Take one release at a time; run `just install-tools`, then `just check` on each, because `rustqual` is a gate |
 | `biscuit-games-tooling` | Renovate | Follow [Move the tooling package](#move-the-tooling-package) |
+| Allium checker | By hand, inside `biscuit-games-tooling` | Take a release of that package; Allium cannot move here on its own |
 | `lychee` | By hand | Follow [Move a hook or action](#move-a-hook-or-action) |
 | `requires-python` | By hand | Move it alongside the `python` pin in `pyproject.toml` |
 
@@ -76,9 +77,8 @@ in both argument lists of `.pre-commit-config.yaml` together.
 
 ## Move the tooling package
 
-`biscuit-games-tooling` supplies the gate runner, the validators and the pinned Allium
-checker. Allium cannot move on its own because its version and checksums live in that
-package.
+`biscuit-games-tooling` supplies the gate runner, the validators, and the version and
+checksums of the Allium checker.
 
 1. Read `biscuit-games-tooling`'s `CHANGELOG.md` for the release.
 2. Edit the tag in `pyproject.toml`.
