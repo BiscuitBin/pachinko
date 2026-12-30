@@ -92,26 +92,54 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 
 ## Continuous integration
 
+Three gate jobs start together with no `needs`
+([decision 0042](../decisions/0042-parallel-ci-check-watchers.md)):
+
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 6 to 9, 12 to 14, 19, 20, 24, and `test` instead of `test-doc` | via `check` |
-| `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
-| `lint` | Gate 3, which covers gates 4, 5, 15, 16, 18, 21 and 22; gate 17, for the script unit tests; and `check-clean` | via `check` |
+| `check` | Base-change guard, gates 1, 2, 4, 6 to 9, 11 to 15, 19, 20, 23, 24, `test` instead of `test-doc`, `lcov.info` upload, and the sibling-job waiter | yes, sole required check |
+| `lint` | `lint-no-rust` (gate 3 minus `fmt-check` and `deps-unused`, covering gates 5, 16 to 18 except script unit tests, 21 and 22), script unit tests (`tests/scripts`), and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
-| `python` | Gates 1, 23 and 24 | via `check` |
-| `check` | Requires `rust`, `coverage`, `lint`, `image`, and `python` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |
 | `audit` | `just audit` on pull requests and weekly | no |
 | `mutants` | `just mutants` weekly | no |
 
-Changing a pull request's base branch fails `check` until you push, or close and reopen
-([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
-[Decision 0042](../decisions/0042-plain-ci-jobs.md) explains why the jobs use plain steps.
+`check` runs its own gates first, uploads `lcov.info`, runs `just check-clean`, and then
+runs [`scripts/wait_ci_jobs.py`](../../scripts/wait_ci_jobs.py). That script polls this run
+attempt's jobs from the GitHub Actions API and fails closed unless every job in
+`REQUIRED_JOBS` (`lint` and `image`) is present and every job entry listed in the attempt
+except `check` and `semver` finishes with conclusion `success`. Any other conclusion fails
+at once; API errors, truncated pages, wrong attempt numbers, or missing jobs retry until
+the deadline and then fail.
+[`tests/scripts/test_wait_ci_jobs.py`](../../tests/scripts/test_wait_ci_jobs.py) fails
+unless every job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) is listed
+in `REQUIRED_JOBS` or `EXEMPT_JOBS` and no gate job uses `needs`. Always use "Re-run
+failed jobs" or "Re-run all jobs", never a single job: because `check` has no `needs`,
+re-running one sibling job alone is expected not to re-run `check` (not triggered in
+testing).
+
+`check` runs `Swatinem/rust-cache` and `cargo fetch --locked` only when `Cargo.lock`
+contains a `source =` line, which means the workspace has an external dependency.
+
+CI splits gate 3 (`just lint`) across two jobs so `lint` needs no Rust toolchain. `lint`
+runs `just lint` with `PREK_SKIP` set to `fmt-check,deps-unused` alongside the
+`tests/scripts` unit tests; `check` runs `just fmt-check` and `just deps-unused`. One list
+in [`scripts/ci-gates.sh`](../../scripts/ci-gates.sh) owns the skipped hooks, and
+[`tests/scripts/test_ci_gates.py`](../../tests/scripts/test_ci_gates.py) verifies that
+every skipped hook runs in `check`.
+
+Changing a pull request's base branch fails `check` before checkout until you push, or
+close and reopen ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
 
 ## Adding a gate
 
-CI lists recipes manually, so omitted gates run locally only. To add one:
+Every recipe listed under `recipes` in [`pyproject.toml`](../../pyproject.toml) must run in
+CI; [`tests/scripts/test_ci_gates.py`](../../tests/scripts/test_ci_gates.py) fails
+`script-tests` if a recipe is forgotten. To add a gate:
 
 1. Add the recipe to [`Justfile`](../../Justfile).
 2. Add it to `recipes` in [`pyproject.toml`](../../pyproject.toml).
-3. Add a step to [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+3. Add it to a gate track in [`scripts/ci-gates.sh`](../../scripts/ci-gates.sh) and
+   [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (or as a named step there).
+   If you add a new gate job in `ci.yml`, keep it free of `needs` and add its name to
+   `REQUIRED_JOBS` in [`scripts/wait_ci_jobs.py`](../../scripts/wait_ci_jobs.py).

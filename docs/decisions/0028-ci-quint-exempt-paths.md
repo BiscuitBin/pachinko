@@ -10,8 +10,9 @@ requires: []
 
 ## Status
 
-Superseded by [decision 0037](0037-clean-slate.md), except for the required check job and
-its base-change guard.
+Superseded by [decision 0037](0037-clean-slate.md) for Quint path exemptions and by
+[decision 0042](0042-parallel-ci-check-watchers.md) for the separate `needs` aggregator.
+The sole required `check` job and its base-branch change guard remain in force.
 
 ## Context
 

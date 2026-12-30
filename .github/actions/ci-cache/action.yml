@@ -1,0 +1,142 @@
+name: Restore and verify one-archive CI environment
+description: >-
+  Restores a single cache archive per CI job holding ~/.pixi/bin/pixi, .pixi,
+  and either the pinned Rust toolchain and .tools (`check` profile) or
+  /dev/shm/prek (`lint` profile). On a hit, skips setup-pixi and proves the
+  restored pixi environment (and Rust toolchain for `check`). On a miss, runs
+  the normal setup and saves the archive once complete.
+
+inputs:
+  profile:
+    description: "Cache profile: 'check' (pixi + toolchain + .tools) or 'lint' (pixi + /dev/shm/prek)."
+    required: true
+
+outputs:
+  has-external-crates:
+    description: "Whether Cargo.lock contains any external crate (`source =`)."
+    value: ${{ steps.prep.outputs.has-external-crates }}
+
+runs:
+  using: composite
+  steps:
+    # Compute image-os, archive paths, and whether Cargo.lock has external
+    # crates in one step so each job pays step overhead once.
+    - id: prep
+      shell: sh
+      env:
+        CI_CACHE_PROFILE: ${{ inputs.profile }}
+      run: |
+        set -eu
+        if grep -q '^source = ' Cargo.lock; then
+          printf 'has-external-crates=true\n' >> "$GITHUB_OUTPUT"
+        else
+          printf 'has-external-crates=false\n' >> "$GITHUB_OUTPUT"
+        fi
+        if [ "$CI_CACHE_PROFILE" = 'check' ]; then
+          env_out=$(sh scripts/ci-toolchain.sh cache-env)
+          image_os=$(printf '%s\n' "$env_out" | sed -n 's/^image-os=//p')
+          tc_dir=$(printf '%s\n' "$env_out" | sed -n 's/^toolchain-dir=//p')
+          tc_hash=$(printf '%s\n' "$env_out" | sed -n 's/^toolchain-hash=//p')
+          printf 'image-os=%s\n' "$image_os" >> "$GITHUB_OUTPUT"
+          {
+            printf 'paths<<EOF\n'
+            printf '%s\n' "$HOME/.pixi/bin/pixi"
+            printf '.pixi\n'
+            printf '%s\n' "$tc_dir"
+            printf '!%s/share/doc\n' "$tc_dir"
+            printf '!%s/share/man\n' "$tc_dir"
+            printf '%s\n' "$tc_hash"
+            printf '.tools\n'
+            printf 'EOF\n'
+          } >> "$GITHUB_OUTPUT"
+        elif [ "$CI_CACHE_PROFILE" = 'lint' ]; then
+          printf 'image-os=%s\n' "$(sh scripts/ci-toolchain.sh image-os)" >> "$GITHUB_OUTPUT"
+          {
+            printf 'paths<<EOF\n'
+            printf '%s\n' "$HOME/.pixi/bin/pixi"
+            printf '.pixi\n'
+            printf '/dev/shm/prek\n'
+            printf '!/dev/shm/prek/cache\n'
+            printf '!/dev/shm/prek/tools/go\n'
+            printf 'EOF\n'
+          } >> "$GITHUB_OUTPUT"
+        else
+          printf 'ci-cache: unknown profile: %s\n' "$CI_CACHE_PROFILE" >&2
+          exit 2
+        fi
+
+    # One cache lookup per job. Keys cover every file that pins anything inside
+    # the archive, including .github/actions/setup/action.yml (pixi-version).
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.prep.outputs.paths }}
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.prep.outputs.image-os }}-ci-${{ inputs.profile }}-v1-${{ inputs.profile == 'check' && hashFiles('pyproject.toml', 'pixi.lock', '.github/actions/setup/action.yml', 'rust-toolchain.toml', 'tools.txt', 'tools-source.txt') || hashFiles('pyproject.toml', 'pixi.lock', '.github/actions/setup/action.yml', '.pre-commit-config.yaml', '.pre-commit-fix.yaml') }}
+
+    # Warm path: skip setup-pixi completely, put restored bins on PATH, prove
+    # the pixi pin and locked environment, and (for `check`) prove the toolchain.
+    - if: steps.restore.outputs.cache-hit == 'true'
+      shell: sh
+      env:
+        CI_CACHE_PROFILE: ${{ inputs.profile }}
+      run: |
+        set -eu
+        printf '%s\n%s\n' "$PWD/.pixi/envs/default/bin" "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+        export PATH="$PWD/.pixi/envs/default/bin:$HOME/.pixi/bin:$PATH"
+        pin=$(sed -n 's/^[[:space:]]*pixi-version:[[:space:]]*v*\([0-9.][0-9.]*\)[[:space:]]*$/\1/p' .github/actions/setup/action.yml | head -n 1)
+        have=$(pixi --version | awk '{print $2}')
+        [ -n "$pin" ] && [ "$have" = "$pin" ] || { printf 'ci-cache: pixi version mismatch (pin=%s have=%s)\n' "$pin" "$have" >&2; exit 1; }
+        pixi install --locked
+        just --version
+        python --version
+        if [ "$CI_CACHE_PROFILE" = 'check' ]; then
+          sh scripts/ci-toolchain.sh verify
+        fi
+
+    # Cold path: fall back to setup-pixi and installers, then save once complete.
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: ./.github/actions/setup
+      with:
+        cache-key: ${{ inputs.profile }}
+        pixi-only: 'true'
+
+    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'check'
+      shell: sh
+      run: |
+        set -eu
+        just install-toolchain
+        sh scripts/ci-toolchain.sh prune
+        sh scripts/ci-toolchain.sh verify
+
+    # Reuse the shared .tools cache (populated by main, semver, and pages) on a
+    # check archive miss so a pixi.lock change does not recompile rustqual when
+    # tools.txt and tools-source.txt did not move. `just install-tools` still
+    # runs right after and skips matching versions.
+    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'check'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tools
+        key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ hashFiles('tools.txt', 'tools-source.txt') }}
+
+    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'check'
+      shell: sh
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: just install-tools
+
+    - if: steps.restore.outputs.cache-hit != 'true' && inputs.profile == 'lint'
+      shell: sh
+      run: |
+        set -eu
+        just install-hooks
+        rm -rf "$PREK_HOME/cache" "$PREK_HOME/tools/go"
+
+    - if: steps.restore.outputs.cache-hit != 'true'
+      shell: sh
+      run: '[ -x "$HOME/.pixi/bin/pixi" ] || { printf "ci-cache: expected pixi at %s\n" "$HOME/.pixi/bin/pixi" >&2; exit 1; }'
+
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.prep.outputs.paths }}
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.prep.outputs.image-os }}-ci-${{ inputs.profile }}-v1-${{ inputs.profile == 'check' && hashFiles('pyproject.toml', 'pixi.lock', '.github/actions/setup/action.yml', 'rust-toolchain.toml', 'tools.txt', 'tools-source.txt') || hashFiles('pyproject.toml', 'pixi.lock', '.github/actions/setup/action.yml', '.pre-commit-config.yaml', '.pre-commit-fix.yaml') }}

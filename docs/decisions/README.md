@@ -53,7 +53,7 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0039](0039-rules-live-in-checks.md) | Rules live in checks, not prose | Accepted |
 | [0040](0040-alliumpy-as-the-allium-checker.md) | Use alliumpy as the Allium checker | Accepted |
 | [0041](0041-record-queue-crate-and-python-bindings.md) | Single-pocket record queue crate and PyO3 bindings | Accepted |
-| [0042](0042-plain-ci-jobs.md) | Plain CI jobs over custom speed code | Accepted |
+| [0042](0042-parallel-ci-check-watchers.md) | Required check runs gates and watches sibling jobs | Accepted |
 
 Numbers are never reused, and a superseded record is marked, never deleted. Keep a
 record's file name and `canonical_for` value, because other repositories cite them.
