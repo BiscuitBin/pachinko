@@ -9,6 +9,7 @@ import stat
 import subprocess
 import tempfile
 import textwrap
+import tomllib
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +17,8 @@ GATES_SCRIPT = REPO_ROOT / "scripts" / "ci-gates.sh"
 TOOLCHAIN_SCRIPT = REPO_ROOT / "scripts" / "ci-toolchain.sh"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PRECOMMIT_CFG = REPO_ROOT / ".pre-commit-config.yaml"
+PYPROJECT_TOML = REPO_ROOT / "pyproject.toml"
+JUSTFILE = REPO_ROOT / "Justfile"
 
 
 def write_executable(path: Path, text: str) -> None:
@@ -49,29 +52,40 @@ def parse_summary_gates(stdout: str) -> list[str]:
     return gates
 
 
-def extract_ci_gates_for_jobs(workflow_text: str) -> dict[str, set[str]]:
-    """Extract gate names passed to `sh scripts/ci-gates.sh ...` per job in ci.yml."""
-    per_job: dict[str, set[str]] = {}
+def split_workflow_jobs(workflow_text: str) -> dict[str, list[str]]:
+    """Return {job_name: lines} for each top-level job under `jobs:`."""
+    jobs: dict[str, list[str]] = {}
     current_job: str | None = None
-    lines = workflow_text.splitlines()
-    i = 0
-    while i < len(lines):
-        line = lines[i]
+    for line in workflow_text.splitlines():
         m = re.match(r"^  ([a-zA-Z0-9_-]+):\s*$", line)
         if m:
             current_job = m.group(1)
-        if current_job and "sh scripts/ci-gates.sh" in line:
-            parts = [line.split("sh scripts/ci-gates.sh", 1)[1].strip()]
-            while parts[-1].endswith("\\") and i + 1 < len(lines):
-                parts[-1] = parts[-1][:-1].strip()
-                i += 1
-                parts.append(lines[i].strip())
-            tokens = " ".join(parts).split()
-            gates: set[str] = set()
-            for tok in tokens:
-                gates.update(g for g in tok.split(",") if g)
-            per_job.setdefault(current_job, set()).update(gates)
-        i += 1
+            jobs[current_job] = []
+            continue
+        if current_job is not None:
+            jobs[current_job].append(line)
+    return jobs
+
+
+def extract_ci_gates_for_jobs(workflow_text: str) -> dict[str, set[str]]:
+    """Extract gate names passed to `sh scripts/ci-gates.sh ...` per job in ci.yml."""
+    per_job: dict[str, set[str]] = {}
+    for job_name, lines in split_workflow_jobs(workflow_text).items():
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if "sh scripts/ci-gates.sh" in line:
+                parts = [line.split("sh scripts/ci-gates.sh", 1)[1].strip()]
+                while parts[-1].endswith("\\") and i + 1 < len(lines):
+                    parts[-1] = parts[-1][:-1].strip()
+                    i += 1
+                    parts.append(lines[i].strip())
+                tokens = " ".join(parts).split()
+                gates: set[str] = set()
+                for tok in tokens:
+                    gates.update(g for g in tok.split(",") if g)
+                per_job.setdefault(job_name, set()).update(gates)
+            i += 1
     return per_job
 
 
@@ -217,7 +231,7 @@ class CiGatesTests(unittest.TestCase):
                 res_fail.stdout.index("::group::clippy (FAIL: exit 7,"),
             )
 
-    def test_split_lint_hooks_are_all_covered_across_lint_and_check(self) -> None:
+    def test_split_lint_hooks_are_all_covered_across_lint_markdown_and_check(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
             root = Path(td)
             fake_bin = root / "bin"
@@ -250,11 +264,11 @@ class CiGatesTests(unittest.TestCase):
             tokens = cmd_args.split()
             md_hooks = set(tokens[tokens.index("--all-files") + 1 :])
 
-            # Verify ci.yml actually schedules lint-markdownlint, lint-other, and every
-            # remaining skipped hook in `check`, and that every hook exists in .pre-commit-config.yaml.
+            # Verify ci.yml schedules lint-other in `lint`, lint-markdownlint in `markdown`,
+            # and every remaining skipped hook in `check`.
             ci_jobs = extract_ci_gates_for_jobs(CI_WORKFLOW.read_text(encoding="utf-8"))
-            self.assertIn("lint-markdownlint", ci_jobs.get("lint", set()))
             self.assertIn("lint-other", ci_jobs.get("lint", set()))
+            self.assertIn("lint-markdownlint", ci_jobs.get("markdown", set()))
 
             precommit_entries = extract_precommit_hook_entries(PRECOMMIT_CFG.read_text(encoding="utf-8"))
             check_gates = ci_jobs.get("check", set())
@@ -272,6 +286,71 @@ class CiGatesTests(unittest.TestCase):
                 self.assertIn(hook, precommit_entries, f"hook '{hook}' missing from .pre-commit-config.yaml")
 
             self.assertEqual(md_hooks | covered_in_check, skipped)
+
+    def test_every_pyproject_recipe_is_covered_by_ci(self) -> None:
+        py = tomllib.loads(PYPROJECT_TOML.read_text(encoding="utf-8"))
+        recipes: list[str] = py["tool"]["biscuit-games-tooling"]["recipes"]
+
+        workflow_text = CI_WORKFLOW.read_text(encoding="utf-8")
+        job_lines = split_workflow_jobs(workflow_text)
+        ci_gates = extract_ci_gates_for_jobs(workflow_text)
+        required_jobs = ("check", "lint", "markdown")
+        all_ci_gates = set().union(*(ci_gates.get(j, set()) for j in required_jobs))
+
+        # Direct `just <recipe>` steps in required jobs (e.g. check-clean).
+        direct_steps: dict[str, set[str]] = {}
+        for job_name in required_jobs:
+            text = "\n".join(job_lines.get(job_name, []))
+            direct_steps[job_name] = set(re.findall(r"\bjust\s+([a-zA-Z0-9_-]+)", text))
+
+        # Hooks actually executed by CI: all hooks in .pre-commit-config.yaml minus
+        # LINT_SKIP_HOOKS, plus the hook run by lint-markdownlint in `markdown`.
+        all_hooks = set(extract_precommit_hook_entries(PRECOMMIT_CFG.read_text(encoding="utf-8")))
+        gates_src = GATES_SCRIPT.read_text(encoding="utf-8")
+        m_md = re.search(r"^LINT_MARKDOWNLINT_HOOK='([^']+)'", gates_src, re.MULTILINE)
+        m_chk = re.search(r"^LINT_CHECK_HOOKS='([^']+)'", gates_src, re.MULTILINE)
+        self.assertIsNotNone(m_md)
+        self.assertIsNotNone(m_chk)
+        md_hook = m_md.group(1) if m_md else ""
+        skipped_in_lint_other = {md_hook} | set((m_chk.group(1) if m_chk else "").split(","))
+        hooks_run_in_ci = (all_hooks - skipped_in_lint_other) | (
+            {md_hook} if "lint-markdownlint" in ci_gates.get("markdown", set()) else set()
+        )
+
+        # Explicit coverage rules for recipes run via another gate, hook, or named step.
+        indirect_hooks: dict[str, set[str]] = {
+            "toml-check": {"toml-check"},
+            "check-docs": {"markdownlint-cli2", "typos", "lychee", "validate-docs", "diagrams"},
+            "check-agents": {"validate-agents"},
+            "check-specs": {"check-specs"},
+            "analyse-specs": {"analyse-specs"},
+        }
+
+        for recipe in recipes:
+            with self.subTest(recipe=recipe):
+                if recipe == "check-toolchain":
+                    self.assertIn("sh scripts/ci-toolchain.sh verify", "\n".join(job_lines["check"]))
+                    self.assertIn("just check-toolchain", TOOLCHAIN_SCRIPT.read_text(encoding="utf-8"))
+                elif recipe == "lint":
+                    self.assertIn("lint-other", ci_gates.get("lint", set()))
+                    self.assertIn("lint-markdownlint", ci_gates.get("markdown", set()))
+                elif recipe == "test-doc":
+                    self.assertIn("test", ci_gates.get("check", set()))
+                    self.assertIn("cargo test --doc", JUSTFILE.read_text(encoding="utf-8"))
+                elif recipe in indirect_hooks:
+                    self.assertTrue(
+                        indirect_hooks[recipe].issubset(hooks_run_in_ci),
+                        f"recipe '{recipe}' missing hook(s): {sorted(indirect_hooks[recipe] - hooks_run_in_ci)}",
+                    )
+                    if recipe == "check-agents":
+                        self.assertIn("script-tests", ci_gates.get("markdown", set()))
+                else:
+                    covered = recipe in all_ci_gates or any(recipe in direct_steps[j] for j in required_jobs)
+                    self.assertTrue(covered, f"pyproject.toml recipe '{recipe}' is not run by CI")
+
+        # `check-clean` is appended after `recipes` by `just check` and must run in each gate job.
+        for job_name in required_jobs:
+            self.assertIn("check-clean", direct_steps[job_name], f"job '{job_name}' missing `just check-clean`")
 
     def test_verify_toolchain_refuses_deletion_outside_github_actions_and_repairs_in_ci(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
