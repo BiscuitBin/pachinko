@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
 
 # Read-only: nothing here publishes, comments or writes a check of its own.
-# Only `check` adds `actions: read` so its final step can poll sibling jobs
-# in the same run attempt; no other job gets `actions: read`.
+# The token each step is minted with can do no more than clone this
+# repository, which is what a gate needs and all it needs.
 permissions:
   contents: read
 
@@ -29,46 +29,104 @@ env:
   CARGO_NET_RETRY: '10'
   RUST_BACKTRACE: '1'
 
-# Three gate runners start together with no `needs` and no separate aggregator
-# job: `image`, `lint`, and `check`. `check` is the sole required check
-# (decisions 0028 and 0042); after its own Rust gates pass, it polls the GitHub
-# Actions attempt jobs API until every sibling gate job succeeds, failing
-# closed otherwise.
+# Ubuntu only: the crates are pure computation with eol=lf forced by
+# .gitattributes and rustfmt, so a second operating system would prove
+# nothing the first does not. `check`, last, is the one required check; the
+# gate jobs are its `needs`, so no name carries a slash or a space.
 jobs:
-  image:
-    name: image
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: rust
+          hooks: 'false'
+      # One recipe per step, in the gate's order, so a failure names itself
+      # in the step list. `fmt-check`, `toml-check` and `deps-unused` are hooks
+      # that `lint` runs. `check-toolchain` first: it proves the runner's
+      # cargo is rustup's proxy on the pinned release before anything builds.
+      - run: just check-toolchain
+      - run: just lock-check
+      - run: just clippy
+      - run: just metrics
+      - run: just effects
+      - run: just features
+      - run: just test
+      - run: just test-doc-default
+      - run: just snapshots-check
+      - run: just doc
+      - run: just public-api
+      # Licences, bans and sources are answerable from the registry index
+      # `just sync` fetched. Advisories are audit.yml's, because they need the
+      # RustSec database over the network.
+      - run: just deny
+      # Last in every gate job that runs recipes, as in `just check`: a recipe
+      # that rewrites a tracked file or leaves an untracked one fails here, not
+      # only locally. `image` runs no recipe and has no setup, so none.
+      - run: just check-clean
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: coverage
+          hooks: 'false'
+      - run: just coverage
+      # Only after the floor passed: the recipe writes lcov.info in its last
+      # line, so an upload on failure would fail a second time for the
+      # missing file. Seven days is long enough to read a number into a
+      # review; nothing downstream consumes it yet.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov
+          path: target/llvm-cov/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+      - run: just check-clean
+
+  lint:
+    name: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: lint
+      # Every hook, which includes the documentation, specification, TOML,
+      # format, unused-dependency and Python style checks.
+      - run: exit 1
+      - run: just lint
+      # For the script unit tests; its other half is also a hook.
+      - run: just check-agents
+      - run: just check-clean
 
-      # Move Docker and containerd storage to an 8 GiB tmpfs in memory: disk
-      # writes during base-image unpack and layer creation were the slowest
-      # part of this job. If the switch fails, the job fails.
-      - name: Move Docker storage to memory
-        shell: sh
-        run: |
-          set -eu
-          sudo systemctl stop docker.socket docker containerd
-          sudo mkdir -p /mnt/docker-ram
-          sudo mount -t tmpfs -o size=8g tmpfs /mnt/docker-ram
-          sudo mkdir -p /mnt/docker-ram/docker /mnt/docker-ram/containerd
-          sudo mount --bind /mnt/docker-ram/docker /var/lib/docker
-          sudo mount --bind /mnt/docker-ram/containerd /var/lib/containerd
-          sudo systemctl start containerd docker
-
-      # Every run still builds from the Dockerfile and runs the result. Layers
-      # are reused only when their inputs are unchanged; a change under crates/
-      # rebuilds them. mode=min saves the final image's layers and not the base
-      # image: a partial match under mode=max fetched the 292 MB base from this
-      # cache, 15 to 21 seconds against 3 from Docker Hub. The scope keeps these
-      # entries apart from older mode=max ones. Only main saves, so a pull
-      # request does not pay the export time. The build record is an artefact
-      # nobody reads.
-      - name: Build container image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Layers are reused only when their inputs are unchanged. mode=min saves
+      # the final image's layers and not the base image, which came slower from
+      # this cache than from Docker Hub (decision 0042). Only main saves, so a
+      # pull request does not pay for the export.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_SUMMARY: 'false'
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
@@ -79,119 +137,26 @@ jobs:
           tags: pachinko:dev
           cache-from: type=gha,scope=image-min
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=min,scope=image-min' || '' }}
+      - run: docker run --rm pachinko:dev
 
-      - name: Smoke-test container image
-        run: docker run --rm pachinko:dev
-
-  lint:
-    name: lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      # Keep prek hook environments in memory (/dev/shm is mounted without
-      # noexec on Ubuntu runners) so unpacking many small files avoids disk I/O.
-      PREK_HOME: /dev/shm/prek
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # One archive holding ~/.pixi/bin/pixi, .pixi, and /dev/shm/prek.
-      - name: Restore lint environment
-        uses: ./.github/actions/ci-cache
-        with:
-          profile: lint
-
-      # Two parallel tracks: every hook except fmt-check and deps-unused (which
-      # run in `check` with the pinned Rust toolchain), and the repository
-      # check-script unit tests. `lint` needs no Rust toolchain and no .tools
-      # binaries (`alliumpy` comes from the pixi environment).
-      - name: Run lint and script-test gates
-        shell: sh
-        run: |
-          sh scripts/ci-gates.sh \
-            lint-no-rust \
-            script-tests
-
-      - name: Verify worktree is clean
-        run: just check-clean
-
-  check:
-    name: check
+  python:
+    name: python
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
     steps:
-      # GitHub may give the run a base change starts the merge commit from
-      # before the change, and then the jobs would test the old base
-      # (decision 0028). Fail every such run before checkout: a push, or
-      # closing and reopening, starts one on the new merge.
-      - name: Guard against base-branch change
-        if: github.event.action == 'edited' && github.event.changes.base.ref.from != ''
-        run: |
-          echo '::error::The base branch changed, and this run may still test the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
-          exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # One archive holding ~/.pixi/bin/pixi, .pixi, the pinned Rust toolchain
-      # (without share/doc and share/man, plus update-hashes), and .tools.
-      - name: Restore check environment
-        id: ci-cache
-        uses: ./.github/actions/ci-cache
+      - uses: ./.github/actions/setup
         with:
-          profile: check
+          cache-key: python
+          hooks: 'false'
+      - run: just check-toolchain
+      # `py-lint` and `py-typecheck` are hooks that `lint` runs.
+      - run: just py-test
+      - run: just check-clean
 
-      # rust-cache and cargo fetch run only while Cargo.lock has an external crate
-      # (`source =`). Coverage's target/llvm-cov-target is deleted once lcov.info
-      # is written, so rust-cache never saves an instrumented build.
-      - if: steps.ci-cache.outputs.has-external-crates == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: rust
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-bin: false
-
-      - name: Fetch Cargo dependencies
-        if: steps.ci-cache.outputs.has-external-crates == 'true'
-        run: cargo fetch --locked
-
-      # Four parallel tracks on one runner: shared-target Rust checks,
-      # isolated-target checks (effects, public-api), coverage and then the
-      # Python wheel and its tests (which compile Rust, so they cannot run in
-      # `lint`), and fast metadata and format checks (including fmt-check and
-      # deps-unused, which `lint` skips so it needs no Rust toolchain).
-      - name: Run Rust gates
-        shell: sh
-        run: |
-          sh scripts/ci-gates.sh \
-            clippy,features,test,test-doc-default,snapshots-check,doc \
-            effects,public-api \
-            coverage,py-test \
-            fmt-check,deps-unused,lock-check,metrics,deny
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lcov
-          path: target/llvm-cov/lcov.info
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Verify worktree is clean
-        run: just check-clean
-
-      # Last: poll this run attempt's jobs until `lint`, `image`, and any other
-      # non-exempt gate job succeed. Token is scoped to this step.
-      - name: Wait for sibling CI jobs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python -B scripts/wait_ci_jobs.py
-
-  # Advisory before 1.0; independent of the required check job.
+  # Advisory before 1.0; independent of the required check aggregate.
   semver:
     name: semver
     if: github.event_name == 'pull_request'
@@ -206,3 +171,37 @@ jobs:
         with:
           cache-key: semver
       - run: just semver
+
+  # The one required check (decision 0028). It needs every
+  # gate job and fails if a pull request's base branch changed or if any gate
+  # job (`rust`, `coverage`, `lint`, `image`, `python`) did not succeed.
+  # Branch protection names `check` alone and never changes when a job is added,
+  # renamed or moved into a reusable workflow: a new gate job both joins `needs`
+  # here and adds its own `!= 'success'` line below. `if: always()` makes it
+  # report on a failure instead of being skipped, so the step checks each needed
+  # job's result by name. No checkout, no setup action, and no `${{ }}` inside a
+  # shell line.
+  check:
+    name: check
+    needs: [rust, coverage, lint, image, python]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # GitHub may give the run a base change starts the merge commit from
+      # before the change, and then the jobs above test the old base
+      # (decision 0028). Fail every such run: a push, or closing and reopening,
+      # starts one on the new merge. Running this one again does not.
+      - if: github.event.action == 'edited' && github.event.changes.base.ref.from != ''
+        run: |
+          echo '::error::The base branch changed, and this run may still test the merge with the old one. Push a commit, or close and reopen the pull request, to test against the new base.'
+          exit 1
+      - if: >-
+          ${{
+          needs.rust.result != 'success' ||
+          needs.coverage.result != 'success' ||
+          needs.lint.result != 'success' ||
+          needs.image.result != 'success' ||
+          needs.python.result != 'success'
+          }}
+        run: exit 1
