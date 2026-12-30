@@ -82,7 +82,7 @@ normalisation. They forbid empty, `.` or `..` segments and NUL, CR or LF
 [decision 0030](../decisions/0030-record-names-and-put-route.md) for the order in which
 name checks report broken rules.
 
-### Names in the `PUT` path
+### Names in the PUT path
 
 | Path after `/records/` | `pocket_key` | `record_key` |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ name checks report broken rules.
 - `PUT /records` with no slash answers `405`; `PUT /records/` answers `400` after
   checks 1 and 2.
 
-## `trace_context`
+## Trace context
 
 Optional per-version JSON object `{"traceparent": "...", "tracestate": "..."}` on both
 publish routes.
@@ -114,17 +114,18 @@ publish routes.
 
 - The service never parses W3C syntax and returns values byte for byte. It omits absent
   `tracestate` instead of `null`, so callers can republish returned objects unchanged.
-- Shape fails at check 2; bounds fail at check 7. Limits are fixed with no flag,
-  counting toward `--max-body-bytes` outside `--max-payload-bytes`.
+- Shape fails at check 2; bounds fail at check 7. No flag changes these limits.
+  `trace_context` counts toward `--max-body-bytes`, and does not count toward
+  `--max-payload-bytes`.
 - The service ignores inbound HTTP `traceparent`, `tracestate` and `baggage` headers.
 - A publish without `trace_context` carries none and never inherits
   ([specification](../specs/pachinko.allium)).
 - Values may fail W3C parsing in consumers. Treat failure as no origin, never fall back
   to the current span, and attach origins as span links instead of parents
   ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)).
-- On batch spans, merge two links only when origin and per-row attributes match, and cap
-  at the SDK limit with total and dropped counts. Each record's own span carries at most
-  one origin link.
+- On a batch span, merge two links only when their origin and per-row attributes are
+  identical. Cap batch links at the SDK limit with total and dropped counts, and put at
+  most one origin link on a record's own span.
 
 ## Order of checks
 
