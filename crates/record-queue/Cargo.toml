@@ -25,12 +25,8 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 targets = ["x86_64-unknown-linux-gnu"]
 
-[package.metadata.release]
-tag-prefix = "record-queue-"
-pre-release-replacements = [
-  { file = "../../CHANGELOG.md", search = "(?m)^## record-queue \\[Unreleased\\]\\[record-queue-unreleased\\]\n", replace = "## record-queue [Unreleased][record-queue-unreleased]\n\n## record-queue [{{version}}][record-queue-{{version}}] - {{date}}\n", exactly = 1 },
-  { file = "../../CHANGELOG.md", search = "(?m)^\\[record-queue-unreleased\\]: .*", replace = "[record-queue-unreleased]: {{repository}}/compare/record-queue-v{{version}}...HEAD\n[record-queue-{{version}}]: {{repository}}/releases/tag/record-queue-v{{version}}", exactly = 1 },
-]
+# Releases are deferred until the final crate name is chosen and wired into
+# `.github/workflows/release.yml` (decision 0041).
 
 # Reserved for the crate's test-only inspection seam; nothing uses it yet.
 [features]

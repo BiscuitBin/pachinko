@@ -1,12 +1,13 @@
 """Smoke tests for the `record_queue` Python bindings."""
 
+import importlib.metadata
+
 import record_queue
 
 
-def test_version_is_non_empty_string() -> None:
-    ver = record_queue.version()
-    assert isinstance(ver, str)
-    assert ver != ""
+def test_version_matches_package_metadata() -> None:
+    expected = importlib.metadata.version("record-queue")
+    assert record_queue.version() == expected
 
 
 def test_public_exports_exist() -> None:

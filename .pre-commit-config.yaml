@@ -91,6 +91,13 @@ repos:
         args: [--multiline]
         files: ^crates/.*\.rs$
 
+      - id: no-expect-unsafe-code
+        name: No expect(unsafe_code) (hand-written unsafe stays banned)
+        entry: '^\s*#!?\[\s*(?:cfg_attr\s*\([^]]*,\s*)?expect\s*\([^]]*\bunsafe_code\b'
+        language: pygrep
+        args: [--multiline]
+        files: ^crates/.*\.rs$
+
       - id: thiserror-error-enum
         name: No hand-written Error impl (derive thiserror::Error on an enum)
         entry: '^\s*impl\b[^;{]*\b\w*Error\s+for\b'

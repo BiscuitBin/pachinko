@@ -208,14 +208,16 @@ test-doc-default:
             *'libpachinko feature "testing"'*) printf '%s\n' "$package: its doctest build enables libpachinko's testing feature" >&2; exit 1 ;;
         esac
     done
-    rq_tree=$(cargo tree --edges features --package record-queue --invert record-queue --locked --offline)
-    case $rq_tree in
-        *'record-queue v'*) ;;
-        *) printf '%s\n' "record-queue: cargo tree does not list record-queue" >&2; exit 1 ;;
-    esac
-    case $rq_tree in
-        *'record-queue feature "testing"'*) printf '%s\n' "record-queue: its doctest build enables record-queue's testing feature" >&2; exit 1 ;;
-    esac
+    for package in record-queue record-queue-py; do
+        rq_tree=$(cargo tree --edges features --package "$package" --invert record-queue --locked --offline)
+        case $rq_tree in
+            *'record-queue v'*) ;;
+            *) printf '%s\n' "$package: cargo tree does not list record-queue" >&2; exit 1 ;;
+        esac
+        case $rq_tree in
+            *'record-queue feature "testing"'*) printf '%s\n' "$package: its default build enables record-queue's testing feature" >&2; exit 1 ;;
+        esac
+    done
     cargo test --doc --package libpachinko --locked
     cargo test --doc --package pachinko --locked
     cargo test --doc --package record-queue --locked
@@ -480,8 +482,8 @@ audit: _env
 # doc example catches would be reported missed. Exit 2 means a mutant survived.
 [group('report')]
 [doc('Run mutation tests into mutants.out/ (slow; exits 2 if any survive)')]
-mutants *args:
-    cargo mutants --workspace --all-features --gitignore=true --cargo-arg=--locked "$@"
+mutants *args: _env
+    LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" cargo mutants --workspace --all-features --gitignore=true --cargo-arg=--locked "$@"
 
 [group('gate')]
 [doc('Check for unused crate dependencies with cargo-shear')]
@@ -614,7 +616,7 @@ py-typecheck: _env
 [group('gate')]
 [doc('Build Python bindings offline and run pytest suite')]
 py-test: lock-check py-build
-    PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir=target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests
+    PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir={{justfile_directory()}}/target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests
 
 # --------------------------------------------------------------- aggregate ---
 

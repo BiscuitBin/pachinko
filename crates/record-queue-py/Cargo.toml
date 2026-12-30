@@ -30,10 +30,12 @@ record-queue = { path = "../record-queue", version = "0.1.0" }
 # and llvm-cov without enabling auto-initialize in the shipped extension module.
 pyo3 = { workspace = true, features = ["auto-initialize"] }
 
-# Mirrors [workspace.lints] from the root Cargo.toml with one deliberate
-# exception: `unsafe_code = "deny"` instead of `"forbid"`. PyO3 proc-macro
-# expansions emit `#[allow(unsafe_code)]` for CPython FFI, which fails to
-# compile under `forbid`; `deny` still rejects any hand-written `unsafe` here.
+# Mirrors [workspace.lints] from the root Cargo.toml (verified by
+# `scripts/check_manifests.py`) with one deliberate exception:
+# `unsafe_code = "deny"` instead of `"forbid"`. PyO3 proc-macro expansions emit
+# `#[allow(unsafe_code)]` for CPython FFI, which fails to compile under
+# `forbid`; `deny`, together with the `no-allow-attributes` and
+# `no-expect-unsafe-code` hooks, still blocks hand-written `unsafe` here.
 [lints.rust]
 unsafe_code = "deny"
 non_ascii_idents = "forbid"

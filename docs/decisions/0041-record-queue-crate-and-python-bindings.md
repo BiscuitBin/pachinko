@@ -38,22 +38,27 @@ flowchart LR
 
 - **`crates/record-queue`**: pure `std` library crate inheriting workspace lints
   (`unsafe_code = "forbid"`). Held to `just effects`, `just public-api`, `just metrics`,
-  `just test-doc-default`, and `just coverage`. Depends on no sibling crate.
+  `just test-doc-default`, and `just coverage`. Depends on no sibling crate. Releases are
+  deferred until the final crate name is settled and added to `.github/workflows/release.yml`,
+  and effect-trait ownership (such as a clock or a dedicated leaf effects crate) is tracked
+  in `.scratch/tickets/T91-record-queue-effect-traits.md` before queue code is written.
 - **`crates/record-queue/specs/`**: isolated Allium 3 specifications describing the
   single-pocket queue at its own level of abstraction, verified by `just check-specs`
   alongside `docs/specs/`.
 - **`crates/record-queue-py`**: thin PyO3 binding crate (`cdylib` and `rlib`) with a mixed
   Python package (`python/record_queue/`), PEP 484 stubs (`_native.pyi`), `py.typed`, and
-  `pytest` tests. Mirrors workspace lints with `unsafe_code = "deny"` so PyO3 macro
-  expansions compile while hand-written `unsafe` stays denied. Enables
-  `pyo3/extension-module` only in `crates/record-queue-py/pyproject.toml` for `maturin`
-  wheel builds, while `Justfile` test and coverage recipes expose `.pixi`'s `libpython`
-  for Rust unit tests.
+  `pytest` tests. Mirrors workspace lints (checked for drift by `scripts/check_manifests.py`)
+  with `unsafe_code = "deny"` so PyO3 macro expansions compile while `deny`,
+  `no-allow-attributes`, and `no-expect-unsafe-code` together block hand-written `unsafe`.
+  Enables `pyo3/extension-module` only in `crates/record-queue-py/pyproject.toml` for
+  `maturin` wheel builds, while `Justfile` test, coverage, snapshot, and mutation recipes
+  expose `.pixi`'s `libpython` for Rust unit tests.
 - **Python tooling and gates**: pin `maturin`, `pytest`, `ruff`, and `ty` in
   [`pyproject.toml`](../../pyproject.toml) and `pixi.lock` ([decision 0011](0011-tool-manager.md)).
-  Build wheels offline into `target/wheels/` and unpack into `target/py-site/` so nothing
-  is written inside `crates/` and `just check-clean` stays green. Add `py-lint`,
-  `py-typecheck`, and `py-test` to `just check` and CI.
+  Build wheels offline into `target/wheels/` and unpack into `target/py-site/` (with
+  `pytest` and `ruff` caches directed under root `target/`) so nothing is written inside
+  `crates/` and `just check-clean` stays green. Add `py-lint`, `py-typecheck`, and
+  `py-test` to `just check` and CI.
 
 ## Consequences
 
@@ -61,7 +66,8 @@ flowchart LR
 | --- | --- |
 | `record-queue` stays pure, `unsafe`-free, and independently specified | Good |
 | Interactive testing (`just py-shell`) and automated Python checks work offline with a clean worktree | Good |
-| `crates/record-queue-py/Cargo.toml` mirrors workspace lints until Cargo supports per-lint overrides | Neutral |
+| `crates/record-queue-py/Cargo.toml` mirrors workspace lints, guarded against drift by `scripts/check_manifests.py` | Neutral |
 | Renaming the placeholder crates touches manifests, gate scripts, and CI together | Neutral |
 
-Revisit when the final crate name is chosen or if the Python package is published on PyPI.
+Revisit when the final crate name is chosen, when `T91` settles effect-trait ownership, or
+if the Python package is published on PyPI.
