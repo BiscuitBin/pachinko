@@ -36,7 +36,7 @@ target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Ignored by Git; never commit
 [decision 0001](../decisions/0001-library-and-service.md)).
 
 `.pixi/` and `.tools/` belong to one worktree, so each new worktree runs `just initialize`
-([`.scratch/tickets/README.md`](../../.scratch/tickets/README.md)). The `bg-*` checkers
+([`.scratch/tickets/CONVENTIONS.md`](../../.scratch/tickets/CONVENTIONS.md)). The `bg-*` checkers
 come from `biscuit-games-tooling` in [`pyproject.toml`](../../pyproject.toml), outside
 `scripts/`.
 

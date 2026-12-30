@@ -6,14 +6,8 @@
     {"path": "project/repository-map.md", "title": "Repository map", "kind": "project", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["repository_layout"], "requires": []},
     {"path": "project/terminology.md", "title": "Terminology", "kind": "project", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["project_terminology"], "requires": []},
 
-    {"path": "tutorials/first-change.md", "title": "Make your first change", "kind": "tutorial", "audience": ["contributor", "agent"], "canonical_for": ["first_change_tutorial"], "requires": []},
-
-    {"path": "how-to/develop-locally.md", "title": "Develop locally", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["local_development"], "requires": []},
-    {"path": "how-to/test-and-debug.md", "title": "Test and debug", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["test_workflow"], "requires": []},
     {"path": "how-to/work-with-the-specs.md", "title": "Work with the specifications", "kind": "how-to", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["specification_workflow"], "requires": []},
     {"path": "how-to/maintain-dependencies.md", "title": "Maintain dependencies", "kind": "how-to", "audience": ["maintainer", "agent"], "canonical_for": ["dependency_maintenance"], "requires": []},
-    {"path": "how-to/build-the-container-image.md", "title": "Build the container image", "kind": "how-to", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["container_image_workflow"], "requires": []},
-    {"path": "how-to/deploy-to-github-pages.md", "title": "Deploy to GitHub Pages", "kind": "how-to", "audience": ["maintainer", "operator", "agent"], "canonical_for": ["deployment_procedure"], "requires": []},
 
     {"path": "explanation/architecture.md", "title": "Architecture", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["system_architecture"], "requires": []},
     {"path": "explanation/tick-order.md", "title": "Tick order", "kind": "explanation", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["tick_order"], "requires": []},
@@ -29,7 +23,6 @@
     {"path": "reference/http-api.md", "title": "HTTP API", "kind": "reference", "audience": ["user", "contributor", "maintainer", "operator", "agent"], "canonical_for": ["http_api"], "requires": []},
 
     {"path": "operations/maintenance.md", "title": "Maintenance", "kind": "operations", "audience": ["maintainer", "operator", "agent"], "canonical_for": ["maintenance_routine"], "requires": []},
-    {"path": "operations/troubleshooting.md", "title": "Troubleshooting", "kind": "operations", "audience": ["contributor", "maintainer", "operator", "agent"], "canonical_for": ["troubleshooting"], "requires": []},
 
     {"path": "decisions/README.md", "title": "Architecture decisions", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_index"], "requires": []},
     {"path": "decisions/0001-library-and-service.md", "title": "Decision 0001: A library and a service in one workspace", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_library_and_service"], "requires": []},

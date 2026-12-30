@@ -13,8 +13,7 @@ starting and after each recipe; a recipe that writes files is a defect. Success 
 `All checks passed and the worktree is unchanged.`
 
 On failure, `just check` stops at the failing gate. Rerun that recipe alone and read its
-first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md) and
-[Troubleshooting](../operations/troubleshooting.md).
+first error. See [`fix-quality`](../../.agents/skills/fix-quality/SKILL.md).
 
 ## Gates in order
 

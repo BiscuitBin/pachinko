@@ -32,8 +32,7 @@ while [`Cargo.toml`](../../Cargo.toml) still lints direct printing to standard o
 standard error.
 
 Tests inject fakes through the traits and never stub a global. A stubbed global leaks
-state between tests and hides external reach
-([Test and debug](../how-to/test-and-debug.md)).
+state between tests and hides external reach.
 
 `libpachinko` uses the standard library and enforces the boundary through `just effects`
 ([decision 0008](../decisions/0008-std-library.md)).

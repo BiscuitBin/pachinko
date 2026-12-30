@@ -11,8 +11,8 @@ requires: []
 There is nothing running to operate. The library runs inside whoever calls it, the service
 binary is built and tested by the gate and packed into a container image by CI, but
 deployed nowhere, nothing accumulates between changes, and there is no on-call. The one
-thing deployed is the API reference, which a workflow publishes on every push to `main`;
-see [Deploy to GitHub Pages](../how-to/deploy-to-github-pages.md). A release adds a tag and
+thing deployed is the API reference, which a workflow publishes on every push to `main`.
+A release adds a tag and
 a GitHub Release with no binary assets, as [Cut a release](#cut-a-release) describes. What
 follows is upkeep of the pins that build and check it. The routine is the one carried from
 libpawdoku at `ccdd001`, with this repository's names.
@@ -149,6 +149,4 @@ the release workflow's `contents: write` come from that token too. Both crates a
 ## Related pages
 
 - [Maintain dependencies](../how-to/maintain-dependencies.md)
-- [Deploy to GitHub Pages](../how-to/deploy-to-github-pages.md)
-- [Troubleshooting](troubleshooting.md)
 - [Security model](../explanation/security-model.md)
