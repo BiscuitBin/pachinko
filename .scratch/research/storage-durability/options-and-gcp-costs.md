@@ -209,8 +209,8 @@ Storage billing units.
 
 - **Workload sizing (1 KiB average serialized event = payload + keys + metadata/framing):**
   - **1,000 events/s:** `0.98 MiB/s` raw write rate → **`2,506.3 GiB/mo` (`2.45 TiB/mo`)** written;
-    steady-state storage assumed at `100 GiB` in GCS (active backlog + 12-hour shed/DLQ retention
-    + DR snapshots) and `200 GiB` provisioned Hyperdisk.
+    steady-state storage assumed at `100 GiB` in GCS (active backlog, 12-hour shed/DLQ retention,
+    and DR snapshots) and `200 GiB` provisioned Hyperdisk.
   - **100,000 events/s:** `97.66 MiB/s` raw write rate → **`250,625.6 GiB/mo` (`244.75 TiB/mo`)**
     written; steady-state storage assumed at `2,048 GiB` (`2 TiB`) in GCS and `2,048 GiB`
     Hyperdisk (`10,000` IOPS, `500 MiB/s` for LSM WAL + compaction write amplification; `512 GiB`
