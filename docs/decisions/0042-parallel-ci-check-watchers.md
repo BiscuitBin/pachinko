@@ -1,12 +1,12 @@
 ---
-title: "Decision 0041: Required check runs gates and watches sibling jobs"
+title: "Decision 0042: Required check runs gates and watches sibling jobs"
 kind: "decision"
 audience: [contributor, maintainer, agent]
 canonical_for: [decision_parallel_ci_check]
 requires: []
 ---
 
-# Decision 0041: Required check runs gates and watches sibling jobs
+# Decision 0042: Required check runs gates and watches sibling jobs
 
 ## Status
 

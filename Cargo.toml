@@ -23,6 +23,10 @@ tag-message = "Release {{crate_name}} {{version}}"
 publish = false
 push = false
 
+[workspace.dependencies]
+# Python bindings for crates/record-queue-py; supports Python 3.14 (decision 0041).
+pyo3 = "0.30.1"
+
 # Every level here is `warn` so a local build never breaks mid-edit; `just clippy`
 # passes `-D warnings`, which is where a warning becomes a failure. The `forbid` and
 # `deny` entries are the exceptions, each saying why it cannot wait for the gate, and

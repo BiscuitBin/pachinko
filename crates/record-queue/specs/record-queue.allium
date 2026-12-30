@@ -1,0 +1,24 @@
+-- allium: 3
+--
+-- RecordQueue — the single-pocket record queue (placeholder name)
+--
+-- Scope
+--   The queue of records within a single pocket, described in isolation
+--   at its own level of abstraction. Behavioural rules are pending
+--   elicitation; this file reserves the module and proves the
+--   specification gate covers crates/record-queue/specs/.
+--
+-- Includes
+--   Pending elicitation.
+--
+-- Excludes
+--   - Multi-pocket scheduling, pocket order, and leases across pockets:
+--     those belong to docs/specs/pachinko.allium.
+--   - Transport, wire format, storage, and Python bindings:
+--     implementation.
+--
+-- Dependencies
+--   None.
+--
+-- Vocabulary
+--   Pending elicitation.

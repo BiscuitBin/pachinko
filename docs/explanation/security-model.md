@@ -47,7 +47,7 @@ or idle timeouts. That gap is open.
 | Workflow and job | Token permissions | Runs repository code |
 | --- | --- | --- |
 | `ci.yml` (`image`, `lint`, `semver`), `audit.yml`, `mutants.yml` | `contents: read` | Yes |
-| `ci.yml` (`check`) | `contents: read`, `actions: read` | Yes (`actions: read` is used only by the final step to poll sibling jobs in the same attempt; [decision 0041](../decisions/0041-parallel-ci-check-watchers.md)) |
+| `ci.yml` (`check`) | `contents: read`, `actions: read` | Yes (`actions: read` is used only by the final step to poll sibling jobs in the same attempt; [decision 0042](../decisions/0042-parallel-ci-check-watchers.md)) |
 | `pages.yml` build | `contents: read` | Yes |
 | `pages.yml` deploy (`main` only) | `contents: read`, `pages: write`, `id-token: write` | No, and no checkout ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)) |
 | `release.yml` default | None | No |

@@ -31,7 +31,7 @@ env:
 
 # Three gate runners start together with no `needs` and no separate aggregator
 # job: `image`, `lint`, and `check`. `check` is the sole required check
-# (decisions 0028 and 0041); after its own Rust gates pass, it polls the GitHub
+# (decisions 0028 and 0042); after its own Rust gates pass, it polls the GitHub
 # Actions attempt jobs API until every sibling gate job succeeds, failing
 # closed otherwise.
 jobs:
@@ -146,10 +146,9 @@ jobs:
         with:
           profile: check
 
-      # Skip rust-cache and cargo fetch while Cargo.lock has no external crates
-      # (`source =`); both switch on automatically when the first dependency
-      # arrives. Coverage's target/llvm-cov-target is deleted once lcov.info is
-      # written, so rust-cache never saves an instrumented build.
+      # rust-cache and cargo fetch run only while Cargo.lock has an external crate
+      # (`source =`). Coverage's target/llvm-cov-target is deleted once lcov.info
+      # is written, so rust-cache never saves an instrumented build.
       - if: steps.ci-cache.outputs.has-external-crates == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -162,16 +161,17 @@ jobs:
         run: cargo fetch --locked
 
       # Four parallel tracks on one runner: shared-target Rust checks,
-      # isolated-target checks (effects, public-api), coverage, and fast
-      # metadata/format checks (including fmt-check and deps-unused skipped by
-      # the `lint` job so `lint` needs no Rust toolchain).
+      # isolated-target checks (effects, public-api), coverage and then the
+      # Python wheel and its tests (which compile Rust, so they cannot run in
+      # `lint`), and fast metadata and format checks (including fmt-check and
+      # deps-unused, which `lint` skips so it needs no Rust toolchain).
       - name: Run Rust gates
         shell: sh
         run: |
           sh scripts/ci-gates.sh \
             clippy,features,test,test-doc-default,snapshots-check,doc \
             effects,public-api \
-            coverage \
+            coverage,py-test \
             fmt-check,deps-unused,lock-check,metrics,deny
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

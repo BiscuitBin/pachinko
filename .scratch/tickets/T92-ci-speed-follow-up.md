@@ -1,20 +1,20 @@
 ---
-id: T91
+id: T92
 title: "Research further CI speed gains"
 status: todo
 depends_on: []
 parallel_with: []
-branch: ticket/t91-ci-speed-follow-up
+branch: ticket/t92-ci-speed-follow-up
 estimated_size: M
 ---
 
-# T91: Research further CI speed gains
+# T92: Research further CI speed gains
 
 ## Context
 
 On 2026-12-29 the maintainer asked for CI to finish within 30 seconds, measured from the
 trigger to the required `check` job completing, for at least nine in ten warm runs. Decision
-0041 records the design that came out of that work: three jobs, `image`, `lint` and
+0042 records the design that came out of that work: three jobs, `image`, `lint` and
 `check`, that start together, with `check` watching the other two. The maintainer then
 chose to keep those gains and leave further research to this ticket.
 

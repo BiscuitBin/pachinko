@@ -12,16 +12,17 @@ Every page below is registered in `manifest.yml`, owns at least one topic, and i
 reachable from here. That is the whole of the arrangement; the rules behind it are in
 the documentation contract, listed under Look up.
 
-This repository is a Cargo workspace of two crates: `crates/libpachinko`, a std library
-holding one queue of pockets consumed under exclusive leases, and `crates/pachinko`, the
-service that serves it over HTTP/JSON. The handbook describes both and the machinery
-around them.
+This repository is a Cargo workspace of four crates: `crates/libpachinko` (a std library
+holding one queue of pockets consumed under exclusive leases), `crates/pachinko` (the
+service that serves it over HTTP/JSON), `crates/record-queue` (a std library for the queue
+within a single pocket, working placeholder name), and `crates/record-queue-py` (its PyO3
+Python bindings). The handbook describes them and the machinery around them.
 
-Behaviour is specified separately, in Allium, under `docs/specs/`. There is one module,
-the root [`pachinko.allium`](specs/pachinko.allium), which states the queue's entities,
-rules, surfaces and invariants; each behaviour arrives there as a specification change
-before any code implements it. That file is not part of this handbook; it is its subject. Start at
-Specifications, under Understand, to see how the two relate.
+Behaviour is specified separately, in Allium, under `docs/specs/` (the root
+[`pachinko.allium`](specs/pachinko.allium)) and `crates/record-queue/specs/` (the isolated
+specification for `record-queue`). Each behaviour arrives in its specification before any
+code implements it. Specification files are not part of this handbook; they are its
+subject. Start at Specifications, under Understand, to see how the two relate.
 
 ## Start here
 
@@ -35,7 +36,7 @@ Specifications, under Understand, to see how the two relate.
 
 ## Understand
 
-- [Architecture](explanation/architecture.md) — the two crates, which may depend on which, and where effects live.
+- [Architecture](explanation/architecture.md) — the workspace crates, which may depend on which, and where effects live.
 - [Tick order](explanation/tick-order.md) — what one tick does, in order, and what callers can see.
 - [Specifications](explanation/specifications.md) — why behaviour is written down before it is built.
 - [Prior art](explanation/prior-art.md) — the nearest queues and stores, and what each lacks.

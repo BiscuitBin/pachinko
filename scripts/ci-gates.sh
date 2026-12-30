@@ -13,7 +13,7 @@ is_known_gate() {
     case "$1" in
         lint-no-rust | script-tests | coverage | fmt-check | deps-unused | \
             lock-check | metrics | deny | clippy | features | test | test-doc-default | \
-            snapshots-check | doc | effects | public-api) return 0 ;;
+            snapshots-check | doc | effects | public-api | py-test) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -31,7 +31,7 @@ run_gate_cmd() {
             rm -rf target/llvm-cov-target
             return "$cov_rc" ;;
         fmt-check | deps-unused | lock-check | metrics | deny | clippy | features | test | \
-            test-doc-default | snapshots-check | doc | effects | public-api) just "$1" ;;
+            test-doc-default | snapshots-check | doc | effects | public-api | py-test) just "$1" ;;
         *) printf 'ci-gates: unknown gate: %s\n' "$1" >&2; return 2 ;;
     esac
 }

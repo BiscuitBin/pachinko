@@ -132,7 +132,7 @@ EXPECTED_INDIRECT_RECIPE_BODIES: dict[str, list[str]] = {
         "taplo lint",
     ],
     "test-doc": [
-        "cargo test --doc --workspace --all-features --locked",
+        'LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" cargo test --doc --workspace --all-features --locked',
     ],
     "check-docs": [
         "prek run --all-files markdownlint-cli2 typos lychee",
@@ -150,7 +150,15 @@ EXPECTED_INDIRECT_RECIPE_BODIES: dict[str, list[str]] = {
         "fmt=github",
         "fi",
         'alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/',
+        'alliumpy gate --fail-on info --fail-on-findings --format "$fmt" crates/record-queue/specs/',
         "python -B scripts/check_specs.py",
+    ],
+    "py-lint": [
+        "ruff check --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests",
+        "ruff format --check --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests",
+    ],
+    "py-typecheck": [
+        'ty check --python "$PYO3_PYTHON" --extra-search-path crates/record-queue-py/python crates/record-queue-py/python crates/record-queue-py/tests',
     ],
 }
 
@@ -359,6 +367,8 @@ class CiGatesTests(unittest.TestCase):
             "check-docs": {"markdownlint-cli2", "typos", "lychee", "validate-docs", "diagrams"},
             "check-agents": {"validate-agents"},
             "check-specs": {"check-specs"},
+            "py-lint": {"py-lint"},
+            "py-typecheck": {"py-typecheck"},
         }
         self.assertEqual(set(EXPECTED_INDIRECT_RECIPE_BODIES), set(indirect_hooks) | {"test-doc"})
 
