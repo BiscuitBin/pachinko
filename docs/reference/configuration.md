@@ -58,13 +58,13 @@ Config files explain their own keys in comments. Renovate moves most pins; see
 | Pin or setting | Edit | Keep in step |
 | --- | --- | --- |
 | Rust toolchain | `rust-toolchain.toml` | `Cargo.toml` (`rust-version`), `Dockerfile` (`FROM rust:`) |
-| pixi | `pyproject.toml` (`requires-pixi`, floor) | `.github/actions/setup/action.yml` (`pixi-version`, exact) |
-| Tools and Python | `pyproject.toml` | `pixi.lock`; `.config/nextest.toml` (nextest) |
+| pixi | `pyproject.toml` (`requires-pixi`, floor) | `.github/actions/setup/action.yml` (`pixi-version`, exact; checked by `check-pins`) |
+| Tools and Python | `pyproject.toml` | `pixi.lock`; `.config/nextest.toml` (checked by `check-pins`) |
 | Tools conda-forge lacks | `tools.txt` (binary) or `tools-source.txt` (may compile) | None |
 | Allium checker | `pyproject.toml` (`biscuit-games-tooling` tag) | `pixi.lock` |
-| Crates | `Cargo.toml` (caret range) | `Cargo.lock` |
-| Hooks | `.pre-commit-config.yaml` (`rev`) | `.pre-commit-fix.yaml` (markdownlint), `LYCHEE_VERSION` (lychee) |
-| Actions and base images | SHA or digest where used | Version comment or tag |
+| Crates | `Cargo.toml` (bare `x.y.z` + rationale comment; checked by `dependency-policy`) | `Cargo.lock` |
+| Hooks | `.pre-commit-config.yaml` (`rev`) | `.pre-commit-fix.yaml` (markdownlint), `LYCHEE_VERSION` (checked by `check-pins`) |
+| Actions and base images | 40-hex SHA or digest where used | `# v...` version comment (actions checked by `check-pins`) or tag |
 | Clippy settings | `clippy.toml` | `crates/libpachinko/clippy.toml` line for line, or gate 8 fails |
 | Complexity, nesting, length and parameter limits | `clippy.toml` | `rustqual.toml` and `crates/libpachinko/clippy.toml` |
 | Coverage floor | `Justfile` (`coverage_floor`) | None; never lower it |

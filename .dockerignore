@@ -15,10 +15,10 @@
 
 # Claude Code writes runtime state into .claude/ mid-session
 # (settings.local.json, scheduled-task locks, checkpoints, nested worktrees).
-# bg-validate-agents lists files with `git ls-files --cached --others
-# --exclude-from=.gitignore` and reports any other file under .claude/ as an
-# unexpected managed file, so everything there is ignored except the tracked
-# settings and skills. Codex writes its local settings on first use.
+# scripts/check_agents.py lists files with `git ls-files --cached --others
+# --exclude-from=.gitignore` (and checks `.claude/rules/` directly), so
+# everything under `.claude/` is ignored except the tracked settings and skills.
+# Codex writes its local settings on first use.
 .claude/*
 !.claude/settings.json
 !.claude/skills/
@@ -60,6 +60,9 @@
 # (allium-skill-reference/allium/driving-the-loop.md, section 8), which the
 # loop would otherwise append here itself.
 **/.allium-loop/
+
+# Python bytecode from repository scripts or their unit tests.
+**/__pycache__/
 
 # Git metadata and work orders under .scratch/ are not build inputs.
 **/.git
