@@ -223,8 +223,8 @@ empty and earlier lease ids are inactive.
 Shutdown can take up to twice `--shutdown-grace-ms` (10 seconds at the 5,000 ms default,
 or 1 second at `0`) plus the longest command or tick. Because `docker stop` kills a
 container after 10 seconds by default, pass a longer `-t` (or a smaller grace) so the
-container is not killed mid-join. In a container, bind `0.0.0.0` with `--listen`, because
-a published port cannot reach loopback.
+container is not killed before shutdown finishes. In a container, bind `0.0.0.0` with
+`--listen`, because a published port cannot reach loopback.
 
 ## Not exposed
 
