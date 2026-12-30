@@ -87,25 +87,46 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 
 ## Continuous integration
 
+Four gate jobs start together with no `needs`
+([decision 0040](../decisions/0040-parallel-ci-check-watchers.md)):
+
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 4 to 9, 12, 13, 15, 20 to 22, and `test` instead of `test-doc` | via `check` |
-| `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
-| `deny` | Gate 14 and `check-clean` | via `check` |
-| `documents` | `install-allium`, gate 3, gates 16 to 19, and `check-clean` | via `check` |
+| `check` | Base-change guard, gates 1, 2, 4, 6 to 9, 11 to 15, 20 to 22, `test` instead of `test-doc`, `lcov.info` upload, and the sibling-job waiter | yes, sole required check |
+| `lint` | `lint-other` (gate 3 minus `markdownlint-cli2`, `fmt-check` and `deps-unused`, which covers gates 5 and 16 to 19 except `markdownlint-cli2` and script unit tests) and `check-clean` | via `check` |
+| `markdown` | `lint-markdownlint` (`markdownlint-cli2`), script unit tests (`tests/scripts`), and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
-| `check` | Requires `rust`, `coverage`, `deny`, `documents` and `image` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |
 | `audit` | `just audit` on pull requests and weekly | no |
 | `mutants` | `just mutants` weekly | no |
 
-Changing a pull request's base branch fails `check` until you push, or close and reopen
-([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
+`check` runs its own gates first, uploads `lcov.info`, runs `just check-clean`, and then
+runs [`scripts/wait_ci_jobs.py`](../../scripts/wait_ci_jobs.py). That script polls this run
+attempt's jobs from the GitHub Actions API and fails closed unless `lint`, `markdown`,
+`image`, and every other job in the attempt except `check` and `semver` finish with
+conclusion `success`. Any other conclusion fails at once; API errors, truncated pages,
+wrong attempt numbers, or missing jobs retry until the deadline and then fail.
+
+CI splits gate 3 (`just lint`) across three jobs so neither `lint` nor `markdown` needs a
+Rust toolchain and `markdownlint-cli2` runs on its own runner. `lint` runs `just lint` with
+`PREK_SKIP` set to `markdownlint-cli2,fmt-check,deps-unused`; `markdown` runs
+`markdownlint-cli2` (tracked pass, because a fresh CI checkout has no untracked files and
+`check-clean` proves it) alongside the `tests/scripts` unit tests; `check` runs
+`just fmt-check` and `just deps-unused`. One list in
+[`scripts/ci-gates.sh`](../../scripts/ci-gates.sh) owns the skipped hooks, and
+[`tests/scripts/test_ci_gates.py`](../../tests/scripts/test_ci_gates.py) verifies that no
+hook is skipped without another CI job running it.
+
+Changing a pull request's base branch fails `check` before checkout until you push, or
+close and reopen ([decision 0028](../decisions/0028-ci-quint-exempt-paths.md)).
 
 ## Adding a gate
 
-CI lists recipes manually, so omitted gates run locally only. To add one:
+Every recipe listed under `recipes` in [`pyproject.toml`](../../pyproject.toml) must run in
+CI; [`tests/scripts/test_ci_gates.py`](../../tests/scripts/test_ci_gates.py) fails
+`script-tests` if a recipe is forgotten. To add a gate:
 
 1. Add the recipe to [`Justfile`](../../Justfile).
 2. Add it to `recipes` in [`pyproject.toml`](../../pyproject.toml).
-3. Add a step to [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+3. Add it to a gate track in [`scripts/ci-gates.sh`](../../scripts/ci-gates.sh) and
+   [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (or as a named step there).

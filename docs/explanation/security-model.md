@@ -46,15 +46,17 @@ or idle timeouts. That gap is open.
 
 | Workflow and job | Token permissions | Runs repository code |
 | --- | --- | --- |
-| `ci.yml`, `audit.yml`, `mutants.yml` | `contents: read` | Yes |
+| `ci.yml` (`image`, `lint`, `markdown`, `semver`), `audit.yml`, `mutants.yml` | `contents: read` | Yes |
+| `ci.yml` (`check`) | `contents: read`, `actions: read` | Yes (`actions: read` is used only by the final step to poll sibling jobs in the same attempt; [decision 0040](../decisions/0040-parallel-ci-check-watchers.md)) |
 | `pages.yml` build | `contents: read` | Yes |
 | `pages.yml` deploy (`main` only) | `contents: read`, `pages: write`, `id-token: write` | No, and no checkout ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)) |
 | `release.yml` default | None | No |
 | `release.yml` verify | `contents: read` | Yes (`just check`) |
 | `release.yml` publish (`release` environment) | `contents: write` | Checks out verified commit; no build tool ([decision 0016](../decisions/0016-release-process.md)) |
 
-The release publish job fetches the tag again and refuses to publish if it moved since
-`verify` ran.
+The `check` job passes its token only to the `install-tools` cache-miss step and to its
+final `scripts/wait_ci_jobs.py` step; no other CI job receives `actions: read`. The release
+publish job fetches the tag again and refuses to publish if it moved since `verify` ran.
 
 ## Supply chain and build limits
 
