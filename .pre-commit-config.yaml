@@ -105,37 +105,24 @@ repos:
         files: ^docs/specs/.*\.allium$
 
       # The specifications, which outrank the code, held to the same standard as
-      # the two contracts above. Both need the pinned binary in the gitignored
-      # .tools/bin, so a worktree that has never run `just initialize` fails here
-      # until `just initialize` puts one there. That is deliberate: a gate
-      # that skips itself when its tool is absent asserts nothing.
+      # the two contracts above. `check-specs` runs `just check-specs` through
+      # pixi so the gate flags live only in the Justfile and a git hook gets the
+      # worktree's pixi environment on PATH. `--frozen` stops `pixi run` from
+      # rewriting `pixi.lock` during a commit; pixi resolves the manifest upward
+      # from the hook's working directory, so the committing worktree's own
+      # environment is used. `validate-docs` runs through pixi for the same
+      # reason (`just check-docs` runs prek inside prek).
       #
-      # The three script hooks (`validate-docs`, `check-specs`, `analyse-specs`)
-      # run through pixi as their activator, because a git hook does not inherit
-      # the Justfile's PATH and the recipe that could provide it (check-docs)
-      # runs prek inside prek.
-      # `--frozen` because a bare `pixi run` may rewrite pixi.lock from inside a
-      # commit; pixi resolves the manifest upward from the hook's working
-      # directory, so the environment used is the committing worktree's own.
-      #
-      # The pin itself is a trigger, because a waiver is only ever valid against
-      # the version it was verified on: the allium version lives in the
-      # biscuit-games-tooling package, and the package version is the pin in
-      # pyproject.toml, which is also the pixi manifest, so any pin edit in that
-      # file now fires these hooks. Accepted.
+      # `pyproject.toml`, `pixi.lock`, and `scripts/check_specs.py` are triggers
+      # beside `docs/specs/`: `alliumpy` is pinned in `pyproject.toml` and
+      # `pixi.lock`, and `scripts/check_specs.py` checks waivers and config
+      # references, so edits to any of them rerun the specification gate.
       - id: check-specs
-        name: Specification diagnostics
-        entry: pixi run --frozen bg-run-allium check
+        name: Specification checks
+        entry: pixi run --frozen just check-specs
         language: system
         pass_filenames: false
-        files: ^(docs/specs/|pyproject\.toml$)
-
-      - id: analyse-specs
-        name: Specification analysis
-        entry: pixi run --frozen bg-run-allium analyse
-        language: system
-        pass_filenames: false
-        files: ^(docs/specs/|pyproject\.toml$)
+        files: ^(docs/specs/|pyproject\.toml$|pixi\.lock$|scripts/check_specs\.py$)
 
   - repo: builtin
     hooks:

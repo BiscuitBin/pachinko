@@ -28,7 +28,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: release-verify
-      - run: just install-allium
       - run: just check
       - name: Verify tag, version, main ancestry and release notes
         id: guards

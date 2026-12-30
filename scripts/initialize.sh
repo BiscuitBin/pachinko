@@ -6,8 +6,8 @@ cd "$project_root"
 
 git rev-parse --is-inside-work-tree >/dev/null
 
-# The environment first: install-tools, install-allium and install-hooks need
-# its cargo-binstall, `bg-*` scripts and prek; the toolchain lines need only
+# The environment first: install-tools and install-hooks need its
+# cargo-binstall, `bg-*` scripts and prek; the toolchain lines need only
 # rustup. `--locked` refuses a lockfile that disagrees with `pyproject.toml`, so
 # a stale lock is fixed by `just lock` and committed, never rewritten silently by
 # a first run.
@@ -23,16 +23,9 @@ just check-toolchain
 
 # What conda-forge lacks, from `tools.txt` and `tools-source.txt` into
 # `.tools/bin` through the environment's cargo-binstall, the second list built
-# from source: one of the network downloads in the first-run path that no
-# lockfile accounts for.
+# from source: the network download in the first-run path that no lockfile
+# accounts for.
 just install-tools
-
-# Another. The Allium checker for docs/specs/, pinned and checksummed in the
-# biscuit-games-tooling package that pyproject.toml pins, landing in the
-# gitignored .tools/bin. `just check-specs` and `just analyse-specs` run it, and
-# both the hook gate and `just check` run those, so a worktree without it cannot
-# reach a green gate.
-just install-allium
 
 # `Cargo.lock` is committed and every gate passes `--locked`; this line exists
 # for a clone whose lockfile was deleted by hand.

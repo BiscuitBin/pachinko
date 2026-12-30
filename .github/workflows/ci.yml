@@ -119,13 +119,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: documents
-      # Over the network, into the gitignored .tools/bin. The checker is
-      # pinned by the tooling package, not by pixi.lock, so `just sync`
-      # deliberately does not install it and this does. Before `lint`,
-      # because the hook gate runs the specification checks. It lands in the
-      # .tools cache as a side effect; bg-install-allium version-checks and
-      # downloads only when the binary is missing or stale.
-      - run: just install-allium
       - run: just lint
       - run: just check-docs
       - run: just check-agents
@@ -134,7 +127,6 @@ jobs:
       # The same duplication as check-docs and check-agents, for the same
       # reason.
       - run: just check-specs
-      - run: just analyse-specs
       - run: just check-clean
 
   image:
