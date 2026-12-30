@@ -1,0 +1,57 @@
+"""Unit tests for `scripts/check_manifests.py`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import check_manifests  # noqa: E402
+
+
+def write(root: Path, rel: str, text: str) -> None:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def make_repo(root: Path) -> None:
+    write(root, "Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n\n[workspace.dependencies]\n# Decision 0007 note.\nserde = "1.0.219"\n')
+    write(root, "crates/libpachinko/Cargo.toml", '[package]\nname = "libpachinko"\nversion = "0.1.0"\n\n[dependencies]\nserde = { workspace = true }\n')
+    write(root, "crates/pachinko/Cargo.toml", '[package]\nname = "pachinko"\nversion = "0.1.0"\n\n[dependencies]\nlibpachinko = { path = "../libpachinko", version = "0.1.0" }\n')
+
+
+class CheckManifestsTests(unittest.TestCase):
+    def test_passing_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            make_repo(root)
+            self.assertEqual(check_manifests.check_repository(root), [])
+
+    def test_failing_cases(self) -> None:
+        cases = [
+            ("operator-in-version", "Cargo.toml", '[workspace.dependencies]\n# Note.\nserde = "^1.0.219"\n', "bare 'x.y.z'"),
+            ("short-version", "crates/pachinko/Cargo.toml", '[dependencies]\n# Note.\ntokio = "1.40"\n', "bare 'x.y.z'"),
+            ("missing-note-workspace", "Cargo.toml", '[workspace.dependencies]\nserde = "1.0.219"\n', "rationale comment"),
+            ("missing-note-crate", "crates/pachinko/Cargo.toml", '[dev-dependencies]\ninsta = "1.43.0"\n', "rationale comment"),
+            ("blank-line-breaks-note", "Cargo.toml", '[workspace.dependencies]\n# Note.\n\nserde = "1.0.219"\n', "rationale comment"),
+            ("libpachinko-depends-on-pachinko", "crates/libpachinko/Cargo.toml", '[dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("libpachinko-renamed-pachinko", "crates/libpachinko/Cargo.toml", '[dev-dependencies]\nsvc = { package = "pachinko", path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("libpachinko-target-dep-pachinko", "crates/libpachinko/Cargo.toml", '[target.\'cfg(unix)\'.dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+        ]
+        for label, rel, content, expected in cases:
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    make_repo(root)
+                    write(root, rel, content)
+                    errors = check_manifests.check_repository(root)
+                    self.assertTrue(any(expected in e for e in errors), f"{label}: {errors}")
+
+
+if __name__ == "__main__":
+    unittest.main()
