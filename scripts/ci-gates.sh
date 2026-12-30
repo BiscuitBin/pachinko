@@ -6,7 +6,7 @@
 set -eu
 
 # Single source of truth for hooks skipped by `lint-other` because they run on
-# `lint-markdownlint` (in job `lint`) or as `fmt-check` / `deps-unused` (in `check`).
+# `lint-markdownlint` (in job `markdown`) or as `fmt-check` / `deps-unused` (in `check`).
 LINT_MARKDOWNLINT_HOOK='markdownlint-cli2'
 LINT_CHECK_HOOKS='fmt-check,deps-unused'
 LINT_SKIP_HOOKS="${LINT_MARKDOWNLINT_HOOK},${LINT_CHECK_HOOKS}"

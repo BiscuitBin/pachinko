@@ -42,7 +42,8 @@ runs:
         activate-environment: true
     # prek's cache outside the workspace, so check-clean's snapshot never
     # sees it. PREK_HOME is the variable prek reads for that cache.
-    - run: echo "PREK_HOME=${{ runner.temp }}/prek" >> "$GITHUB_ENV"
+    - if: inputs.pixi-only != 'true'
+      run: echo "PREK_HOME=${{ runner.temp }}/prek" >> "$GITHUB_ENV"
       shell: bash
     # The runner image ships rustup, and rustup 1.28 or later reads
     # rust-toolchain.toml when given no toolchain, so the pin stays in one

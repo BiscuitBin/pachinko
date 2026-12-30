@@ -14,7 +14,7 @@ on:
 
 # Read-only: nothing here publishes, comments or writes a check of its own.
 # Only `check` adds `actions: read` so its final step can poll sibling jobs
-# in the same run; no other job gets `actions: read`.
+# in the same run attempt; no other job gets `actions: read`.
 permissions:
   contents: read
 
@@ -29,10 +29,11 @@ env:
   CARGO_NET_RETRY: '10'
   RUST_BACKTRACE: '1'
 
-# Three gate runners start together with no `needs` and no extra aggregator job:
-# `image`, `lint`, and `check`. `check` is the sole required check (decision
-# 0028); after its own Rust gates pass, it polls the GitHub Actions jobs API
-# until every sibling gate job in this run succeeds, failing closed otherwise.
+# Four gate runners start together with no `needs` and no separate aggregator
+# job: `image`, `lint`, `markdown`, and `check`. `check` is the sole required
+# check (decisions 0028 and 0040); after its own Rust gates pass, it polls the
+# GitHub Actions attempt jobs API until every sibling gate job succeeds,
+# failing closed otherwise.
 jobs:
   image:
     name: image
@@ -68,6 +69,10 @@ jobs:
     name: lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Keep prek hook environments in memory (/dev/shm is mounted without
+      # noexec on Ubuntu runners) so unpacking many small files avoids disk I/O.
+      PREK_HOME: /dev/shm/prek
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,30 +84,43 @@ jobs:
           cache-key: lint
           pixi-only: 'true'
 
-      # Restore the complete .tools cache (which includes allium) written by
-      # `check`. `lint` never installs Rust or saves .tools, so on a cold run
-      # it only installs allium locally.
-      - name: Restore tools cache
+      # `lint` needs only the pinned Allium binary from .tools, keyed on
+      # pixi.lock (which pins the tooling package that owns the Allium version).
+      - name: Restore Allium cache
+        id: allium-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .tools
-          key: ${{ runner.os }}-${{ runner.arch }}-tools-allium-v1-${{ hashFiles('tools.txt', 'tools-source.txt', 'pixi.lock') }}
+          path: .tools/bin/allium
+          key: ${{ runner.os }}-${{ runner.arch }}-allium-v1-${{ hashFiles('pixi.lock') }}
+
+      - name: Install Allium checker on cache miss
+        if: steps.allium-cache.outputs.cache-hit != 'true'
+        run: just install-allium
+
+      - name: Save Allium cache on miss
+        if: steps.allium-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/bin/allium
+          key: ${{ runner.os }}-${{ runner.arch }}-allium-v1-${{ hashFiles('pixi.lock') }}
 
       - name: Ensure Allium checker is present
+        if: steps.allium-cache.outputs.cache-hit == 'true'
         shell: sh
         run: '[ -x .tools/bin/allium ] || just install-allium'
 
-      # Pre-commit hook environments without PREK_HOME/cache and
-      # PREK_HOME/tools/go, which are unneeded once hooks are prepared.
+      # Pre-commit hook environments under /dev/shm/prek without cache/ and
+      # tools/go, which are unneeded once hooks are prepared. Only `lint` saves
+      # this cache; `markdown` restores the same key at the same path.
       - name: Restore prek cache
         id: prek-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ runner.temp }}/prek
-            !${{ runner.temp }}/prek/cache
-            !${{ runner.temp }}/prek/tools/go
-          key: ${{ runner.os }}-${{ runner.arch }}-prek-slim-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+            /dev/shm/prek
+            !/dev/shm/prek/cache
+            !/dev/shm/prek/tools/go
+          key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
 
       - name: Prepare and prune prek hooks on cache miss
         if: steps.prek-cache.outputs.cache-hit != 'true'
@@ -116,20 +134,55 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ runner.temp }}/prek
-            !${{ runner.temp }}/prek/cache
-            !${{ runner.temp }}/prek/tools/go
-          key: ${{ runner.os }}-${{ runner.arch }}-prek-slim-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+            /dev/shm/prek
+            !/dev/shm/prek/cache
+            !/dev/shm/prek/tools/go
+          key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
 
-      # Three parallel tracks: markdownlint-cli2 alone, the rest of `just lint`
-      # without markdownlint-cli2/fmt-check/deps-unused (the last two run in
-      # `check` with the pinned Rust toolchain), and the script unit tests.
+      # Runs every hook except markdownlint-cli2 (in `markdown`) and
+      # fmt-check/deps-unused (in `check`), so `lint` needs no Rust toolchain.
       - name: Run lint gates
+        shell: sh
+        run: sh scripts/ci-gates.sh lint-other
+
+      - name: Verify worktree is clean
+        run: just check-clean
+
+  markdown:
+    name: markdown
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Must match `lint`'s PREK_HOME path because hook environments embed it.
+      PREK_HOME: /dev/shm/prek
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pixi
+        uses: ./.github/actions/setup
+        with:
+          cache-key: markdown
+          pixi-only: 'true'
+
+      # Restores the same prek cache `lint` saves; never saves from here.
+      - name: Restore prek cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /dev/shm/prek
+            !/dev/shm/prek/cache
+            !/dev/shm/prek/tools/go
+          key: ${{ runner.os }}-${{ runner.arch }}-prek-shm-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+
+      # Dedicated runner for markdownlint-cli2 (which uses every core) alongside
+      # the repository check-script unit tests.
+      - name: Run markdown and script-test gates
         shell: sh
         run: |
           sh scripts/ci-gates.sh \
             lint-markdownlint \
-            lint-other \
             script-tests
 
       - name: Verify worktree is clean
@@ -168,10 +221,11 @@ jobs:
         shell: sh
         run: sh scripts/ci-toolchain.sh cache-env >> "$GITHUB_OUTPUT"
 
-      # Pinned Rust toolchain alone (without share/doc and share/man) plus its
-      # update-hashes metadata. Saved only after installation and verification.
-      - name: Restore Rust toolchain cache
-        id: toolchain-cache
+      # One cache holding both the pinned Rust toolchain (without share/doc and
+      # share/man, plus update-hashes) and .tools (cargo-hack, cargo-release,
+      # rustqual). Saved only after verification and install-tools succeed.
+      - name: Restore Rust toolchain and tools cache
+        id: check-tools-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -179,10 +233,11 @@ jobs:
             !${{ steps.tc-env.outputs.toolchain-dir }}/share/doc
             !${{ steps.tc-env.outputs.toolchain-dir }}/share/man
             ${{ steps.tc-env.outputs.toolchain-hash }}
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-rustup-v1-${{ hashFiles('rust-toolchain.toml') }}
+            .tools
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-check-tools-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt') }}
 
       - name: Install and prune Rust toolchain on cache miss
-        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        if: steps.check-tools-cache.outputs.cache-hit != 'true'
         shell: sh
         run: |
           just install-toolchain
@@ -192,8 +247,15 @@ jobs:
         shell: sh
         run: sh scripts/ci-toolchain.sh verify
 
-      - name: Save Rust toolchain cache on miss
-        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+      - name: Install non-conda tools on cache miss
+        if: steps.check-tools-cache.outputs.cache-hit != 'true'
+        shell: sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: just install-tools
+
+      - name: Save Rust toolchain and tools cache on miss
+        if: steps.check-tools-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -201,35 +263,8 @@ jobs:
             !${{ steps.tc-env.outputs.toolchain-dir }}/share/doc
             !${{ steps.tc-env.outputs.toolchain-dir }}/share/man
             ${{ steps.tc-env.outputs.toolchain-hash }}
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-rustup-v1-${{ hashFiles('rust-toolchain.toml') }}
-
-      # Complete .tools cache including allium (pinned via pixi.lock). Saved
-      # only after both install-tools and install-allium succeed.
-      - name: Restore tools cache
-        id: tools-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools
-          key: ${{ runner.os }}-${{ runner.arch }}-tools-allium-v1-${{ hashFiles('tools.txt', 'tools-source.txt', 'pixi.lock') }}
-
-      - name: Install non-conda tools on cache miss
-        if: steps.tools-cache.outputs.cache-hit != 'true'
-        shell: sh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: just install-tools
-
-      - name: Install Allium checker on cache miss
-        if: steps.tools-cache.outputs.cache-hit != 'true'
-        shell: sh
-        run: just install-allium
-
-      - name: Save tools cache on miss
-        if: steps.tools-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools
-          key: ${{ runner.os }}-${{ runner.arch }}-tools-allium-v1-${{ hashFiles('tools.txt', 'tools-source.txt', 'pixi.lock') }}
+            .tools
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-check-tools-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt') }}
 
       # After the toolchain, because the key hashes the rustc version. Saved
       # from main only. Coverage's target/llvm-cov-target is deleted once
@@ -266,8 +301,8 @@ jobs:
       - name: Verify worktree is clean
         run: just check-clean
 
-      # Last: poll this run's sibling jobs until `lint`, `image`, and any other
-      # non-exempt gate job succeed. Token is scoped to this step alone.
+      # Last: poll this run attempt's jobs until `lint`, `markdown`, `image`,
+      # and any other non-exempt gate job succeed. Token is scoped to this step.
       - name: Wait for sibling CI jobs
         env:
           GH_TOKEN: ${{ github.token }}
