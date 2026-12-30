@@ -59,9 +59,11 @@ The earlier, longer texts remain in Git at commit `73e7e2e`.
 ## Writing a new one
 
 Keep each record to one or two pages with four level-two sections in order: `Context`,
-`Decision`, `Status`, and `Consequences`. Prefer a Mermaid diagram or table whenever a
-visual communicates faster than prose, and state only what a developer needs today.
-Register the new file in `docs/manifest.yml` and add its row to the table above.
+`Decision`, `Status`, and `Consequences`. Use a table or a diagram whenever it says
+something faster than prose, and state only what a developer needs today. Use Mermaid for
+a short chain of boxes. Where position, time or a boundary carries the meaning, draw an
+SVG in `scripts/diagrams.py`, which gives it light and dark colours. Register the new file
+in `docs/manifest.yml` and add its row to the table above.
 
 ## Related pages
 

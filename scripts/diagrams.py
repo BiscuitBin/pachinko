@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-DECISION_0020 = DOCS / "decisions" / "0020"
+DECISIONS = DOCS / "decisions"
 TICK_ORDER = DOCS / "explanation" / "tick-order"
 
 LIGHT = {
@@ -28,10 +28,11 @@ LIGHT = {
     "bad": "#ffebe9", "accent": "#0969da",
 }
 DARK = {
-    "bg": "#0d1117", "fg": "#e6edf3", "muted": "#9198a1", "line": "#3d444d",
+    "bg": "#0d1117", "fg": "#e6edf3", "muted": "#a0a8b1", "line": "#3d444d",
     "box": "#151b23", "info": "#0c2d6b", "ok": "#0f3d1d", "warn": "#3b2e00",
     "bad": "#5d0f12", "accent": "#4493f8",
 }
+MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 
 
@@ -65,7 +66,7 @@ def style():
     ])
 
 
-def text(x, y, s, size=13, muted=False, anchor="start", bold=False, middle=False):
+def text(x, y, s, size=13, muted=False, anchor="start", bold=False, middle=False, mono=False):
     lines = str(s).split("\n")
     step = size * 1.3
     y0 = y - (len(lines) - 1) * step / 2 if middle else y
@@ -74,6 +75,8 @@ def text(x, y, s, size=13, muted=False, anchor="start", bold=False, middle=False
         attrs += ' class="muted"'
     if bold:
         attrs += ' font-weight="600"'
+    if mono:
+        attrs += f' style="font-family: {MONO}"'
     spans = "".join(
         f'<tspan x="{x:g}" dy="{step if i else 0:g}">{esc(line)}</tspan>' for i, line in enumerate(lines)
     )
@@ -86,6 +89,10 @@ def box(x, y, w, h, label="", fill="plain", size=13, bold=False, dash=False):
     if label:
         out += "\n" + text(x + w / 2, y + h / 2, label, size=size, anchor="middle", bold=bold, middle=True)
     return out
+
+
+def frame(x, y, w, h):
+    return f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="10" class="frame"/>'
 
 
 def arrow(points, accent=False, dash=False):
@@ -126,8 +133,8 @@ def svg(width, height, title, desc, body):
 
 
 def defect():
-    """Diagram A: open questions 10 and 9, under the rules before decision 0020."""
-    b = [text(130, 14, "Open question 10: one version shed twice", bold=True)]
+    """Diagram A: two defects of settling a record at once, before decision 0020."""
+    b = [text(130, 14, "One version shed twice", bold=True)]
     b += lanes([("publisher", 40), ("consumer c1", 84), ("record k", 128), ("superseded queue", 176),
                 ("dead letters", 220)], 0, 750)
     b.append(arrow([(200, 90), (200, 118)]))
@@ -147,7 +154,7 @@ def defect():
     b.append(text(130, 254, "Rank 1 ends in both shed queues.", size=12, bold=True))
 
     top = 280
-    b.append(text(130, top + 14, "Open question 9: one lease handed k twice", bold=True))
+    b.append(text(130, top + 14, "One lease handed k twice", bold=True))
     b += lanes([("publisher", 40), ("consumer c1", 84), ("record k", 128)], top, 750)
     b.append(arrow([(190, top + 90), (190, top + 118)]))
     b.append(text(198, top + 104, "pull, lease L", size=12))
@@ -165,9 +172,9 @@ def defect():
     return svg(
         760, top + 210,
         "The defect before decision 0020",
-        "Two timelines under the rules before decision 0020. Open question 10: consumer c1 pulls k at "
+        "Two timelines under the rules before decision 0020. One version shed twice: consumer c1 pulls k at "
         "rank 1; a publish of rank 2 makes Supersede shed rank 1, which c1 still holds, into the superseded "
-        "queue; c1's nack then makes rank 1 a dead letter too. Open question 9: under lease L, c1 pulls k at "
+        "queue; c1's nack then makes rank 1 a dead letter too. One lease handed k twice: under lease L, c1 pulls k at "
         "rank 1 and acks it, which removes the record; a publish of rank 2 creates a new, queued record; "
         "c1 pulls again under L and is handed k a second time.",
         b,
@@ -317,6 +324,314 @@ def positions():
         "unsettled when the lease ends, it goes to the superseded queue and k rank 2 is queued at 11, its "
         "place. If k rank 1 was acked or nacked, it is consumed or becomes a dead letter, and k rank 2 is "
         "queued at 14, where it arrived, behind b and c.",
+        b,
+    )
+
+
+def effects_boundary():
+    """Decision 0003: which crate holds the trait, the fake and the real implementation."""
+    b = [frame(16, 34, 360, 176), text(30, 52, "libpachinko: performs no effect", bold=True)]
+    b.append(box(36, 104, 120, 44, "domain code", fill="info", bold=True))
+    b.append(box(236, 104, 120, 44, "effect trait", bold=True))
+    b.append(arrow([(156, 126), (236, 126)]))
+    b.append(text(196, 114, "calls", size=12, anchor="middle"))
+    b.append(box(236, 172, 120, 28, "fake", fill="ok", size=12))
+    b.append(arrow([(296, 172), (296, 148)], dash=True))
+    b.append(text(226, 186, "tests use it", size=11, muted=True, anchor="end"))
+    b += [frame(520, 34, 224, 176), text(534, 52, "pachinko: the service", bold=True)]
+    b.append(box(556, 104, 150, 44, "real implementation", fill="warn", bold=True))
+    b.append(arrow([(556, 126), (356, 126)]))
+    b.append(text(448, 114, "implements", size=12, anchor="middle"))
+    b.append(arrow([(631, 148), (631, 236)]))
+    b.append(text(641, 176, "performs", size=12))
+    b.append(box(346, 236, 398, 30, "clock · randomness · files · network · environment · threads", size=12, dash=True))
+    return svg(
+        760, 282,
+        "The effects boundary between the two crates",
+        "The library, libpachinko, holds the domain code, the effect trait it calls, and a fake that "
+        "tests use. The service, pachinko, holds the real implementation of the trait, which is the only "
+        "code that performs the effect: the clock, randomness, files, the network, the environment or threads.",
+        b,
+    )
+
+
+def owner_task():
+    """Decision 0019: one task owns the queue."""
+    b = [box(16, 92, 112, 52, "publishers\nand consumers", size=12)]
+    b += [frame(196, 28, 548, 226), text(210, 46, "pachinko, one process", bold=True)]
+    for i in (2, 1, 0):
+        b.append(box(216 + 6 * i, 92 - 6 * i, 112, 52, "" if i else "axum handlers", size=12))
+    b.append(arrow([(128, 118), (216, 118)]))
+    b.append(text(162, 98, "HTTP/1.1\nJSON", size=11, muted=True, anchor="middle", middle=True))
+    b.append(box(478, 86, 124, 64, "owner task:\nowns the queue", fill="info", bold=True))
+    b.append(arrow([(340, 104), (478, 104)]))
+    b.append(text(409, 92, "commands (bounded)", size=12, anchor="middle"))
+    b.append(arrow([(478, 134), (328, 134)], dash=True))
+    b.append(text(409, 146, "reply", size=12, anchor="middle"))
+    b.append(text(540, 70, "one order, no mutex", size=11, muted=True, anchor="middle"))
+    b.append(box(216, 194, 112, 36, "sweep timer", fill="warn", size=12))
+    b.append(arrow([(328, 212), (540, 212), (540, 150)], accent=True))
+    b.append(text(434, 200, "tick: own lane, polled first", size=12, anchor="middle"))
+    b.append(box(650, 92, 78, 52, "records\nin memory", size=12))
+    b.append(arrow([(602, 118), (650, 118)]))
+    b.append(text(689, 166, "behind the\nPocketRecords\ntrait", size=11, muted=True, anchor="middle"))
+    return svg(
+        760, 270,
+        "One task owns the queue",
+        "Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each "
+        "handler sends a command on a bounded channel to one owner task and waits for its reply. The sweep "
+        "timer sends ticks on a lane of its own, which the owner polls first. The owner applies every command "
+        "and tick in one order, without a mutex, and keeps the records in memory behind the PocketRecords trait.",
+        b,
+    )
+
+
+def late_action():
+    """Decision 0019: a late action succeeds only if the owner applies it before the tick."""
+    b = []
+    x_grant, x_due, x_first, x_second, x_end = 150, 330, 440, 590, 744
+
+    def row(top, title):
+        b.append(text(16, top, title, bold=True))
+        b.append(f'<line x1="{x_grant}" y1="{top + 92}" x2="{x_end}" y2="{top + 92}" class="lane"/>')
+        b.append(text(16, top + 57, "the lease", size=12, muted=True))
+        b.append(text(16, top + 92, "what the owner\napplies", size=12, muted=True, middle=True))
+        b.append(box(x_grant, top + 42, x_due - x_grant, 30, "active", fill="info", size=12))
+        b.append(box(x_due, top + 42, x_first - x_due, 30, "overdue", fill="warn", size=12, dash=True))
+        b.append(f'<line x1="{x_due}" y1="{top + 30}" x2="{x_due}" y2="{top + 98}" class="edge dash"/>')
+        b.append(text(x_due, top + 22, "expires_at", size=12, muted=True, anchor="middle"))
+        for x in (x_first, x_second):
+            b.append(f'<line x1="{x}" y1="{top + 72}" x2="{x}" y2="{top + 98}" class="edge"/>')
+
+    row(16, "The late action is applied first: it succeeds")
+    b.append(box(x_first, 58, x_end - x_first, 30, "extended to a new expires_at", fill="ok", size=12))
+    b.append(text(x_first, 126, "late ack", size=12, bold=True, anchor="middle"))
+    b.append(text(x_second, 126, "tick: nothing due", size=12, anchor="middle"))
+    b.append(text(x_grant, 148, "A pull, nack or renew extends the lease too. A release ends it.", size=11, muted=True))
+    row(184, "The tick is applied first: the action is too late")
+    b.append(box(x_first, 226, x_end - x_first, 30, "ended", fill="none", size=12, dash=True))
+    b.append(text(x_first, 294, "tick: lapses it", size=12, bold=True, anchor="middle"))
+    b.append(text(x_second, 294, "late ack: LeaseNotActive", size=12, anchor="middle"))
+    b.append(text(x_grant, 316, "A pull is not refused: it starts again and claims the front pocket.", size=11, muted=True))
+    return svg(
+        760, 332,
+        "A late action against the tick",
+        "Two timelines of one lease that is past its expires_at but has not lapsed. In the first, the owner "
+        "applies a late ack before the tick: the ack succeeds and extends the lease, and the tick finds nothing "
+        "due. A pull, nack or renew extends the lease too, and a release ends it. In the second, the owner "
+        "applies the tick first: the lease lapses, and the late ack is refused with LeaseNotActive. A late pull "
+        "is not refused; it claims the front pocket as a new pull.",
+        b,
+    )
+
+
+def pocket_states():
+    """Decision 0023: a pocket has a position only while queued or leased."""
+    b = [frame(124, 34, 352, 212), text(138, 52, "has a position", bold=True)]
+    b += [frame(588, 34, 156, 212), text(602, 52, "no position", bold=True)]
+    b.append(box(146, 120, 92, 40, "queued", fill="info", bold=True))
+    b.append(box(364, 120, 92, 40, "leased", fill="info", bold=True))
+    b.append(box(618, 78, 96, 40, "idle", fill="none", bold=True))
+    b.append(box(618, 172, 96, 40, "parked", fill="none", bold=True))
+    b.append(text(16, 140, "first publish", size=12))
+    b.append(arrow([(90, 140), (146, 140)]))
+    b.append(arrow([(238, 140), (364, 140)]))
+    b.append(text(301, 129, "pull: kept", size=12, anchor="middle"))
+    b.append(arrow([(400, 120), (400, 88), (202, 88), (202, 120)]))
+    b.append(text(301, 77, "release, records left: new, at the back", size=11, anchor="middle"))
+    b.append(arrow([(400, 160), (400, 196), (202, 196), (202, 160)], accent=True))
+    b.append(text(301, 209, "lapse, records left: kept", size=11, anchor="middle"))
+    b.append(arrow([(456, 132), (618, 98)]))
+    b.append(text(482, 96, "no records left:\ncleared", size=11))
+    b.append(arrow([(456, 148), (618, 190)]))
+    b.append(text(482, 188, "lapse at the\nlimit: cleared", size=11))
+    b.append('<path d="M714 98 L730 98 L730 268 M666 212 L666 268" class="edge"/>')
+    b.append(arrow([(730, 268), (172, 268), (172, 160)]))
+    b.append(text(420, 258, "a publish revives it: new, at the back", size=11, anchor="middle"))
+    return svg(
+        760, 284,
+        "When a pocket has a position",
+        "A pocket has a position only while it is queued or leased. The first publish gives it one. A pull keeps "
+        "it. A release with records left gives it a new one at the back. A lapse with records left keeps it. A "
+        "release, or a lapse below the expiry limit, that leaves no records makes the pocket idle and clears it. "
+        "A lapse at the expiry limit parks the pocket and clears it. A publish revives an idle or parked pocket "
+        "with a new position at the back.",
+        b,
+    )
+
+
+def lease_id():
+    """Decision 0025: the 128 bits of a lease id."""
+    x0, unit = 16, 728 / 128
+    fields = [
+        (48, "Unix milliseconds: the claim's held time", "info", "48 bits"),
+        (4, "7", "plain", "4"),
+        (12, "counter", "ok", "12"),
+        (2, "", "plain", "2"),
+        (62, "counter, continued", "ok", "62"),
+    ]
+    b = [text(16, 18, "A lease id: one UUID version 7, 128 bits", bold=True)]
+    x = x0
+    for bits, label, fill, size in fields:
+        b.append(box(x, 40, bits * unit, 40, label, fill=fill, size=12))
+        b.append(text(x + bits * unit / 2, 92, size, size=11, muted=True, anchor="middle"))
+        x += bits * unit
+    ver, var = x0 + 50 * unit, x0 + 65 * unit
+    b.append(text(ver, 30, "version", size=11, muted=True, anchor="middle"))
+    b.append(text(var, 30, "variant", size=11, muted=True, anchor="middle"))
+    b.append(text(16, 132, "The 74 counter bits", bold=True))
+    b.append(text(16, 166, "new millisecond", size=12))
+    b.append(box(150, 150, 34, 32, "0", size=12))
+    b.append(box(184, 150, 420, 32, "64 random bits, drawn once when the service starts", fill="warn", size=12))
+    b.append(box(604, 150, 140, 32, "000000000", size=12))
+    b.append(text(167, 194, "guard", size=11, muted=True, anchor="middle"))
+    b.append(text(674, 194, "9 bits", size=11, muted=True, anchor="middle"))
+    b.append(text(16, 226, "same millisecond", size=12))
+    b.append(box(150, 210, 594, 32, "the last id's counter + 1", fill="ok", size=12))
+    return svg(
+        760, 258,
+        "The bits of a lease id",
+        "A lease id is a UUID version 7 of 128 bits: 48 bits of Unix milliseconds, the claim's held time; "
+        "4 version bits, 7; 12 counter bits; 2 variant bits; and 62 more counter bits. In a new millisecond the "
+        "74 counter bits start from a zero guard bit, 64 random bits drawn once when the service starts, and "
+        "nine zero bits. In the same millisecond the counter is the last id's counter plus one.",
+        b,
+    )
+
+
+def clock_reading():
+    """Decision 0026: the service's clock beside the wall clock, stepped and suspended."""
+    b = []
+
+    def axes(x, title):
+        b.append(text(x, 18, title, bold=True))
+        b.append(f'<path d="M{x} 36 L{x} 214 L{x + 344} 214" class="edge"/>')
+        b.append(text(x + 8, 42, "reading", size=11, muted=True))
+        b.append(text(x + 344, 228, "true time", size=11, muted=True, anchor="end"))
+
+    axes(16, "The wall clock is stepped")
+    b.append('<path d="M46 200 L136 155 L136 187 L236 137 L236 87 L340 35" class="edge dash"/>')
+    b.append('<path d="M46 200 L346 50" class="edge accent" stroke-width="2.4"/>')
+    b.append('<circle cx="46" cy="200" r="4" class="head accent"/>')
+    b.append(text(56, 205, "read once at start", size=11, muted=True))
+    b.append(text(162, 192, "stepped back", size=11, muted=True))
+    b.append(text(228, 84, "stepped forward", size=11, muted=True, anchor="end"))
+    axes(400, "The machine is suspended")
+    b.append('<rect x="520" y="36" width="84" height="178" class="box plain" stroke="none"/>')
+    b.append(text(562, 50, "asleep", size=11, muted=True, anchor="middle"))
+    b.append('<path d="M430 200 L730 50" class="edge dash"/>')
+    b.append('<path d="M430 200 L520 155 L604 155 L730 92" class="edge accent" stroke-width="2.4"/>')
+    b.append('<circle cx="430" cy="200" r="4" class="head accent"/>')
+    b.append(text(744, 168, "behind until a restart:\na lease lasts its\nawake time", size=11, muted=True, anchor="end"))
+    b.append('<path d="M16 252 L46 252" class="edge accent" stroke-width="2.4"/>')
+    b.append(text(54, 252, "the service's clock: wall clock at start, plus monotonic time", size=12))
+    b.append('<path d="M430 252 L460 252" class="edge dash"/>')
+    b.append(text(468, 252, "the wall clock", size=12))
+    return svg(
+        760, 268,
+        "The service's clock against the wall clock",
+        "Two charts of a clock's reading against true time. In the first, the wall clock is stepped back and "
+        "later forward; the service's clock, read from the wall clock once at start and then advanced by "
+        "monotonic time, rises steadily through both steps. In the second, the machine is suspended: the "
+        "service's clock stands still while it sleeps and stays behind until a restart, so a lease lasts its "
+        "awake time.",
+        b,
+    )
+
+
+def name_split():
+    """Decision 0030: the raw path is split at its last literal slash."""
+    b = [text(16, 18, "Split the raw path at the last literal slash, then decode", bold=True)]
+    b.append(text(16, 60, "PUT /records/", size=14, muted=True, mono=True))
+    b.append(box(130, 42, 230, 36, "", fill="info"))
+    b.append(text(245, 60, "my-bucket/2026/invoices", size=14, anchor="middle", mono=True))
+    b.append(text(374, 60, "/", size=16, anchor="middle", bold=True, mono=True))
+    b.append(box(388, 42, 130, 36, "", fill="ok"))
+    b.append(text(453, 60, "receipt.pdf", size=14, anchor="middle", mono=True))
+    b.append(text(245, 94, "pocket_key", size=12, anchor="middle", mono=True))
+    b.append(arrow([(374, 106), (374, 74)], accent=True))
+    b.append(text(374, 116, "last slash", size=11, muted=True, anchor="middle"))
+    b.append(text(453, 94, "record_key", size=12, anchor="middle", mono=True))
+    b.append('<line x1="16" y1="138" x2="744" y2="138" class="lane"/>')
+    b.append(text(16, 160, "Why not decode first: an encoded slash would move the boundary", bold=True))
+    b.append(text(16, 200, "/records/", size=14, muted=True, mono=True))
+    b.append(box(98, 182, 110, 36, "", fill="plain"))
+    b.append(text(153, 200, "a/b%2Fk", size=14, anchor="middle", mono=True))
+    b.append(arrow([(208, 192), (300, 184)]))
+    b.append(arrow([(208, 208), (300, 228)], dash=True))
+    b.append(box(300, 168, 210, 32, "refused: 400 bad_request", fill="bad", size=12))
+    b.append(text(522, 184, "what we will do", size=11, muted=True))
+    b.append(box(300, 212, 210, 32, "pocket a/b, record k", fill="none", size=12, dash=True))
+    b.append(text(522, 228, "decoded first: the wrong pocket", size=11, muted=True))
+    return svg(
+        760, 258,
+        "How a record name is split",
+        "In PUT /records/my-bucket/2026/invoices/receipt.pdf the last literal slash separates the pocket key, "
+        "my-bucket/2026/invoices, from the record key, receipt.pdf. An encoded slash, as in "
+        "/records/a/b%2Fk, is refused with 400 bad_request. Decoding first would have split it into pocket "
+        "a/b and record k, the wrong pocket.",
+        b,
+    )
+
+
+def trace_context():
+    """Decision 0033: trace context travels beside the payload, as one unit."""
+    b = [box(16, 66, 120, 52, "publisher's\norigin span", fill="info", bold=True)]
+    b.append(box(624, 66, 120, 52, "consumer's\nprocess span", fill="info", bold=True))
+    b += [frame(222, 48, 316, 88), text(380, 34, "the queue keeps one opaque unit per version", bold=True, anchor="middle")]
+    b.append(box(238, 70, 130, 44, "payload bytes"))
+    b.append(box(376, 70, 146, 44, "trace_context", fill="ok"))
+    b.append(arrow([(136, 92), (222, 92)]))
+    b.append(text(179, 80, "publish", size=12, anchor="middle"))
+    b.append(arrow([(538, 92), (624, 92)]))
+    b.append(text(581, 80, "pull", size=12, anchor="middle"))
+    b.append(text(380, 152, "checked for JSON shape, length and safe ASCII, never for W3C syntax",
+                  size=11, muted=True, anchor="middle"))
+    b.append(arrow([(684, 118), (684, 186), (76, 186), (76, 118)], accent=True, dash=True))
+    b.append(text(380, 174, "a span link, never a parent", size=12, anchor="middle"))
+    b.append(text(380, 204, "If extraction fails there is no origin: the consumer never uses its own current span instead.",
+                  size=11, muted=True, anchor="middle"))
+    return svg(
+        760, 222,
+        "Trace context travels beside the payload",
+        "A publisher sends its origin span's trace context with a version. The queue keeps the payload bytes "
+        "and the trace context as one opaque unit, checked for JSON shape, length and safe ASCII but never for "
+        "W3C syntax. A pull returns it unchanged. The consumer's process span refers back to the origin with a "
+        "span link, never as a parent. If extraction fails there is no origin, and the consumer never uses its "
+        "own current span instead.",
+        b,
+    )
+
+
+def claim_order():
+    """Decision 0038: the order pulls claim pockets, with the switch off and on."""
+    b = [text(250, 20, "claimed first", size=11, muted=True)]
+    b.append(arrow([(250, 36), (744, 36)]))
+    b.append(text(744, 20, "claimed last", size=11, muted=True, anchor="end"))
+    old = [("A · 11", "plain"), ("B · 12", "plain"), ("C · 13", "plain")]
+    n1, n2 = ("new 1 · 14", "ok"), ("new 2 · 15", "ok")
+    rows = [
+        ("new_pocket_first = false", "position alone decides", [*old, n1, n2]),
+        ("new_pocket_first = true", "new pockets go first, oldest first", [n1, n2, *old]),
+        ("then new 1 is released", "records left: fresh position, at the back", [n2, *old, ("new 1 · 16", "plain")]),
+        ("or new 1's lease lapses", "keeps its standing until it parks", [n1, n2, *old]),
+    ]
+    for r, (label, note, cells) in enumerate(rows):
+        y = 54 + r * 52
+        b.append(text(16, y + 11, label, size=12, bold=True))
+        b.append(text(16, y + 28, note, size=11, muted=True))
+        for i, (cell, fill) in enumerate(cells):
+            b.append(box(250 + i * 100, y, 94, 36, cell, fill=fill, size=12))
+    b.append(text(16, 274, "Each box is a queued pocket and its position. While new pockets keep arriving, "
+                  "A, B and C can wait without a bound.", size=11, muted=True))
+    return svg(
+        760, 290,
+        "The order pulls claim pockets",
+        "Five queued pockets: A, B and C at positions 11 to 13, then new pockets 1 and 2 at 14 and 15. With "
+        "new_pocket_first false, position alone decides: A, B, C, new 1, new 2. With it true, new pockets go "
+        "first, oldest first: new 1, new 2, A, B, C. If new 1 is then released with records left it takes a "
+        "fresh position, 16, at the back. If its lease lapses it keeps its standing at the front until it "
+        "parks. While new pockets keep arriving, A, B and C can wait without a bound.",
         b,
     )
 
@@ -504,16 +819,25 @@ TICK_TIMELINES = {
 
 
 DECISION_DIAGRAMS = {
-    "defect.svg": defect,
-    "held-record.svg": held_record,
-    "lease-end.svg": lease_end,
-    "positions.svg": positions,
+    "0003/effects-boundary.svg": effects_boundary,
+    "0019/owner-task.svg": owner_task,
+    "0019/late-action.svg": late_action,
+    "0020/defect.svg": defect,
+    "0020/held-record.svg": held_record,
+    "0020/lease-end.svg": lease_end,
+    "0020/positions.svg": positions,
+    "0023/pocket-states.svg": pocket_states,
+    "0025/lease-id.svg": lease_id,
+    "0026/clock.svg": clock_reading,
+    "0030/name-split.svg": name_split,
+    "0033/trace-context.svg": trace_context,
+    "0038/claim-order.svg": claim_order,
 }
 
 
 def diagrams():
     for name, draw in DECISION_DIAGRAMS.items():
-        yield DECISION_0020 / name, draw()
+        yield DECISIONS / name, draw()
     for name, flow in TICK_FLOWS.items():
         yield TICK_ORDER / name, tick_flow(*flow)
     for name, timeline in TICK_TIMELINES.items():

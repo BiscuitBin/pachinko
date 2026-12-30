@@ -25,14 +25,7 @@ We will run `pachinko` on `tokio`, serve HTTP/1.1 with JSON through the `axum` H
 router, and own the queue in one task without a mutex. We will store records in memory
 behind `PocketRecords`, a library trait with one shared contract check.
 
-```mermaid
-flowchart LR
-    P["Publishers and consumers"] -->|"HTTP/1.1 JSON"| H["axum handlers"]
-    H -->|"bounded command channel"| O["Single tokio owner task (Queue)"]
-    O -->|"reply to awaiting handler"| H
-    T["Sweep timer"] -->|"separate tick channel (polled first)"| O
-    O -->|"PocketRecords trait"| S["In-memory store"]
-```
+![Handlers send commands on a bounded channel to one owner task, which also takes ticks from their own lane, polled first, and keeps the records in memory.](0019/owner-task.svg)
 
 [HTTP API](../reference/http-api.md) holds the routes. We confirm the five `config`
 defaults in [the specification](../specs/pachinko.allium).
@@ -42,25 +35,7 @@ One owner task gives every action and tick one total order and avoids mutex lock
 prototype that queued them behind commands applied lapses late under batch load: p50 was
 2,038 ms with an Arrow-backed store and 439 ms with an in-memory one.
 
-```mermaid
-sequenceDiagram
-    participant C as Consumer
-    participant O as Owner task
-    participant T as Sweep timer
-
-    Note over C,T: Lease expires_at has passed
-    alt Action applied before tick
-        C->>O: Late action (pull, ack, nack, renew, or release)
-        O-->>C: Action succeeds (extends or ends lease)
-        T->>O: Tick
-        O-->>T: Lease stays active or already ended
-    else Tick polled before action
-        T->>O: Tick (polled first)
-        O-->>T: Lease lapses
-        C->>O: Late action
-        O-->>C: LeaseNotActive (or fresh pull)
-    end
-```
+![Two timelines of a lease past expires_at. Applied before the tick, a late ack succeeds and extends the lease; applied after it, the ack is refused with LeaseNotActive.](0019/late-action.svg)
 
 Tests must pin both orders.
 

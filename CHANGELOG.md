@@ -485,8 +485,9 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   message no longer calls the refusal a placeholder.
 - The decision records were rewritten from scratch as short architecture decision records:
   context, decision, status and consequences, with a table or a diagram in place of prose
-  where one will do. Numbers and file names are unchanged and 14 titles are shorter. The
-  earlier texts stay in Git history at commit `73e7e2e`.
+  where one will do. `scripts/diagrams.py` draws thirteen of the diagrams as SVGs that
+  follow the reader's light or dark system theme. Numbers and file names are unchanged and
+  14 titles are shorter. The earlier texts stay in Git history at commit `73e7e2e`.
 
 ### Removed
 

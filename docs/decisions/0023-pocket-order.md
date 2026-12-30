@@ -18,14 +18,7 @@ positions on every pocket went stale when pockets idled or parked.
 We will keep `position` on `Pocket` only while `queued` or `leased`, sharing one rising
 counter between pockets and records.
 
-| Event | Pocket becomes | Position |
-| --- | --- | --- |
-| A publish creates or revives the pocket | `queued` | New, at the back |
-| A pull claims it | `leased` | Kept |
-| A release leaves records | `queued` | New, at the back |
-| A lapse below the expiry limit leaves records | `queued` | Kept |
-| A release, or a lapse below the limit, leaves no records | `idle` | Cleared |
-| A lapse reaches the expiry limit | `parked` | Cleared |
+![Pocket states. Queued and leased pockets have a position: a pull and a lapse keep it, a release gives a new one at the back. Idle and parked pockets have none.](0023/pocket-states.svg)
 
 Keeping `position` while leased restores a lapsed pocket's place, so two lapses in either
 order leave pocket order unchanged. Test inspection will match

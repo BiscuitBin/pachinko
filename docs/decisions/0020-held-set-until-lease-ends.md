@@ -11,8 +11,10 @@ requires: []
 ## Context
 
 Consumers mark held records while publishers publish newer versions of the same keys.
-Settling records immediately creates a conflict between active marks and incoming
-supersedes.
+Earlier rules settled a record as soon as it was marked and let a newer version replace a
+held one. That caused two faults:
+
+![Two timelines. In one, a version is superseded while held and then dead-lettered too. In the other, a key is acked, published again, and handed out twice under one lease.](0020/defect.svg)
 
 ## Decision
 
@@ -23,10 +25,14 @@ We will keep every held record in the lease's held set until the lease ends;
 
 ![Six lease-end outcomes by mark and deferral: unsettled requeues or supersedes, acked consumes, nacked dead-letters, and deferred versions queue.](0020/lease-end.svg)
 
+A key nobody marked keeps its place in the pocket. Behind a marked version, the newer
+version is a new arrival:
+
+![A newer version of an unsettled key takes the held position, 11. Behind an acked or nacked version it is queued where it arrived, at 14.](0020/positions.svg)
+
 Consumers work on a stable set, and marks survive lapses so finished work stays done and
 retries are safe. Each leaving version ends in one place, and one stored rank judges every
-publish. We rejected removing records at ack or nack because one version could be shed
-twice and one key handed out twice under one lease.
+publish. We rejected removing records at ack or nack because of the two faults above.
 
 ## Status
 

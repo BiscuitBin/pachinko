@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 332" width="760" height="332" role="img" aria-labelledby="title desc">
+<title id="title">A late action against the tick</title>
+<desc id="desc">Two timelines of one lease that is past its expires_at but has not lapsed. In the first, the owner applies a late ack before the tick: the ack succeeds and extends the lease, and the tick finds nothing due. A pull, nack or renew extends the lease too, and a release ends it. In the second, the owner applies the tick first: the lease lapses, and the late ack is refused with LeaseNotActive. A late pull is not refused; it claims the front pocket as a new pull.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="332" rx="8" class="bg"/>
+<text x="16" y="16" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">The late action is applied first: it succeeds</tspan></text>
+<line x1="150" y1="108" x2="744" y2="108" class="lane"/>
+<text x="16" y="73" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">the lease</tspan></text>
+<text x="16" y="100.2" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">what the owner</tspan><tspan x="16" dy="15.6">applies</tspan></text>
+<rect x="150" y="58" width="180" height="30" rx="6" class="box info"/>
+<text x="240" y="73" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="240" dy="0">active</tspan></text>
+<rect x="330" y="58" width="110" height="30" rx="6" class="box warn dash"/>
+<text x="385" y="73" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="385" dy="0">overdue</tspan></text>
+<line x1="330" y1="46" x2="330" y2="114" class="edge dash"/>
+<text x="330" y="38" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="330" dy="0">expires_at</tspan></text>
+<line x1="440" y1="88" x2="440" y2="114" class="edge"/>
+<line x1="590" y1="88" x2="590" y2="114" class="edge"/>
+<rect x="440" y="58" width="304" height="30" rx="6" class="box ok"/>
+<text x="592" y="73" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="592" dy="0">extended to a new expires_at</tspan></text>
+<text x="440" y="126" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="440" dy="0">late ack</tspan></text>
+<text x="590" y="126" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="590" dy="0">tick: nothing due</tspan></text>
+<text x="150" y="148" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="150" dy="0">A pull, nack or renew extends the lease too. A release ends it.</tspan></text>
+<text x="16" y="184" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">The tick is applied first: the action is too late</tspan></text>
+<line x1="150" y1="276" x2="744" y2="276" class="lane"/>
+<text x="16" y="241" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">the lease</tspan></text>
+<text x="16" y="268.2" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="16" dy="0">what the owner</tspan><tspan x="16" dy="15.6">applies</tspan></text>
+<rect x="150" y="226" width="180" height="30" rx="6" class="box info"/>
+<text x="240" y="241" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="240" dy="0">active</tspan></text>
+<rect x="330" y="226" width="110" height="30" rx="6" class="box warn dash"/>
+<text x="385" y="241" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="385" dy="0">overdue</tspan></text>
+<line x1="330" y1="214" x2="330" y2="282" class="edge dash"/>
+<text x="330" y="206" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="330" dy="0">expires_at</tspan></text>
+<line x1="440" y1="256" x2="440" y2="282" class="edge"/>
+<line x1="590" y1="256" x2="590" y2="282" class="edge"/>
+<rect x="440" y="226" width="304" height="30" rx="6" class="box none dash"/>
+<text x="592" y="241" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="592" dy="0">ended</tspan></text>
+<text x="440" y="294" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="440" dy="0">tick: lapses it</tspan></text>
+<text x="590" y="294" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="590" dy="0">late ack: LeaseNotActive</tspan></text>
+<text x="150" y="316" font-size="11" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="150" dy="0">A pull is not refused: it starts again and claims the front pocket.</tspan></text>
+</svg>

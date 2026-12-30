@@ -23,17 +23,7 @@ adding telemetry overhead or breaking publishes on strict header parsing.
 We will carry an optional `trace_context` object per version on both publish routes and
 return it on pull and lease reads, without parsing W3C syntax or emitting service spans.
 
-```mermaid
-sequenceDiagram
-    participant P as Publisher
-    participant Q as Queue
-    participant C as Consumer
-
-    P->>Q: Publish with JSON trace_context (HTTP trace headers ignored)
-    Note over Q: Checks JSON shape, byte length, and safe ASCII only
-    Q-->>C: Pull or lease read returns verbatim trace_context
-    Note over C: Attaches a span link, or no origin if extraction fails
-```
+![The queue keeps payload bytes and trace_context as one opaque unit from publish to pull. The consumer refers back to the origin span with a link, never as a parent.](0033/trace-context.svg)
 
 Each `trace_context` will hold `traceparent` (1 to 128 bytes) and optional `tracestate` (0
 to 512 bytes), checked only for JSON shape, length, and safe ASCII.

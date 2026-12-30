@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 282" width="760" height="282" role="img" aria-labelledby="title desc">
+<title id="title">The effects boundary between the two crates</title>
+<desc id="desc">The library, libpachinko, holds the domain code, the effect trait it calls, and a fake that tests use. The service, pachinko, holds the real implementation of the trait, which is the only code that performs the effect: the clock, randomness, files, the network, the environment or threads.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="760" height="282" rx="8" class="bg"/>
+<rect x="16" y="34" width="360" height="176" rx="10" class="frame"/>
+<text x="30" y="52" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="30" dy="0">libpachinko: performs no effect</tspan></text>
+<rect x="36" y="104" width="120" height="44" rx="6" class="box info"/>
+<text x="96" y="126" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="96" dy="0">domain code</tspan></text>
+<rect x="236" y="104" width="120" height="44" rx="6" class="box plain"/>
+<text x="296" y="126" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="296" dy="0">effect trait</tspan></text>
+<path d="M156 126 L236 126" class="edge"/>
+<polygon points="236,126 228.0,121.5 228.0,130.5" class="head"/>
+<text x="196" y="114" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="196" dy="0">calls</tspan></text>
+<rect x="236" y="172" width="120" height="28" rx="6" class="box ok"/>
+<text x="296" y="186" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="296" dy="0">fake</tspan></text>
+<path d="M296 172 L296 148" class="edge dash"/>
+<polygon points="296,148 291.5,156.0 300.5,156.0" class="head"/>
+<text x="226" y="186" font-size="11" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="226" dy="0">tests use it</tspan></text>
+<rect x="520" y="34" width="224" height="176" rx="10" class="frame"/>
+<text x="534" y="52" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="534" dy="0">pachinko: the service</tspan></text>
+<rect x="556" y="104" width="150" height="44" rx="6" class="box warn"/>
+<text x="631" y="126" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="631" dy="0">real implementation</tspan></text>
+<path d="M556 126 L356 126" class="edge"/>
+<polygon points="356,126 364.0,130.5 364.0,121.5" class="head"/>
+<text x="448" y="114" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="448" dy="0">implements</tspan></text>
+<path d="M631 148 L631 236" class="edge"/>
+<polygon points="631,236 635.5,228.0 626.5,228.0" class="head"/>
+<text x="641" y="176" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="641" dy="0">performs</tspan></text>
+<rect x="346" y="236" width="398" height="30" rx="6" class="box plain dash"/>
+<text x="545" y="251" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="545" dy="0">clock · randomness · files · network · environment · threads</tspan></text>
+</svg>

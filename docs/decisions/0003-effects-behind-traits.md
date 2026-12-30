@@ -20,13 +20,7 @@ the service.
 We will isolate all six named effects (clock, randomness, filesystem, network,
 environment, and threads) behind effect traits defined by `libpachinko`.
 
-```mermaid
-flowchart LR
-    T["Effect trait (in libpachinko)"]
-    F["In-memory fake (in libpachinko)"] -->|"implements for tests"| T
-    R["Real implementation (in pachinko)"] -->|"implements for service"| T
-    Q["Domain code (in libpachinko)"] -->|"calls"| T
-```
+![Domain code in the library calls an effect trait. A fake beside the trait serves tests; the real implementation in the service performs the effect.](0003/effects-boundary.svg)
 
 Each trait, its in-memory fake in `libpachinko`, and its real implementation in `pachinko`
 will arrive together with the specification change that names the effect. Adding another

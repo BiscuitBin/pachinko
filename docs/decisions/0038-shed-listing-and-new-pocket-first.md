@@ -21,15 +21,7 @@ We will add an opt-in switch for first-service pocket priority and a read-only o
 listing for both shed queues after the MVP. Each feature will land with its specification,
 code, and tests in one change, library and service together.
 
-```mermaid
-flowchart TB
-    P["Pull claims pocket (new_pocket_first = true)"] --> N{"Any new pocket waiting?"}
-    N -->|"Yes"| F["Claim oldest new pocket"]
-    N -->|"No"| O["Claim ordinary pocket with smallest position"]
-    F --> E{"How does its lease end?"}
-    E -->|"Release, records left"| B["Fresh position at the back"]
-    E -->|"Lapse"| K["Keeps its standing, is retried, and parks at the threshold"]
-```
+![Five queued pockets. With the switch off, position decides. With it on, new pockets go first. A released new pocket goes to the back; one whose lease lapses keeps its standing.](0038/claim-order.svg)
 
 **Ruled, new pocket first.** `config.new_pocket_first: Boolean = false` sets one value per
 deployment with no finer opt-in; off matches current behaviour exactly. Only a pocket

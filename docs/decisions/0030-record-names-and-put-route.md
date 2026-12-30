@@ -21,14 +21,7 @@ We will serve single publishes at `PUT /records/{*name}`, splitting the raw URI 
 the last literal `/` into `pocket_key` and `record_key` before decoding. Any encoded slash
 (`%2F` or `%2f`) will be refused.
 
-```mermaid
-flowchart TB
-    U["Raw path: /records/a/b/k"] --> C{"Contains %2F or %2f?"}
-    C -->|"Yes"| E["Refuse 400 bad_request"]
-    C -->|"No"| S["Split at last literal /"]
-    S --> D["Decode segments: pocket_key = a/b, record_key = k"]
-    D --> V["Check valid_record_name"]
-```
+![The last literal slash separates pocket key from record key. A path with an encoded slash is refused, because decoding it first would name the wrong pocket.](0030/name-split.svg)
 
 We will never use `axum`'s `Path` extractor here.
 [The specification](../specs/pachinko.allium) owns `valid_record_name`; nothing is

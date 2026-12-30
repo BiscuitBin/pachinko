@@ -49,9 +49,9 @@ be forgotten, so ended and never-issued ids both answer `LeaseNotActive`. A sour
 breaks rising ids is a defect rather than a refusal.
 
 The service's id source will draw 64 random bits once at start, and the service will
-refuse to start if the operating system's random source fails. Within one millisecond each
-id adds one to the last. Each new millisecond starts again from a zero guard bit, the 64
-random bits, and nine zero bits.
+refuse to start if the operating system's random source fails. The figure shows the bits.
+
+![A lease id has 48 bits of milliseconds and 74 counter bits. A new millisecond starts from a zero guard bit, 64 random bits and nine zero bits; within one millisecond each id adds one.](0025/lease-id.svg)
 
 We rejected a `deferred` publish outcome because it would reveal that a consumer holds the
 key. We also rejected one merged lease refusal because callers sending the wrong consumer
