@@ -14,12 +14,17 @@ export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":"
 # number.
 coverage_floor := "90"
 
+[group('setup')]
+[doc('List all available recipes')]
 default:
     @just --list
 
 # ------------------------------------------------------------------ setup ---
 
 # One explicit first-run command. Never stages, commits, tags, or pushes.
+[group('setup')]
+[group('network')]
+[doc('Set up clone or worktree; installs hooks in primary checkout only')]
 initialize:
     sh scripts/initialize.sh
 
@@ -28,12 +33,17 @@ initialize:
 # whatever it is, so the gate refuses it before anything else runs. The active
 # toolchain must then be the pin, selected by that file: RUSTUP_TOOLCHAIN or a
 # rustup override outranks it, so either is refused too.
+[group('gate')]
+[doc('Verify cargo is rustup proxy on the pinned toolchain')]
 check-toolchain:
     command -v rustup >/dev/null || { printf '%s\n' 'rustup is not installed; see docs/how-to/develop-locally.md' >&2; exit 2; }
     case "$(command -v cargo)" in "${CARGO_HOME:-$HOME/.cargo}"/bin/cargo) ;; *) printf '%s\n' "cargo resolves to $(command -v cargo), not rustup's proxy" >&2; exit 2;; esac
     pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml); active=$(rustup show active-toolchain); case "$active" in "$pin"-*" (overridden by '"*"/rust-toolchain.toml')") printf '%s\n' "$active" ;; *) printf '%s\n' "the active toolchain is $active; it must be $pin, selected by rust-toolchain.toml" >&2; exit 2;; esac
 
 # Installs the toolchain and components rust-toolchain.toml names.
+[group('setup')]
+[group('network')]
+[doc('Install the Rust toolchain and components pinned in rust-toolchain.toml')]
 install-toolchain:
     rustup toolchain install
 
@@ -49,20 +59,32 @@ install-toolchain:
 # fails; the guard is plain sh, so it holds for GNU and BSD alike. sed, not
 # grep, strips the comments: it exits 0 on a list with no pins but still fails,
 # and so fails the recipe, when the file is missing or unreadable.
+[group('setup')]
+[group('network')]
+[doc('Install non-conda tools from tools.txt and tools-source.txt into .tools/bin')]
 install-tools:
     pins=$(sed -e '/^#/d' -e '/^$/d' tools.txt); [ -z "$pins" ] || cargo binstall --root .tools --no-confirm --locked --disable-strategies compile $pins
     pins=$(sed -e '/^#/d' -e '/^$/d' tools-source.txt); [ -z "$pins" ] || env -u GITHUB_TOKEN -u GH_TOKEN cargo binstall --root .tools --no-confirm --locked --disable-strategies crate-meta-data --only-signed --no-discover-github-token $pins
 
 # The Allium checker for docs/specs/, pinned and checksummed in the tooling
 # package. Downloads over the network into .tools/bin, which Git ignores.
+[group('setup')]
+[group('network')]
+[doc('Install the pinned Allium checker into .tools/bin')]
 install-allium:
     bg-install-allium
 
 # Both Cargo.lock and pixi.lock, exactly as committed. Never rewrites either.
+[group('setup')]
+[group('network')]
+[doc('Install Cargo.lock and pixi.lock as committed; run after pulling')]
 sync:
     cargo fetch --locked
     pixi install --frozen
 
+[group('setup')]
+[group('network')]
+[doc('Relock Cargo.lock and pixi.lock after manifest edits (writes tracked files)')]
 lock:
     cargo update --workspace
     pixi lock
@@ -70,6 +92,9 @@ lock:
 # Within the manifest's constraints only; every direct pin is exact, so this
 # moves transitives (openssl, libcxx, the Python patch level). `pixi upgrade`
 # rewrites the pins themselves and is not this recipe.
+[group('setup')]
+[group('network')]
+[doc('Update dependencies to newest allowed versions (writes tracked files)')]
 lock-upgrade:
     cargo update
     pixi update
@@ -78,6 +103,8 @@ lock-upgrade:
 # fetching the registry index (`just sync` fills it), and an offline solve on a
 # stale lock still fails, which is the right answer. --dry-run because pixi
 # would otherwise rewrite a stale lock from that restricted solve.
+[group('gate')]
+[doc('Verify Cargo.lock and pixi.lock match manifests offline')]
 lock-check:
     cargo update --workspace --locked --offline
     pixi lock --check --offline --dry-run
@@ -89,8 +116,12 @@ lock-check:
 # Markdown file; its exit status is lint's business, not this recipe's. Its
 # checkout pins `stable`, and its script's cargo-binstall calls rustc, so
 # without RUSTUP_AUTO_INSTALL=0 rustup would install that toolchain.
+[group('setup')]
+[group('network')]
+[doc('Install pre-commit hooks and environments; primary checkout only')]
 install-hooks:
     git rev-parse --is-inside-work-tree >/dev/null
+    [ "$(git rev-parse --git-common-dir)" = "$(git rev-parse --git-dir)" ] || { printf '%s\n' 'install-hooks cannot run in a secondary worktree; run just install-hooks in the primary checkout instead' >&2; exit 2; }
     test -x .pixi/envs/default/bin/prek || { printf '%s\n' 'the pixi environment is not installed; run just initialize first' >&2; exit 2; }
     prek install --overwrite --hook-type=pre-commit --prepare-hooks
     prek prepare-hooks --config .pre-commit-fix.yaml
@@ -99,23 +130,34 @@ install-hooks:
 # ---------------------------------------------------------------- develop ---
 
 # Timings measure the machine: run manually, never in CI or the gate.
+[group('report')]
+[doc('Run workspace benchmarks manually (none today)')]
 bench *args:
     cargo bench --workspace --all-features --locked --bench '*' "$@"
 
+[group('develop')]
+[doc('Compile the workspace with all features')]
 build:
     cargo build --workspace --all-features --locked
 
 # Needs docker; builds the linux/amd64 image and sits outside just check.
+[group('develop')]
+[group('network')]
+[doc('Build the linux/amd64 container image with Docker')]
 image:
     docker build --platform linux/amd64 --tag pachinko:dev .
 
 # nextest runs the unit and integration tests; it cannot run doctests, so those
 # follow through cargo test. INSTA_UPDATE=no makes a mismatch fail without a
 # pending file, which would trip the gate's worktree check.
+[group('develop')]
+[doc('Run unit, integration, and doc tests with all features')]
 test:
     INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked
     cargo test --doc --workspace --all-features --locked
 
+[group('gate')]
+[doc('Run doc tests with all features')]
 test-doc:
     cargo test --doc --workspace --all-features --locked
 
@@ -127,6 +169,8 @@ test-doc:
 # dev-dependencies included, could still enable `testing`, so the recipe first
 # reads each package's feature graph and fails if it names libpachinko's
 # `testing`, or does not name libpachinko at all.
+[group('gate')]
+[doc('Run doc tests with default features (without testing)')]
 test-doc-default:
     #!/bin/sh
     set -eu
@@ -147,6 +191,8 @@ test-doc-default:
 # branch with main's merge base; afterwards use the latest reachable library tag.
 # Outside the full gate: API compatibility is advisory until the 1.0 release.
 # semver-checks does not accept --locked, so prove all locks first and run offline.
+[group('report')]
+[doc('Report breaking changes to libpachinko API (advisory)')]
 semver baseline="": lock-check
     #!/bin/sh
     set -eu
@@ -173,10 +219,14 @@ semver baseline="": lock-check
 # cargo-insta 1.48.0 forwards trailing options as test arguments, so nextest
 # rejects --locked. Check the locks first, offline, before cargo-insta runs.
 # Doctests already have their own gate; disabling its extra run avoids a warning.
+[group('gate')]
+[doc('Verify snapshots match and every .snap file is referenced')]
 snapshots-check: lock-check
     INSTA_UPDATE=no CARGO_NET_OFFLINE=true cargo insta test --check --unreferenced reject --test-runner nextest --disable-nextest-doctest --workspace --all-features
 
 # Interactive review for a person at a terminal.
+[group('develop')]
+[doc('Review pending snapshots at a terminal (writes tracked files)')]
 snapshots-review:
     cargo insta review --workspace
 
@@ -184,17 +234,23 @@ snapshots-review:
 # Read the diff before committing, and explain each intended change. A .snap
 # file no test refers to, left by a renamed or removed test, is deleted, so the
 # deletion shows in the diff instead of blocking the accept.
+[group('develop')]
+[doc('Accept pending snapshots, delete unused .snap files (writes tracked files)')]
 snapshots-accept: lock-check
     INSTA_UPDATE=new CARGO_NET_OFFLINE=true cargo insta test --accept --unreferenced delete --test-runner nextest --disable-nextest-doctest --workspace --all-features
 
 # ----------------------------------------------------------------- format ---
 
+[group('develop')]
+[doc('Format Rust and TOML files (writes tracked files)')]
 format:
     cargo fmt --all
     taplo fmt
 
 # Automatic repairs. The fix config is run twice because a
 # fixer's first pass may itself fail on what another fixer then repairs.
+[group('develop')]
+[doc('Apply automatic repairs then run lint (writes tracked files)')]
 fix:
     -prek run --all-files --config .pre-commit-fix.yaml
     prek run --all-files --config .pre-commit-fix.yaml
@@ -260,19 +316,27 @@ _prek-untracked config passes="1":
 
 # prek's `--all-files` reads tracked files only, so `_prek-untracked` runs the
 # hook gate a second time over every untracked file Git does not ignore.
+[group('gate')]
+[doc('Run pre-commit hooks on tracked and unignored untracked files')]
 lint:
     prek run --all-files
     just _prek-untracked .pre-commit-config.yaml
 
+[group('gate')]
+[doc('Check Rust formatting with rustfmt')]
 fmt-check:
     cargo fmt --all --check
 
+[group('gate')]
+[doc('Check TOML formatting and lint with taplo')]
 toml-check:
     taplo fmt --check
     taplo lint
 
 # Every lint the manifests declare, as errors. The manifests say `warn` so a
 # local build never breaks mid-edit; this is where warnings become failures.
+[group('gate')]
+[doc('Run clippy on all targets and features with warnings as errors')]
 clippy:
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
@@ -281,6 +345,8 @@ clippy:
 # version decides what the gate reports, so a missing .tools/bin/rustqual must
 # not fall through to another one on PATH. The effect bans and their probe are
 # gate 8 (`effects`).
+[group('gate')]
+[doc('Check complexity, cohesion, and coupling with rustqual')]
 metrics:
     #!/bin/sh
     set -eu
@@ -300,11 +366,15 @@ metrics:
 # pachinko crate. The crate bans and the mechanism are the script's, the
 # std-API bans the `effect:` entries in crates/libpachinko/clippy.toml; this
 # recipe only runs it.
+[group('gate')]
+[doc('Verify libpachinko uses no banned effects and every ban fires')]
 effects:
     sh scripts/check-effects.sh
 
 # Every feature combination compiles. Not --no-dev-deps: that rewrites Cargo.toml
 # while it runs and would trip the worktree snapshot on a crash.
+[group('gate')]
+[doc('Check that every feature combination compiles')]
 features:
     cargo hack check --workspace --feature-powerset --locked
 
@@ -313,12 +383,16 @@ features:
 # llvm-cov does not create the lcov file's directory, so the recipe does.
 # INSTA_UPDATE=no fails a mismatch without a pending file that would trip the
 # gate's worktree check.
+[group('gate')]
+[doc('Run instrumented tests and enforce the 90% line coverage floor')]
 coverage:
     INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
     cargo llvm-cov report --fail-under-lines {{coverage_floor}}
     mkdir -p target/llvm-cov
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
 
+[group('gate')]
+[doc('Build workspace API documentation with warnings as errors')]
 doc:
     RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo doc --workspace --no-deps --all-features --locked
 
@@ -328,17 +402,24 @@ doc:
 # gate and outside `just check`: `doc` is the gate, and this adds one file
 # to what it built. The flags are `doc`'s own, through the recipe, so the
 # hosted reference is the one the gate proved.
+[group('develop')]
+[doc('Build the API reference into target/doc as GitHub Pages serves it')]
 site:
     rm -rf target/doc
     just doc
     printf '%s\n' '<!doctype html>' '<html lang="en">' '<meta charset="utf-8">' '<title>pachinko: API reference</title>' '<p><a href="libpachinko/index.html">The libpachinko API reference</a></p>' '<p><a href="pachinko/index.html">The pachinko API reference</a></p>' '</html>' > target/doc/index.html
 
 # Licences, bans and sources are answerable offline once `just sync` has run.
+[group('gate')]
+[doc('Check dependency licences, bans, and sources offline')]
 deny:
     cargo deny --locked check licenses bans sources
 
 # Advisories need the RustSec database over the network, so this sits outside
 # `just check` for the same reason check-links-online does.
+[group('report')]
+[group('network')]
+[doc('Check dependencies for RustSec security advisories')]
 audit:
     cargo deny --locked check advisories
 
@@ -348,19 +429,27 @@ audit:
 # out what Git ignores, or it would carry .pixi/ and .tools/ into every build.
 # `cargo test`, not nextest, because nextest skips doctests and a mutant only a
 # doc example catches would be reported missed. Exit 2 means a mutant survived.
+[group('report')]
+[doc('Run mutation tests into mutants.out/ (slow; exits 2 if any survive)')]
 mutants *args:
     cargo mutants --workspace --all-features --gitignore=true --cargo-arg=--locked "$@"
 
+[group('gate')]
+[doc('Check for unused crate dependencies with cargo-shear')]
 deps-unused:
     cargo shear
 
 # --------------------------------------------------------------- documents ---
 
+[group('gate')]
+[doc('Check Markdown, spelling, local links, doc contract, and SVGs')]
 check-docs:
     prek run --all-files markdownlint-cli2 typos lychee
     bg-validate-docs
     python scripts/diagrams.py --check
 
+[group('gate')]
+[doc('Test and run the agent, skill, and Justfile contract check')]
 check-agents:
     python -m unittest discover -s tests/scripts -p 'test_check_agents.py'
     python scripts/check_agents.py
@@ -368,9 +457,13 @@ check-agents:
 # The specifications, checked mechanically: every module must report an empty
 # `diagnostics` array. The wrapper asserts that, because neither subcommand's
 # exit code does. Waiver terms: docs/how-to/work-with-the-specs.md.
+[group('gate')]
+[doc('Verify Allium specifications report no diagnostics')]
 check-specs:
     bg-run-allium check
 
+[group('gate')]
+[doc('Verify Allium specifications report no analysis findings')]
 analyse-specs:
     bg-run-allium analyse
 
@@ -381,6 +474,8 @@ analyse-specs:
 # alone, reading no import. The binary is named by path so that a missing
 # .tools/bin/allium fails here and does not fall through to another allium
 # on PATH.
+[group('report')]
+[doc('Print test obligations for one specification module as JSON')]
 plan-spec module:
     .tools/bin/allium plan "docs/specs/$1.allium"
 
@@ -389,18 +484,27 @@ plan-spec module:
 # under docs/, so it is outside `just check`; `just check-docs` and the
 # `diagrams` pre-commit hook check every SVG under docs/ against the script
 # with `--check`.
+[group('develop')]
+[doc('Redraw handbook SVGs from scripts/diagrams.py (writes tracked files)')]
 diagrams:
     python scripts/diagrams.py
 
+[group('report')]
+[group('network')]
+[doc('Check external Markdown links with lychee')]
 check-links-online:
     prek run --all-files --hook-stage manual lychee-online
 
 # --------------------------------------------------------------- aggregate ---
 
+[group('gate')]
+[doc('Verify worktree is clean, or unchanged since check started')]
 check-clean baseline="":
     bg-project-check clean "$1"
 
 # The complete gate: the recipes pyproject.toml lists, in order, with the
 # worktree snapshotted between each, then check-clean.
+[group('gate')]
+[doc('Run every read-only quality gate in order with worktree snapshots')]
 check:
     bg-project-check run
