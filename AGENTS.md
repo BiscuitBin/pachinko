@@ -13,7 +13,7 @@ The workspace holds a library, `libpachinko`, and a service, `pachinko`, built a
 - `docs/specs/` holds the Allium specifications; today it holds one module, `pachinko.allium`, the root.
 - `docs/decisions/` holds the decision records.
 - `double/diagrams/` holds the figures of the removed Python double, kept by the maintainer's choice.
-- `.scratch/` holds the work orders — the tickets under `.scratch/tickets/` with their conventions, and one directory per series (decision 0036) — and research reports under `.scratch/research/`, which are not work orders.
+- `.scratch/` holds the work orders — the tickets under `.scratch/tickets/` with their conventions (decision 0036) — and research reports under `.scratch/research/`, which are not work orders.
 - `.agents/skills/` holds the canonical skills, one `SKILL.md` each, with thin bridges under `.claude/skills/` and `.codex/skills/` that add nothing.
 - `allium-skill-reference/` holds the Allium skills' reference material, vendored unchanged.
 - `ai_tmp/` is gitignored scratch space and is never committed.
@@ -85,7 +85,7 @@ Use the `plan-change` skill. Read the ticket and the `.scratch/tickets/CONVENTIO
 
 ## Provenance
 
-This repository is not rendered by a template. Its toolchain, gates, handbook, agent contract and Allium tooling were carried by hand from libpawdoku (`steven-cutting/libpawdoku`) at commit `ccdd001`, and the tickets under `.scratch/tickets/` record what was carried and what was changed. The house decisions it carries are Allium specifications as the source of truth, effects behind traits the library owns, and pixi, prek and `biscuit-games-tooling` for the hook gate and the validators.
+This repository is not rendered by a template. Its toolchain, gates, handbook, agent contract and Allium tooling were carried by hand from libpawdoku (`steven-cutting/libpawdoku`) at commit `ccdd001`, and the bootstrap tickets at commit `2ea0c5f` record what was carried and what was changed. The house decisions it carries are Allium specifications as the source of truth, effects behind traits the library owns, and pixi, prek and `biscuit-games-tooling` for the hook gate and the validators.
 
 Deliberate deviations from the games' conventions, each recorded in a decision:
 

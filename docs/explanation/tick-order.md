@@ -28,7 +28,7 @@ then dead letters, each category ordered by `expires_at` then creation order.
 `TickReportsLeasesAndCounts` specifies that a tick reports the lapsed leases in order
 and the two decay counts. See [the specification](../specs/pachinko.allium),
 [architecture](architecture.md) for the cost of a tick, and
-[T41's runs and source notes](../../.scratch/tickets/T41-tick-order-investigation.md).
+T41's runs and source notes (archived at commit `2ea0c5f`).
 
 ## The implementations today
 
@@ -94,8 +94,9 @@ decays for tick 20.
 ![Pull A at 0 and B at 1. At 10 lapse and reclaim A, then renew A before B. At 20 both Python and Rust lapse B then A in grant order, even when Rust is given scripted ids 20 for B and 10 for A.](tick-order/tied-expiries.svg)
 
 Because Rust's due index keys by grant sequence before `LeaseId`, introducing UUIDv7
-or any non-monotonic id source under [T43](../../.scratch/tickets/T43-caller-contract.md) leaves
-equal-expiry lapse order fixed in grant order.
+or any non-monotonic id source under
+[decision 0025](../decisions/0025-caller-contract.md) leaves equal-expiry lapse order
+fixed in grant order.
 [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html)
 
 ### Two lapses add to both shed queues
@@ -260,8 +261,8 @@ library boundary. Each point T41 gathered evidence for was ruled in
   (report of lapsed leases in order plus two decay counts; the Python double's `TickReport`
   narrows its decay fields to counts to match). `T39` still owns any future shed listing
   and capacity tie-break, and `T55` made Rust's grant-order tie-break independent of
-  `LeaseId` before [T43](../../.scratch/tickets/T43-caller-contract.md).
-  [T42](../../.scratch/tickets/T42-clock-model.md)
+  `LeaseId` before T43 ([decision 0025](../decisions/0025-caller-contract.md)).
+  [Decision 0026](../decisions/0026-clock-model.md)
 
 ## Questions for the maintainer
 

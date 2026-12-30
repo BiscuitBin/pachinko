@@ -54,8 +54,7 @@ library and the library never on the service.
 ├── scripts/                The first-run script, the effects gate, the diagrams script and the shell-fences hook
 ├── .scratch/               Work orders (decision 0036) and research reports
 │   ├── tickets/            The tickets and the conventions every ticket obeys
-│   ├── research/           Prior-art research reports (such as apache-iggy/)
-│   └── ...                 apalache/, python-double/, quint-model/ and quint-studio/
+│   └── research/           Research reports (apache-iggy/ and mvp-rebuild/)
 ├── .agents/skills/         Canonical agent procedures
 ├── .claude/  .codex/       Thin bridges to the skills, and Claude Code's shared settings
 ├── allium-skill-reference/ Reference material the Allium skills link to
@@ -86,7 +85,7 @@ reads for libpachinko alone in place of the root file, so it restates every root
 | `docs/specs/` | The Allium specifications. Behaviour is decided here, not in code. Today it holds one module, `pachinko.allium`, the root, which declares the queue's entities, rules, surfaces and invariants. |
 | `docs/decisions/` | The decision records, one file each, and `README.md`, their index. |
 | `scripts/` | `initialize.sh`, the first-run script; `check-effects.sh`, the effects gate `just effects` runs; `diagrams.py`, which `just diagrams` runs to draw the handbook's SVG diagrams and `just check-docs` and the `diagrams` pre-commit hook run with `--check` to verify every SVG under `docs/` matches the script; and `shell_fences.py`, the `shell-fences` ticket hook. The two validators, the allium installer and runner, the gate runner and the ripsecrets wrapper are console scripts of `biscuit-games-tooling`, pinned in `pyproject.toml`. |
-| `.scratch/` | Tracked work orders ([decision 0036](../decisions/0036-work-orders-under-scratch.md)) and research reports: `.scratch/tickets/` holds the T tickets, their `README.md` and `CONVENTIONS.md`, the conventions every ticket obeys; the sibling work-order directories (`apalache/`, `python-double/`, `quint-model/` and `quint-studio/`) hold one series each; and `.scratch/research/` holds prior-art research reports, not work orders (such as `apache-iggy/`). |
+| `.scratch/` | Tracked work orders ([decision 0036](../decisions/0036-work-orders-under-scratch.md)) and research reports: `.scratch/tickets/` holds the tickets that still apply, their `README.md` and `CONVENTIONS.md`, the conventions every ticket obeys; and `.scratch/research/` holds research reports, not work orders (`apache-iggy/` and `mvp-rebuild/`). |
 | `.agents/skills/` | Canonical agent procedures. The two bridge trees, `.claude/skills/` and `.codex/skills/`, point at them and add nothing. |
 | `allium-skill-reference/` | Vendored reference material for the Allium skills, kept outside `.agents/` and ignored by every linter ([decision 0010](../decisions/0010-skill-reference-material.md)). |
 | `.pixi/envs/default/bin` | Every tool `pyproject.toml` pins and the tooling package's console scripts, installed from `pixi.lock`. First on `PATH` inside every recipe, and also on `PATH` under `pixi run`, which the hooks use, and in every CI step after the setup action activates the environment; it is not on a plain shell's `PATH`. |

@@ -478,6 +478,11 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   `fuzz/` and third-party dependencies) was removed for a clean slate before the MVP
   (decision 0037); the crate now holds a stub `run()` and binary that print
   `pachinko <version>` and exit.
+- 101 finished or superseded work orders under `.scratch/` (`apalache/`, `python-double/`,
+  `quint-model/`, `quint-studio/` and 57 tickets under `.scratch/tickets/`) were removed
+  for the clean slate (decision 0037) and stay in Git history at commit `2ea0c5f`; the
+  research reports under `.scratch/research/` and the five tickets that still matter
+  (`T32`, `T38`, `T39`, `T50`, `T70`) beside `CONVENTIONS.md` and `README.md` stay.
 - BREAKING: `SettleReply` and the `{"outcome": "acked"}` / `{"outcome": "nacked"}`
   reply fields on ack and nack, replaced by `{"expires_at": <ms>}`.
 - BREAKING: the join routes, `POST /publishers/{publisher_id}` and

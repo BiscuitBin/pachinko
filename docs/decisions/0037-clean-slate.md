@@ -34,12 +34,16 @@ the decisions, the handbook and the Rust and document gates intact:
 
 - **Removed:** the Rust implementation of both crates with its tests and benches, the
   Python double with its specification notes, the Quint model with all its tooling
-  (removed for now), `loadgen/`, `fuzz/`, and every third-party crate dependency.
+  (removed for now), `loadgen/`, `fuzz/`, every third-party crate dependency, and the 101
+  finished or superseded work orders under `.scratch/` (`apalache/`, `python-double/`,
+  `quint-model/`, `quint-studio/` and 57 tickets under `.scratch/tickets/`).
 - **Kept:** the Allium specification (`docs/specs/`), the decision records, the handbook,
-  the work orders under `.scratch/`, all other tooling, `double/diagrams/`, and the
-  effects gate's fixture (`tests/fixtures/effects-violation/`). Two stub crates
-  (`libpachinko` with `version()`, and `pachinko`, whose binary prints
-  `pachinko <version>` and exits) keep every Rust gate running.
+  the research reports under `.scratch/research/`, the tickets under `.scratch/tickets/`
+  that still matter (`T32`, `T38`, `T39`, `T50` and `T70`, beside `CONVENTIONS.md` and
+  `README.md`), all other tooling, `double/diagrams/`, and the effects gate's fixture
+  (`tests/fixtures/effects-violation/`). Two stub crates (`libpachinko` with `version()`,
+  and `pachinko`, whose binary prints `pachinko <version>` and exits) keep every Rust
+  gate running.
 - **History:** everything removed stays in Git history; commit `2ea0c5f` is the commit
   this branch started from and holds all of it.
 - **Prior design rulings stand:** the rulings recorded in
@@ -64,8 +68,9 @@ the decisions, the handbook and the Rust and document gates intact:
 - Handbook pages about the service and the library API describe a design, not running
   code, and carry a status note pointing to this record and to
   `docs/specs/pachinko.allium`.
-- The open work orders for the Quint model (`QM06` to `QM13`) and `T88` have no subject
-  while Quint is gone; changing their status is the maintainer's decision.
+- The open work orders for the Quint model (`QM06` to `QM13`) and `T88` had no subject
+  once Quint was gone, so they were removed with the other superseded work orders and can
+  still be read at commit `2ea0c5f`.
 
 ## What would reopen this
 
