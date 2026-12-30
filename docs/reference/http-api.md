@@ -202,10 +202,6 @@ nothing; `408` leaves it unknown.
 A `408` does not show whether the command applied. Retrying a publish is safe: `stale`
 or `equal_rank` means that rank or higher is already stored by you or someone else.
 
-`--request-timeout-ms` bounds handlers only. Nothing limits idle connections, slow
-request heads or connection count; put a proxy in front
-([Security model](../explanation/security-model.md)).
-
 - The service skips a pull whose client disconnects before the queue reaches it,
   granting no lease.
 - If a pull applies and its reply is lost, its records stay held and the next pull does
