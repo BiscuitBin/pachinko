@@ -7,7 +7,7 @@ description: Give your AI agents something more useful than a prompt. Velocity t
 
 Allium is a formal language for capturing software behaviour at the domain level. It sits between informal feature descriptions and implementation, providing a precise way to specify what software does without prescribing how it's built.
 
-In this repository, `AGENTS.md` decides how the loop below fits the project: the specification is the source of truth for behaviour, and every phase's output is proven by a `just` recipe — `just check-specs` and `just analyse-specs` for the spec itself, `just test` for the tests it produces, and `just check` as the full gate before handoff.
+In this repository, `AGENTS.md` decides how the loop below fits the project: the specification is the source of truth for behaviour, and every phase's output is proven by a `just` recipe — `just check-specs` for the spec itself, `just test` for the tests it produces, and `just check` as the full gate before handoff.
 
 The name comes from the botanical family containing onions and shallots, continuing a tradition in behaviour specification tooling established by Cucumber and Gherkin.
 

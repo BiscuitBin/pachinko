@@ -487,8 +487,8 @@ check-agents: _env
     python -B scripts/check_agents.py
 
 # The specifications, checked mechanically: `alliumpy gate` runs upstream check
-# and analyse together, failing on any info diagnostic, finding, or unreadable
-# file, and emits GitHub Actions annotations in CI. `scripts/check_specs.py`
+# and analyse together, failing on any diagnostic (info included), finding, or
+# unreadable file, and emits GitHub annotations in CI. `scripts/check_specs.py`
 # rejects stale or malformed waivers and undefined config references. Waiver
 # terms: docs/how-to/work-with-the-specs.md.
 [group('gate')]
