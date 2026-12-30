@@ -1,6 +1,6 @@
 //! The pachinko library. The specification under `docs/specs/` defines what it will do.
 
-/// Returns the version of this crate, as its manifest states it.
+/// Returns the version of this crate.
 ///
 /// ```
 /// assert!(!libpachinko::version().is_empty());
