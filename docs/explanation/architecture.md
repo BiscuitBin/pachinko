@@ -11,31 +11,13 @@ requires: []
 The workspace holds two crates
 ([decision 0001](../decisions/0001-library-and-service.md)). `libpachinko` holds the
 domain and performs no effect. `pachinko` is the service and the only place an effect
-happens. The service depends on `libpachinko`, never the reverse.
+happens. The service depends on `libpachinko`, never the reverse. The
+[specification](../specs/pachinko.allium) decides the behaviour of both crates.
 
 Both crates are stubs today. `libpachinko` exports `version()`, and the `pachinko` binary
 prints `pachinko <version>` and exits.
 
-```mermaid
-flowchart LR
-    Spec["docs/specs/pachinko.allium"] -- decides behaviour --> Lib
-    subgraph Lib ["libpachinko: no effects"]
-        D["Domain"] --> T["Effect traits"]
-        F["Fakes, for tests"] -. implement .-> T
-    end
-    subgraph Svc ["pachinko: every effect"]
-        R["Real implementations"]
-    end
-    R -. implement .-> T
-    Svc == depends on ==> Lib
-```
-
-See [Repository map](../project/repository-map.md) for layout and root
-[`Cargo.toml`](../../Cargo.toml) for workspace configuration, lints and profiles. See
-[decision 0007](../decisions/0007-dependency-policy.md) for caret ranges and `Cargo.lock`,
-[decision 0015](../decisions/0015-container-image.md) for the container image,
-[decision 0016](../decisions/0016-release-process.md) for releases and
-[decision 0013](../decisions/0013-api-reference-on-github-pages.md) for GitHub Pages.
+![Pachinko depends on libpachinko and supplies real implementations of its effect traits to reach the outside world, while fakes sit beside the traits.](architecture/effects-boundary.svg)
 
 ## The effects boundary
 
@@ -65,19 +47,13 @@ steps.
 Cargo refuses a normal dependency cycle between the two crates. Cargo still permits a
 cycle through a development dependency, so code review enforces that edge.
 
-Inside `libpachinko`, Rust modules follow the specification's import graph: a module may
-use only what its specification module imports. Only one specification module exists
-today, so there is no import order to enforce yet.
-
-`rustc` allows cycles between modules in one crate. Once a second specification module
-exists, `just metrics` will enforce module direction through one
-`[[architecture.pattern]]` entry per module in [`rustqual.toml`](../../rustqual.toml).
-That rule returns with a fixture ([decision 0012](../decisions/0012-metrics-gate.md));
-none exists today.
-
-Module pattern rules cannot see `super::super::` paths, crate aliases such as
-`use crate as root` or root re-exports. Inside `libpachinko`, code names each item by its
-module path and avoids root re-exports; code review enforces that rule.
+Inside `libpachinko`, Rust modules will follow the specification's import graph, so each
+module uses only what its specification module imports. Because `rustc` allows cycles
+between modules, `just metrics` will hold that rule once a second specification module
+exists. It will use `[[architecture.pattern]]` entries in
+[`rustqual.toml`](../../rustqual.toml) and a fixture
+([decision 0012](../decisions/0012-metrics-gate.md)). Inside `libpachinko`, code also
+names each item by its module path and avoids root re-exports, which code review enforces.
 
 ## Rulings that bind the rebuild
 

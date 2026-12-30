@@ -8,10 +8,10 @@ requires: []
 
 # Prior art
 
-No surveyed product reproduces pachinko's model. Every queue that keeps the newest version
-uses arrival order, while only data stores compare a version. The missing rule everywhere
-is a publisher-supplied rank replacing a record inside a pocket held under an exclusive
-lease.
+No surveyed product reproduces pachinko's model. Every surveyed queue that keeps the
+newest version uses arrival order, while only surveyed data stores compare a version.
+Across the systems read, none lets a publisher-supplied rank replace a record inside a
+pocket held under an exclusive lease.
 
 In this model, a lease covers a whole pocket and storage keeps one ranked record per key.
 A lower rank loses at publish even when it arrives last, and a higher rank waits out an
@@ -33,8 +33,8 @@ active lease.
 
 ## Build or adopt
 
-No surveyed system works as it stands. Every path still requires building the rank rule,
-the held record with its deferred successor, and pocket parking.
+No surveyed system can be adopted as it stands. Every surveyed path still requires
+building the rank rule, the held record with its deferred successor, and pocket parking.
 
 The survey made no recommendation to build and costed no option. It inferred that
 PostgreSQL alone would keep the rules in one system. Building a dedicated service is a

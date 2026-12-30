@@ -17,8 +17,7 @@ Today `pachinko` has no network listener, serves nothing and stores nothing. See
 > differ.
 
 The service binds loopback by default
-([decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)). Exposing it needs
-a proxy or firewall in front.
+([decision 0019](../decisions/0019-service-runtime-tokio-and-http.md)).
 
 | Exposed | Required in front |
 | --- | --- |
@@ -51,19 +50,23 @@ or idle timeouts. That gap is open.
 | --- | --- | --- |
 | `ci.yml`, `audit.yml`, `mutants.yml` | `contents: read` | Yes |
 | `pages.yml` build | `contents: read` | Yes |
-| `pages.yml` deploy (`main` only) | `contents: read`, `pages: write`, `id-token: write` | No; no checkout ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)) |
+| `pages.yml` deploy (`main` only) | `contents: read`, `pages: write`, `id-token: write` | No, and no checkout ([decision 0013](../decisions/0013-api-reference-on-github-pages.md)) |
 | `release.yml` default | None | No |
 | `release.yml` verify | `contents: read` | Yes (`just check`) |
-| `release.yml` publish (`release` environment) | `contents: write` | Checks out verified commit, refuses moved tag, runs no build tool ([decision 0016](../decisions/0016-release-process.md)) |
+| `release.yml` publish (`release` environment) | `contents: write` | Checks out verified commit; no build tool ([decision 0016](../decisions/0016-release-process.md)) |
+
+The release publish job fetches the tag again and refuses to publish if it moved since
+`verify` ran.
 
 ## Supply chain and build limits
 
 - Development dependencies skip licence, ban, source and advisory checks
   ([`deny.toml`](../../deny.toml); lockfiles in
   [decision 0007](../decisions/0007-dependency-policy.md)).
-- [`tools.txt`](../../tools.txt) binaries pin versions with no checksum or signature flag
-  beyond transport; [decision 0005](../decisions/0005-project-managed-allium-cli.md) owns
-  the Allium checksum.
+- Binaries in [`tools.txt`](../../tools.txt) pin versions with no checksum or signature
+  check beyond download transport;
+  [decision 0005](../decisions/0005-project-managed-allium-cli.md) owns the Allium
+  checksum.
 - `rustqual` builds from crates.io source, or takes a signed prebuilt binary, with the
   GitHub token unset ([decision 0012](../decisions/0012-metrics-gate.md)).
 - `just effects` misses unlisted crates or standard-library items, and unbuilt targets or
@@ -77,9 +80,8 @@ fixes.
 
 Three controls rest on GitHub settings that no file here proves:
 
-- Organisation installation setting: Renovate reads administration, Dependabot alerts,
-  metadata, packages and members; writes checks, contents, commit statuses, issues, pull
-  requests and workflows.
-- Branch-protection setting on `main`: needs a green `check` from GitHub Actions and no
-  review, so human merging is policy.
-- `release` environment setting: requires a reviewer before publishing.
+| Setting | What it must be | Why it matters |
+| --- | --- | --- |
+| Renovate installation | Reads administration, Dependabot alerts, metadata, packages and members; writes checks, contents, commit statuses, issues, pull requests and workflows | Gives Renovate write access across the whole organisation |
+| Branch protection on `main` | Requires a green `check` from GitHub Actions, with no review | Because `main` requires no review, `automerge` must stay off |
+| `release` environment | Requires a reviewer before publishing | Prevents a tag push from publishing without approval |

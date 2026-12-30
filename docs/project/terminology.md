@@ -9,23 +9,11 @@ requires: []
 # Terminology
 
 The Vocabulary section of [`pachinko.allium`](../specs/pachinko.allium) defines every
-domain word, state, position, tick, outcome, latest time, publish outcome and pocket
-fate. Add any new domain word there. Caller answers live in
-[decision 0025](../decisions/0025-caller-contract.md), and Allium terms such as surface
-and guarantee live in `allium-skill-reference/allium/language-reference.md`.
+domain word; add new ones there.
 
-## Domain entities and banned synonyms
+## Domain words
 
-```mermaid
-erDiagram
-    QUEUE ||--o{ POCKET : "orders"
-    POCKET ||--o{ RECORD : "one per record key"
-    POCKET ||--o| LEASE : "at most one active"
-    CONSUMER ||--o| LEASE : "at most one active"
-    LEASE ||--o{ RECORD : "holds until it ends"
-    POCKET ||--o{ SUPERSEDED_RECORD : "lost to a higher rank"
-    POCKET ||--o{ DEAD_LETTER : "nacked"
-```
+![A queue holds pockets, records, an active lease, superseded records and dead letters.](terminology/queue.svg)
 
 Avoid the synonyms below in addition to the words the specification already bans.
 

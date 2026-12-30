@@ -32,9 +32,9 @@ unanswered in code; a change that uncovers a new gap adds an `open question`.
 
 Two questions remain open in [`pachinko.allium`](../specs/pachinko.allium): question 2 on
 reading the superseded and dead-letter queues, and question 6 on new pockets going first.
-Both are settled in
-[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), and each line
-stays until its code lands.
+The maintainer has ruled on both in
+[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), with details
+still undecided, and each line stays until its code lands.
 
 ## Boundaries
 
