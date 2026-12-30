@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0002: Specifications as the source of truth
 
+## Status
+
+Accepted.
+
 ## Context
 
 Small guards separate a correct queue implementation from a plausible one. Left in prose,
@@ -21,10 +25,6 @@ the code.
 
 We will never weaken a test to make code pass. Unresolved product decisions stay in
 `open question` blocks until the maintainer answers them, never resolved in code.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

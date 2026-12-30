@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0007: Dependency policy: caret ranges and `Cargo.lock`
 
+## Status
+
+Accepted.
+
 ## Context
 
 An exact dependency pin in a library manifest forces every downstream consumer to resolve
@@ -27,10 +31,6 @@ Recipes that build, test, lint, or document the workspace pass `--locked`, as do
 `just sync`, `just effects`, `just deny`, and `just audit`. Because snapshot recipes
 cannot pass `--locked`, they run `just lock-check` first and then run offline. We will
 keep no `.cargo/config.toml`.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

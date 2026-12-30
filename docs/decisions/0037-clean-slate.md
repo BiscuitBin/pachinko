@@ -8,6 +8,13 @@ requires: []
 
 # Decision 0037: A clean slate before the MVP
 
+## Status
+
+Accepted. Supersedes decisions [0021](0021-project-managed-quint-cli.md),
+[0022](0022-quint-model-of-the-queue.md), [0024](0024-quint-studio-machine.md) and
+[0031](0031-quint-cost-cut-and-ceiling.md), and parts of
+[0017](0017-mutation-bench-and-fuzz.md) and [0028](0028-ci-quint-exempt-paths.md).
+
 ## Context
 
 Before building the MVP from [the specification](../specs/pachinko.allium), the repository
@@ -35,13 +42,6 @@ The design rulings in decisions [0019](0019-service-runtime-tokio-and-http.md),
 [0030](0030-record-names-and-put-route.md),
 [0033](0033-distributed-tracing-context-propagation.md), and
 [0038](0038-shed-listing-and-new-pocket-first.md) stand; only their code is gone.
-
-## Status
-
-Accepted. Supersedes decisions [0021](0021-project-managed-quint-cli.md),
-[0022](0022-quint-model-of-the-queue.md), [0024](0024-quint-studio-machine.md) and
-[0031](0031-quint-cost-cut-and-ceiling.md), and parts of
-[0017](0017-mutation-bench-and-fuzz.md) and [0028](0028-ci-quint-exempt-paths.md).
 
 ## Consequences
 

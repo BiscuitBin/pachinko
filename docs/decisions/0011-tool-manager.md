@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0011: Tool manager
 
+## Status
+
+Accepted.
+
 ## Context
 
 The repository needs pinned Rust CLI tools, `just`, `prek`, Python, and the compiler.
@@ -33,10 +37,6 @@ We rejected `uv` with `cargo-binstall` because it added installers and unhashed 
 and conda-forge's Rust because it lacks llvm coverage tools and ignores
 `rust-toolchain.toml`. A tool arriving on conda-forge is a pin move rather than a new
 decision.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

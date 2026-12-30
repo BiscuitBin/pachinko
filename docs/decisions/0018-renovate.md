@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0018: Dependency updates through Renovate
 
+## Status
+
+Accepted.
+
 ## Context
 
 The Cargo, pixi, toolchain, container, and hook pins once all moved by hand. Automated
@@ -25,10 +29,6 @@ The Rust toolchain, `rust-version`, and `Dockerfile` build image move together f
 the image's tags, because a Rust release without an image would fail CI. The native
 `pre-commit` manager stays off because it cannot read our revision comments. We rejected
 Dependabot because it cannot read a `pixi` manifest or our one-line pins.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

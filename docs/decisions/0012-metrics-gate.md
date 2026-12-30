@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0012: The metrics gate
 
+## Status
+
+Accepted.
+
 ## Context
 
 Clippy's default limits on function length and argument count leave complexity, cohesion,
@@ -38,10 +42,6 @@ with a fixture that breaks each rule, when a specification first names two modul
 
 We accept compiling `rustqual` from source via `tools-source.txt` because it publishes no
 release binary. Any other entry in `tools-source.txt` needs its own decision record.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0022: A Quint model of the queue
 
+## Status
+
+Superseded by [decision 0037](0037-clean-slate.md).
+
 ## Context
 
 The Allium checker validates syntax and structure while leaving behavioural invariants
@@ -17,10 +21,6 @@ unchecked. We wanted an executable Quint model to check properties of the queue.
 
 We maintained a Quint model derived from [the specification](../specs/pachinko.allium) and
 checked properties, reachability witnesses, and seeded mutants in CI.
-
-## Status
-
-Superseded by [decision 0037](0037-clean-slate.md).
 
 ## Consequences
 

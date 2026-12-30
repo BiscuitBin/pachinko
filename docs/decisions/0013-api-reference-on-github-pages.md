@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0013: The API reference on GitHub Pages
 
+## Status
+
+Accepted.
+
 ## Context
 
 Both crates stay unpublished on crates.io ([decision 0006](0006-apache-2-0.md)), so
@@ -26,10 +30,6 @@ deployment requiring authorisation.
 
 We rejected a handbook site generator because it adds a second build, and publishing on
 release only because readers would have nothing to read until then.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

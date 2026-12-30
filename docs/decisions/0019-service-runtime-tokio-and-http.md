@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0019: Service runtime: tokio, one owner task and HTTP/JSON
 
+## Status
+
+Accepted. Supersedes [decision 0014](0014-service-runtime-deferred.md).
+
 ## Context
 
 [The specification](../specs/pachinko.allium) defines queue behaviour and leaves runtime,
@@ -60,10 +64,6 @@ Rejected alternatives:
 | Arrow-backed store | 14.7 times slower on in-process publish | Never |
 
 A log-backed store remains open for durability and must pass the same contract check.
-
-## Status
-
-Accepted. Supersedes [decision 0014](0014-service-runtime-deferred.md).
 
 ## Consequences
 

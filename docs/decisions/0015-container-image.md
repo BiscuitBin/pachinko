@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0015: The container image
 
+## Status
+
+Accepted.
+
 ## Context
 
 Even before the service exposes a network surface, we want proof that the workspace
@@ -22,10 +26,6 @@ Both base images are pinned by digest.
 Distroless provides the C runtime a Rust binary needs with no shell, package manager, or
 compiler, and Debian 12 in both stages keeps one `glibc`. CI builds and runs the image
 without publishing it; `just check` stays free of Docker.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

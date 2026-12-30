@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0016: The release process
 
+## Status
+
+Accepted.
+
 ## Context
 
 Both crates keep independent versions and stay unpublished on crates.io
@@ -35,10 +39,6 @@ off because it can leave placeholders literal in the commit subject.
 
 We rejected `release-plz` because triggering CI on its release pull requests requires a
 stored credential.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

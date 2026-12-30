@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0036: Work orders under .scratch/
 
+## Status
+
+Accepted.
+
 ## Context
 
 Tickets previously sat in a top-level `tickets/` directory alongside sibling work orders
@@ -19,10 +23,6 @@ We will track all work orders under `.scratch/tickets/` in Git and keep `ai_tmp/
 untracked scratch space. Older texts citing `tickets/<file>` refer to
 `.scratch/tickets/<file>`. When a path moves, `CHANGELOG.md` entries and quoted command
 output stay as they were written.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

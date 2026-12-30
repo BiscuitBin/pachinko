@@ -8,6 +8,11 @@ requires: []
 
 # Decision 0017: Mutation testing and benchmarks
 
+## Status
+
+Accepted. Fuzzing and load generation were removed by
+[decision 0037](0037-clean-slate.md).
+
 ## Context
 
 Line coverage shows that a line ran, while leaving open whether assertions would catch a
@@ -23,11 +28,6 @@ an explanation in `.cargo/mutants.toml` showing nobody could observe the differe
 
 We will run benchmarks only by hand and never in CI. No benchmark exists today: the
 earlier one used divan and was removed with the code.
-
-## Status
-
-Accepted. Fuzzing and load generation were removed by
-[decision 0037](0037-clean-slate.md).
 
 ## Consequences
 

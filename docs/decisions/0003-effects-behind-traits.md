@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0003: Effects behind traits
 
+## Status
+
+Accepted.
+
 ## Context
 
 Direct calls to the clock, randomness, the filesystem, the network, the environment, or
@@ -27,10 +31,6 @@ will arrive together with the specification change that names the effect. Adding
 trait for a named effect applies this decision; adding a new kind of effect requires a
 decision record first. Cancelling a long computation fits this pattern as a trait the
 computation polls.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

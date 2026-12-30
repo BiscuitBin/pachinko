@@ -8,6 +8,11 @@ requires: []
 
 # Decision 0028: Skipping Quint jobs in CI
 
+## Status
+
+Superseded by [decision 0037](0037-clean-slate.md), except for the required check job and
+its base-change guard.
+
 ## Context
 
 When CI skipped slow Quint jobs on unrelated pull requests, branch protection risked
@@ -20,11 +25,6 @@ went with Quint. We keep one required `check` job in `.github/workflows/ci.yml` 
 every gate job so a wrongly skipped job cannot hide. `check` fails any run started by a
 base-branch change, because GitHub may supply the merge commit from before the change
 (seen in one of two trials). Push again, or close and reopen, to test the new base.
-
-## Status
-
-Superseded by [decision 0037](0037-clean-slate.md), except for the required check job and
-its base-change guard.
 
 ## Consequences
 

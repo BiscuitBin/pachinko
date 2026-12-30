@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0025: The caller contract
 
+## Status
+
+Accepted.
+
 ## Context
 
 Callers need one contract across the library and the HTTP wire. It must say what each
@@ -56,10 +60,6 @@ refuse to start if the operating system's random source fails. The figure shows 
 We rejected a `deferred` publish outcome because it would reveal that a consumer holds the
 key. We also rejected one merged lease refusal because callers sending the wrong consumer
 id can be told so.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

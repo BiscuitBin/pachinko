@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0010: Skill reference material beside the skills
 
+## Status
+
+Accepted.
+
 ## Context
 
 The vendored Allium skills from `juxt/allium` link to supporting reference files. Our
@@ -23,10 +27,6 @@ same change.
 
 We rejected carrying a skills lock file because its hash cannot be verified against these
 files and it names no upstream version.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

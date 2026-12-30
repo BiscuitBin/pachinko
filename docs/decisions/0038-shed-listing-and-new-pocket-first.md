@@ -8,6 +8,11 @@ requires: []
 
 # Decision 0038: Shed-queue listing and new pocket first
 
+## Status
+
+Accepted. Not in the specification yet; open questions 2 and 6 stay there until the work
+lands after the MVP.
+
 ## Context
 
 Two open questions remain in [the specification](../specs/pachinko.allium): reading the
@@ -55,11 +60,6 @@ call it a mark.
 | Priority model | Whether the suggested `Pocket` Boolean stands, what clears it, and its name |
 | Switch-on transition | Effect on pockets already existing when `new_pocket_first` turns on |
 | Public names | Names of the flag, HTTP route, and library call |
-
-## Status
-
-Accepted. Not in the specification yet; open questions 2 and 6 stay there until the work
-lands after the MVP.
 
 ## Consequences
 

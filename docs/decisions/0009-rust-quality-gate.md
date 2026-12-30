@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0009: The Rust quality gate
 
+## Status
+
+Accepted.
+
 ## Context
 
 The workspace needs consistent Rust lint, test, coverage, and documentation checks without
@@ -26,10 +30,6 @@ hooks because a cold run is slow.
 
 Unlike sibling repositories, unit tests live inside the module they test, with integration
 tests under `tests/`, because only a module's own tests can reach private items.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

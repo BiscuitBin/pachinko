@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0030: Record names and the publish route
 
+## Status
+
+Accepted.
+
 ## Context
 
 Callers use folder-style pocket keys with slashes, and the old route forced `%2F` for
@@ -40,10 +44,6 @@ The validator will report the first broken rule in order:
 
 Storage will stay one flat queue with no listing of live pockets or records. `bucket`,
 `object`, and `folder` are excluded as domain terms.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

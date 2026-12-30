@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0033: Trace context carried untouched
 
+## Status
+
+Accepted. Not implemented yet; ticket T70 holds the work.
+
 ## Context
 
 Distributed traces need to travel from publishers through the queue to consumers without
@@ -45,10 +49,6 @@ parents.
 | Strict W3C refusal | One optional field could refuse a whole batch |
 | Silently dropping bad values | Alters caller data |
 | Service spans now | Adds dependencies, hot-path work, and sampling denial-of-service risk |
-
-## Status
-
-Accepted. Not implemented yet; ticket T70 holds the work.
 
 ## Consequences
 

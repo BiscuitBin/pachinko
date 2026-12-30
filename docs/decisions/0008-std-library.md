@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0008: A std library with effects banned by a gate
 
+## Status
+
+Accepted.
+
 ## Context
 
 [Decision 0003](0003-effects-behind-traits.md) keeps effects out of `libpachinko`. We
@@ -40,10 +44,6 @@ record, a ban, and a fixture line. Because clippy merges nothing across configs,
 | `no_std` with a wasm target check | No consumer asks for it; costs ordinary collections and still needs crate bans |
 | `cargo-deny` crate bans | Applies to the whole workspace, including `pachinko` |
 | `rustqual` path rules | Matches text, so aliases, globs, and macros escape |
-
-## Status
-
-Accepted.
 
 ## Consequences
 

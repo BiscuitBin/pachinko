@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0020: Held records kept until the lease ends
 
+## Status
+
+Accepted.
+
 ## Context
 
 Consumers mark held records while publishers publish newer versions of the same keys.
@@ -33,10 +37,6 @@ version is a new arrival:
 Consumers work on a stable set, and marks survive lapses so finished work stays done and
 retries are safe. Each leaving version ends in one place, and one stored rank judges every
 publish. We rejected removing records at ack or nack because of the two faults above.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

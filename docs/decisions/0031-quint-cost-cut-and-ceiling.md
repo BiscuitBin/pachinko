@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0031: Sharding Quint runs by cost
 
+## Status
+
+Superseded by [decision 0037](0037-clean-slate.md).
+
 ## Context
 
 Positional sharding stacked expensive Quint properties and mutants into the same CI legs,
@@ -17,10 +21,6 @@ and nothing enforced our per-job CI time ceiling.
 
 We dealt Quint property and mutant shards by measured runtime cost and added an explicit
 per-job elapsed-time check in CI.
-
-## Status
-
-Superseded by [decision 0037](0037-clean-slate.md).
 
 ## Consequences
 

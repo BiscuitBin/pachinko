@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0005: A project-managed Allium binary
 
+## Status
+
+Accepted.
+
 ## Context
 
 The Allium checker from [juxt/allium-tools](https://github.com/juxt/allium-tools)
@@ -26,10 +30,6 @@ binary fails the gate on purpose.
 | --- | --- |
 | `cargo install allium-cli` | Slow on every cold runner and proves nothing about the binary |
 | `cargo-binstall` | Upstream publishes no checksums for platform binaries |
-
-## Status
-
-Accepted.
 
 ## Consequences
 

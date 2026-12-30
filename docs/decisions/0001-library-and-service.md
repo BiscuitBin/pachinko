@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0001: A library and a service in one workspace
 
+## Status
+
+Accepted.
+
 ## Context
 
 The domain must run as deterministic computation in tests while a service process provides
@@ -35,10 +39,6 @@ flowchart LR
 We rejected one crate with a binary target because sharing one dependency table would give
 the library the service's effect crates. We rejected two repositories because most changes
 cross the seam.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

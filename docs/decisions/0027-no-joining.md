@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0027: No joining
 
+## Status
+
+Accepted.
+
 ## Context
 
 Publishers and consumers once had to join before acting, which added routes and refusals
@@ -29,10 +33,6 @@ uniqueness.
 | `Consumer` entity on first use | Keeps one entity per id ever sent with no removal rule |
 | Surface showing every active lease | Loses the caller's consumer id |
 | Context on an active lease | Surface vanishes for a party with no lease that must pull |
-
-## Status
-
-Accepted.
 
 ## Consequences
 

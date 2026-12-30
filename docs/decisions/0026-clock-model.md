@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0026: The clock model
 
+## Status
+
+Accepted.
+
 ## Context
 
 The queue timestamps leases, nacks, and shed entries, and ticks end due leases and
@@ -48,10 +52,6 @@ Rejected alternatives:
 | Refusing actions while behind | Stops clock-reading actions and ticks until the clock catches up |
 | Tick as one all-or-nothing outcome | Needs rollback across multiple lapses and decays |
 | Guard skipping time behind latest | Silently drops a due lapse or decay |
-
-## Status
-
-Accepted.
 
 ## Consequences
 

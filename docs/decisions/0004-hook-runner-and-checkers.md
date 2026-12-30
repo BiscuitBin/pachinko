@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0004: Hook runner and checkers
 
+## Status
+
+Accepted.
+
 ## Context
 
 The repository uses shared house checks for the documentation contract, the agent
@@ -24,10 +28,6 @@ We rejected porting the checkers to Rust or shell because the two contract valid
 exist in no other language. Because the agent checker requires the word `runes`,
 `AGENTS.md` keeps one sentence noting that this repository has no Svelte runes. We will
 remove that sentence once the package makes required phrases configurable.
-
-## Status
-
-Accepted.
 
 ## Consequences
 

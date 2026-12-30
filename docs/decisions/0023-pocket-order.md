@@ -8,6 +8,10 @@ requires: []
 
 # Decision 0023: Pocket order held on the pocket
 
+## Status
+
+Accepted.
+
 ## Context
 
 Queued pockets need a claim order, and lapsed pockets must keep their place. Unconditional
@@ -31,10 +35,6 @@ order covers queued pockets only.
 | Queue-owned queued list | Two lapses can swap the order |
 | Queue-owned queued-and-leased list | Needs black-box list functions Allium cannot check |
 | Position saved on the lease | Every lease-ending rule must clear it |
-
-## Status
-
-Accepted.
 
 ## Consequences
 
