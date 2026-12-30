@@ -1,20 +1,21 @@
-"""Unit tests for `scripts/ci-gates.sh`."""
+"""Unit tests for `scripts/ci-gates.sh` and `scripts/ci-toolchain.sh`."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
 import re
-import signal
 import stat
 import subprocess
 import tempfile
 import textwrap
-import time
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "scripts" / "ci-gates.sh"
+GATES_SCRIPT = REPO_ROOT / "scripts" / "ci-gates.sh"
+TOOLCHAIN_SCRIPT = REPO_ROOT / "scripts" / "ci-toolchain.sh"
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+PRECOMMIT_CFG = REPO_ROOT / ".pre-commit-config.yaml"
 
 
 def write_executable(path: Path, text: str) -> None:
@@ -23,24 +24,15 @@ def write_executable(path: Path, text: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def run_script(args: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def run_sh(script: Path, args: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["sh", str(SCRIPT), *args],
+        ["sh", str(script), *args],
         cwd=cwd,
         env=env,
         check=False,
         capture_output=True,
         text=True,
     )
-
-
-def wait_until(predicate, *, timeout: float = 5.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return predicate()
 
 
 def parse_summary_gates(stdout: str) -> list[str]:
@@ -51,79 +43,109 @@ def parse_summary_gates(stdout: str) -> list[str]:
             in_table = True
             continue
         if in_table:
-            if not line.strip() or line.startswith("TEMP-TIMING"):
+            if not line.strip():
                 break
             gates.append(line.split()[0])
     return gates
 
 
+def extract_ci_gates_for_jobs(workflow_text: str) -> dict[str, set[str]]:
+    """Extract gate names passed to `sh scripts/ci-gates.sh ...` per job in ci.yml."""
+    per_job: dict[str, set[str]] = {}
+    current_job: str | None = None
+    lines = workflow_text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^  ([a-zA-Z0-9_-]+):\s*$", line)
+        if m:
+            current_job = m.group(1)
+        if current_job and "sh scripts/ci-gates.sh" in line:
+            parts = [line.split("sh scripts/ci-gates.sh", 1)[1].strip()]
+            while parts[-1].endswith("\\") and i + 1 < len(lines):
+                parts[-1] = parts[-1][:-1].strip()
+                i += 1
+                parts.append(lines[i].strip())
+            tokens = " ".join(parts).split()
+            gates: set[str] = set()
+            for tok in tokens:
+                gates.update(g for g in tok.split(",") if g)
+            per_job.setdefault(current_job, set()).update(gates)
+        i += 1
+    return per_job
+
+
+def extract_precommit_hook_entries(cfg_text: str) -> dict[str, str]:
+    """Return {hook_id: entry} for hooks declared in .pre-commit-config.yaml."""
+    entries: dict[str, str] = {}
+    current_id: str | None = None
+    for line in cfg_text.splitlines():
+        m_id = re.match(r"^\s*-\s*id:\s*(\S+)\s*$", line)
+        if m_id:
+            current_id = m_id.group(1)
+            entries.setdefault(current_id, "")
+            continue
+        if current_id:
+            m_entry = re.match(r"^\s*entry:\s*(.+?)\s*$", line)
+            if m_entry and not entries[current_id]:
+                entries[current_id] = m_entry.group(1).strip("'\"")
+    return entries
+
+
 class CiGatesTests(unittest.TestCase):
-    def test_unknown_gate_fails_for_all_subcommands(self) -> None:
+    def test_unknown_and_empty_track_fail(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
             root = Path(td)
-            state = root / "state"
             for args in (
-                ["start-bg", str(state), "bogus-gate"],
-                ["wait-bg", str(state), "bogus-gate"],
-                ["collect", str(state), "lint", "bogus-gate"],
+                ["bogus-gate"],
+                ["lint-other,bogus-gate"],
+                [""],
+                ["--collect", str(root), "bogus-gate"],
             ):
                 with self.subTest(args=args):
-                    res = run_script(args, cwd=root)
+                    res = run_sh(GATES_SCRIPT, args, cwd=root)
                     self.assertEqual(res.returncode, 2)
-                    self.assertIn("unknown gate: bogus-gate", res.stderr)
-
-            # `run` takes only <state_dir>; extra arguments are rejected.
-            extra_res = run_script(["run", str(state), "image"], cwd=root)
-            self.assertEqual(extra_res.returncode, 2)
 
     def test_collect_failure_modes_and_failures_last_ordering(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
             root = Path(td)
             state = root / "state"
             state.mkdir()
-            # Timestamps are in tenths of a second.
-            (state / "job.start").write_text("1000\n", encoding="utf-8")
 
-            # Passing gate: lint (3.4s)
-            (state / "lint.start").write_text("1010\n", encoding="utf-8")
-            (state / "lint.end").write_text("1044\n", encoding="utf-8")
-            (state / "lint.status").write_text("0\n", encoding="utf-8")
-            (state / "lint.log").write_text("lint ok\n", encoding="utf-8")
+            (state / "lint-other.secs").write_text("3\n", encoding="utf-8")
+            (state / "lint-other.status").write_text("0\n", encoding="utf-8")
+            (state / "lint-other.log").write_text("lint ok\n", encoding="utf-8")
 
-            # Non-zero exit gate: clippy (2.5s, placed before passing doc to test ordering)
-            (state / "clippy.start").write_text("1010\n", encoding="utf-8")
-            (state / "clippy.end").write_text("1035\n", encoding="utf-8")
+            (state / "clippy.secs").write_text("2\n", encoding="utf-8")
             (state / "clippy.status").write_text("1\n", encoding="utf-8")
             (state / "clippy.log").write_text("clippy warning\n", encoding="utf-8")
 
-            # Signal exit gate: test (SIGKILL -> 137)
-            (state / "test.start").write_text("1010\n", encoding="utf-8")
-            (state / "test.end").write_text("1022\n", encoding="utf-8")
+            (state / "test.secs").write_text("1\n", encoding="utf-8")
             (state / "test.status").write_text("137\n", encoding="utf-8")
             (state / "test.log").write_text("killed\n", encoding="utf-8")
 
-            # Missing status gate: deny (never wrote status)
+            # Missing status file
             (state / "deny.log").write_text("partial\n", encoding="utf-8")
 
-            # Corrupt status gate: metrics
+            # Invalid status file
             (state / "metrics.status").write_text("not-a-number\n", encoding="utf-8")
 
-            # Passing gate after failing ones: doc (no trailing newline in log)
-            (state / "doc.start").write_text("1020\n", encoding="utf-8")
-            (state / "doc.end").write_text("1050\n", encoding="utf-8")
+            # Passing gate after failing ones, with no trailing newline in log
+            (state / "doc.secs").write_text("4\n", encoding="utf-8")
             (state / "doc.status").write_text("0\n", encoding="utf-8")
             (state / "doc.log").write_text("doc ok", encoding="utf-8")
 
-            res = run_script(
-                ["collect", str(state), "clippy", "lint", "test", "deny", "metrics", "doc"],
+            res = run_sh(
+                GATES_SCRIPT,
+                ["--collect", str(state), "clippy,lint-other,test", "deny,metrics,doc"],
                 cwd=root,
             )
             self.assertEqual(res.returncode, 1)
 
-            pos_lint = res.stdout.index("::group::lint (PASS, 3.4s)")
-            pos_doc = res.stdout.index("::group::doc (PASS, 3.0s)")
-            pos_clippy = res.stdout.index("::group::clippy (FAIL: exit 1, 2.5s)")
-            pos_test = res.stdout.index("::group::test (FAIL: signal 9 (exit 137), 1.2s)")
+            pos_lint = res.stdout.index("::group::lint-other (PASS, 3s)")
+            pos_doc = res.stdout.index("::group::doc (PASS, 4s)")
+            pos_clippy = res.stdout.index("::group::clippy (FAIL: exit 1, 2s)")
+            pos_test = res.stdout.index("::group::test (FAIL: signal 9 (exit 137), 1s)")
             pos_deny = res.stdout.index("::group::deny (FAIL: missing status, -s)")
             pos_metrics = res.stdout.index("::group::metrics (FAIL: invalid status (not-a-number), -s)")
             self.assertLess(pos_lint, pos_clippy)
@@ -132,162 +154,17 @@ class CiGatesTests(unittest.TestCase):
             self.assertLess(pos_doc, pos_deny)
             self.assertLess(pos_doc, pos_metrics)
 
-            # ::endgroup:: starts on its own line even when log had no trailing newline.
             self.assertIn("doc ok\n::endgroup::\n", res.stdout)
-
-            # ::error:: emitted for every failing gate.
             self.assertIn("::error::Gate clippy failed (exit 1)", res.stdout)
             self.assertIn("::error::Gate test failed (signal 9 (exit 137))", res.stdout)
             self.assertIn("::error::Gate deny failed (missing status)", res.stdout)
             self.assertIn("::error::Gate metrics failed (invalid status (not-a-number))", res.stdout)
 
-    def test_background_start_wait_and_killed_detection(self) -> None:
+    def test_parallel_tracks_collect_all_gates_and_clean_llvm_cov_target(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
             root = Path(td)
             fake_bin = root / "bin"
             fake_bin.mkdir()
-            state = root / "state"
-
-            write_executable(
-                fake_bin / "rustup",
-                textwrap.dedent(
-                    """\
-                    #!/bin/sh
-                    printf 'ready\\n' > "$FAKE_READY"
-                    while [ ! -f "$FAKE_GO" ]; do
-                        sleep 0.01
-                    done
-                    printf 'rustup args: %s\\n' "$*"
-                    exit "${FAKE_RUSTUP_EXIT:-0}"
-                    """
-                ),
-            )
-
-            base_env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}
-
-            # 1. Detached background process stays alive after start-bg and succeeds on wait-bg.
-            ready1 = root / "ready1"
-            go1 = root / "go1"
-            env_ok = {**base_env, "FAKE_READY": str(ready1), "FAKE_GO": str(go1), "FAKE_RUSTUP_EXIT": "0"}
-            start_res = run_script(["start-bg", str(state), "toolchain"], cwd=root, env=env_ok)
-            self.assertEqual(start_res.returncode, 0, start_res.stderr)
-            self.assertTrue(wait_until(ready1.is_file), "background worker did not reach ready marker")
-            self.assertFalse((state / "toolchain.status").exists())
-            go1.write_text("go\n", encoding="utf-8")
-            wait_res = run_script(["wait-bg", str(state), "toolchain"], cwd=root, env=env_ok)
-            self.assertEqual(wait_res.returncode, 0, wait_res.stdout + wait_res.stderr)
-            self.assertIn("rustup args: toolchain install", wait_res.stdout)
-
-            # 2. Detached background process killed mid-flight fails with missing status.
-            ready2 = root / "ready2"
-            go2 = root / "go2"
-            env_kill = {**base_env, "FAKE_READY": str(ready2), "FAKE_GO": str(go2), "FAKE_RUSTUP_EXIT": "0"}
-            start_kill = run_script(["start-bg", str(state), "toolchain"], cwd=root, env=env_kill)
-            self.assertEqual(start_kill.returncode, 0, start_kill.stderr)
-            self.assertTrue(wait_until(ready2.is_file), "background worker did not reach ready marker")
-            pid = int((state / "toolchain.pid").read_text(encoding="utf-8").strip())
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                os.kill(pid, signal.SIGKILL)
-            self.assertTrue(
-                wait_until(lambda: not self._pid_alive(pid)),
-                "killed process was not reaped",
-            )
-            wait_kill = run_script(["wait-bg", str(state), "toolchain"], cwd=root, env=env_kill)
-            self.assertEqual(wait_kill.returncode, 1)
-            self.assertIn("::error::Gate toolchain failed (missing status)", wait_kill.stdout)
-
-    @staticmethod
-    def _pid_alive(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-            return True
-        except ProcessLookupError:
-            return False
-
-    def test_split_lint_skipped_and_run_sets_are_identical(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
-            root = Path(td)
-            repo = root / "repo"
-            repo.mkdir()
-            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-            (repo / "README.md").write_text("# demo\n", encoding="utf-8")
-            subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
-            # Untracked file ensures the untracked pass executes too.
-            (repo / "untracked.md").write_text("# new\n", encoding="utf-8")
-
-            fake_bin = root / "bin"
-            fake_bin.mkdir()
-            calls = root / "calls.log"
-            state = root / "state"
-
-            write_executable(
-                fake_bin / "just",
-                textwrap.dedent(
-                    f"""\
-                    #!/bin/sh
-                    printf 'just|%s|PREK_SKIP=%s\\n' "$*" "${{PREK_SKIP:-}}" >> "{calls}"
-                    exit 0
-                    """
-                ),
-            )
-            write_executable(
-                fake_bin / "prek",
-                textwrap.dedent(
-                    f"""\
-                    #!/bin/sh
-                    printf 'prek|%s|PREK_SKIP=%s\\n' "$*" "${{PREK_SKIP:-}}" >> "{calls}"
-                    exit 0
-                    """
-                ),
-            )
-
-            env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}", "PREK_SKIP": "caller-leak"}
-            res_other = run_script(["_exec-gate", str(state), "lint-other"], cwd=repo, env=env)
-            self.assertEqual(res_other.returncode, 0, res_other.stderr)
-            res_md = run_script(["_exec-gate", str(state), "lint-markdownlint"], cwd=repo, env=env)
-            self.assertEqual(res_md.returncode, 0, res_md.stderr)
-
-            lines = calls.read_text(encoding="utf-8").splitlines()
-            just_lines = [line for line in lines if line.startswith("just|lint|")]
-            self.assertEqual(len(just_lines), 1, lines)
-            skipped_raw = just_lines[0].split("PREK_SKIP=", 1)[1]
-            skipped_set = {h for h in skipped_raw.split(",") if h}
-            self.assertTrue(skipped_set, "lint-other must skip at least one hook")
-
-            prek_lines = [line for line in lines if line.startswith("prek|")]
-            self.assertEqual(len(prek_lines), 2, lines)
-
-            tracked_hooks: set[str] = set()
-            untracked_hooks: set[str] = set()
-            for line in prek_lines:
-                _, cmd_args, skip_part = line.split("|")
-                self.assertEqual(skip_part, "PREK_SKIP=", "lint-markdownlint must unset PREK_SKIP")
-                tokens = cmd_args.split()
-                if "--all-files" in tokens:
-                    idx = tokens.index("--all-files")
-                    tracked_hooks.update(tokens[idx + 1 :])
-                elif "--files" in tokens:
-                    cfg_idx = tokens.index(".pre-commit-config.yaml")
-                    files_idx = tokens.index("--files")
-                    untracked_hooks.update(tokens[cfg_idx + 1 : files_idx])
-                    self.assertIn("untracked.md", tokens[files_idx + 1 :])
-                else:
-                    self.fail(f"unexpected prek invocation: {line}")
-
-            self.assertEqual(tracked_hooks, skipped_set)
-            self.assertEqual(untracked_hooks, skipped_set)
-
-    def test_run_requires_image_and_collects_exact_track_gates(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
-            root = Path(td)
-            repo = root / "repo"
-            repo.mkdir()
-            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-            fake_bin = root / "bin"
-            fake_bin.mkdir()
-            state = root / "state"
 
             write_executable(
                 fake_bin / "just",
@@ -309,64 +186,99 @@ class CiGatesTests(unittest.TestCase):
                     """
                 ),
             )
-            write_executable(fake_bin / "prek", "#!/bin/sh\nprintf 'ran prek %s\\n' \"$*\"\nexit 0\n")
-            write_executable(fake_bin / "python", "#!/bin/sh\nprintf 'ran python %s\\n' \"$*\"\nexit 0\n")
-            write_executable(fake_bin / "docker", "#!/bin/sh\nprintf 'ran docker %s\\n' \"$*\"\nexit 0\n")
-
             base_env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}
 
-            # 1. With image started, `run` succeeds, cleans target/llvm-cov-target,
-            # and collects the exact gates the tracks started plus image.
-            res_bg = run_script(["start-bg", str(state), "image"], cwd=repo, env=base_env)
-            self.assertEqual(res_bg.returncode, 0, res_bg.stderr)
-            res_run = run_script(["run", str(state)], cwd=repo, env=base_env)
-            self.assertEqual(res_run.returncode, 0, res_run.stdout + res_run.stderr)
-            self.assertFalse((repo / "target" / "llvm-cov-target").exists())
-            self.assertTrue((repo / "target" / "llvm-cov" / "lcov.info").is_file())
+            res_ok = run_sh(
+                GATES_SCRIPT,
+                ["clippy,doc", "coverage", "fmt-check,deps-unused"],
+                cwd=root,
+                env=base_env,
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+            self.assertEqual(
+                parse_summary_gates(res_ok.stdout),
+                ["clippy", "doc", "coverage", "fmt-check", "deps-unused"],
+            )
+            self.assertFalse((root / "target" / "llvm-cov-target").exists())
+            self.assertTrue((root / "target" / "llvm-cov" / "lcov.info").is_file())
 
-            collected = parse_summary_gates(res_run.stdout)
-            status_files = {p.stem for p in state.glob("*.status")}
-            self.assertEqual(len(collected), len(set(collected)), f"duplicate collected gates: {collected}")
-            self.assertEqual(set(collected), status_files)
-            self.assertIn("image", collected)
-            self.assertIn("lint-markdownlint", collected)
-            self.assertIn("lint-other", collected)
-            self.assertIn("script-tests", collected)
-
-            # Verify script source directly: tracks launched in run_all + image == collected gates.
-            script_text = SCRIPT.read_text(encoding="utf-8")
-            track_gates: list[str] = []
-            for match in re.finditer(r'^\s*run_track "\$run_dir" \S+ (.+?) &$', script_text, re.MULTILINE):
-                track_gates.extend(match.group(1).split())
-            self.assertEqual(set(track_gates) | {"image"}, set(collected))
-
-            # 2. If image was never started and clippy fails, `run` fails for both,
-            # still runs remaining rust-track gates, and prints failures last.
-            fail_state = root / "state-fail"
-            fail_env = {**base_env, "FAIL_GATE": "clippy"}
-            res_fail = run_script(["run", str(fail_state)], cwd=repo, env=fail_env)
+            # Failing clippy still runs doc on the same track and prints clippy last.
+            res_fail = run_sh(
+                GATES_SCRIPT,
+                ["clippy,doc", "fmt-check"],
+                cwd=root,
+                env={**base_env, "FAIL_GATE": "clippy"},
+            )
             self.assertEqual(res_fail.returncode, 1)
-            self.assertIn("::error::Gate image failed (missing status)", res_fail.stdout)
             self.assertIn("::error::Gate clippy failed (exit 7)", res_fail.stdout)
             self.assertIn("::group::doc (PASS,", res_fail.stdout)
             self.assertLess(
                 res_fail.stdout.index("::group::doc (PASS,"),
                 res_fail.stdout.index("::group::clippy (FAIL: exit 7,"),
             )
-            self.assertLess(
-                res_fail.stdout.index("::group::doc (PASS,"),
-                res_fail.stdout.index("::group::image (FAIL: missing status,"),
+
+    def test_split_lint_hooks_are_all_covered_across_lint_and_check(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
+            root = Path(td)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            calls = root / "calls.log"
+
+            write_executable(
+                fake_bin / "just",
+                f'#!/bin/sh\nprintf "just|%s|PREK_SKIP=%s\\n" "$*" "${{PREK_SKIP:-}}" >> "{calls}"\nexit 0\n',
+            )
+            write_executable(
+                fake_bin / "prek",
+                f'#!/bin/sh\nprintf "prek|%s|PREK_SKIP=%s\\n" "$*" "${{PREK_SKIP:-}}" >> "{calls}"\nexit 0\n',
             )
 
-    def test_verify_toolchain_passes_repairs_and_fails_loudly(self) -> None:
+            env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}", "PREK_SKIP": "caller-leak"}
+            res = run_sh(GATES_SCRIPT, ["lint-markdownlint", "lint-other"], cwd=root, env=env)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            lines = calls.read_text(encoding="utf-8").splitlines()
+            just_lines = [line for line in lines if line.startswith("just|lint|")]
+            self.assertEqual(len(just_lines), 1, lines)
+            skipped = {h for h in just_lines[0].split("PREK_SKIP=", 1)[1].split(",") if h}
+            self.assertTrue(skipped, "lint-other must skip split hooks")
+
+            prek_lines = [line for line in lines if line.startswith("prek|")]
+            self.assertEqual(len(prek_lines), 1, lines)
+            _, cmd_args, skip_part = prek_lines[0].split("|")
+            self.assertEqual(skip_part, "PREK_SKIP=", "lint-markdownlint must unset PREK_SKIP")
+            tokens = cmd_args.split()
+            md_hooks = set(tokens[tokens.index("--all-files") + 1 :])
+
+            # Verify ci.yml actually schedules lint-markdownlint, lint-other, and every
+            # remaining skipped hook in `check`, and that every hook exists in .pre-commit-config.yaml.
+            ci_jobs = extract_ci_gates_for_jobs(CI_WORKFLOW.read_text(encoding="utf-8"))
+            self.assertIn("lint-markdownlint", ci_jobs.get("lint", set()))
+            self.assertIn("lint-other", ci_jobs.get("lint", set()))
+
+            precommit_entries = extract_precommit_hook_entries(PRECOMMIT_CFG.read_text(encoding="utf-8"))
+            check_gates = ci_jobs.get("check", set())
+            covered_in_check: set[str] = set()
+            for hook in skipped - md_hooks:
+                self.assertIn(hook, check_gates, f"hook '{hook}' is skipped in lint-other but not run in check")
+                self.assertEqual(
+                    precommit_entries.get(hook),
+                    f"just {hook}",
+                    f"hook '{hook}' entry in .pre-commit-config.yaml must match `just {hook}` run in check",
+                )
+                covered_in_check.add(hook)
+
+            for hook in md_hooks:
+                self.assertIn(hook, precommit_entries, f"hook '{hook}' missing from .pre-commit-config.yaml")
+
+            self.assertEqual(md_hooks | covered_in_check, skipped)
+
+    def test_verify_toolchain_refuses_deletion_outside_github_actions_and_repairs_in_ci(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-ci-gates-") as td:
             root = Path(td)
             repo = root / "repo"
             repo.mkdir()
-            (repo / "rust-toolchain.toml").write_text(
-                '[toolchain]\nchannel = "1.99.1"\nprofile = "minimal"\n',
-                encoding="utf-8",
-            )
+            (repo / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.99.1"\n', encoding="utf-8")
             host = "x86_64-unknown-linux-gnu"
             rustup_home = root / "rustup"
             tc_name = f"1.99.1-{host}"
@@ -374,28 +286,22 @@ class CiGatesTests(unittest.TestCase):
             tc_hash = rustup_home / "update-hashes" / tc_name
             tc_hash.parent.mkdir(parents=True, exist_ok=True)
             tc_hash.write_text("hash\n", encoding="utf-8")
+            llvm_profdata = tc_dir / "lib" / "rustlib" / host / "bin" / "llvm-profdata"
+
+            (tc_dir / "share" / "doc").mkdir(parents=True, exist_ok=True)
+            (tc_dir / "share" / "man").mkdir(parents=True, exist_ok=True)
+            write_executable(llvm_profdata, "#!/bin/sh\nprintf 'llvm-profdata 1.0\\n'\n")
 
             fake_bin = root / "bin"
             fake_bin.mkdir()
             log_file = root / "tc.log"
-            reinstalled_marker = root / "reinstalled"
-
-            llvm_profdata = tc_dir / "lib" / "rustlib" / host / "bin" / "llvm-profdata"
-
-            def populate_toolchain(*, include_llvm: bool) -> None:
-                (tc_dir / "share" / "doc").mkdir(parents=True, exist_ok=True)
-                (tc_dir / "share" / "man").mkdir(parents=True, exist_ok=True)
-                if include_llvm:
-                    write_executable(llvm_profdata, "#!/bin/sh\nprintf 'llvm-profdata 1.0\\n'\nexit 0\n")
-
-            populate_toolchain(include_llvm=True)
 
             write_executable(
                 fake_bin / "rustc",
                 textwrap.dedent(
                     f"""\
                     #!/bin/sh
-                    [ "${{RUSTUP_AUTO_INSTALL:-}}" = "0" ] || {{ printf 'missing RUSTUP_AUTO_INSTALL=0\\n' >&2; exit 9; }}
+                    [ "${{RUSTUP_AUTO_INSTALL:-}}" = "0" ] || exit 9
                     case "$1" in
                         --version) printf 'rustc 1.99.1\\n' ;;
                         --print) printf '%s\\n' "{tc_dir}" ;;
@@ -407,23 +313,11 @@ class CiGatesTests(unittest.TestCase):
             for tool in ("cargo", "rustfmt", "clippy-driver", "rustdoc"):
                 write_executable(
                     fake_bin / tool,
-                    textwrap.dedent(
-                        f"""\
-                        #!/bin/sh
-                        [ "${{RUSTUP_AUTO_INSTALL:-}}" = "0" ] || {{ printf 'missing RUSTUP_AUTO_INSTALL=0\\n' >&2; exit 9; }}
-                        printf '{tool} 1.99.1\\n'
-                        """
-                    ),
+                    f'#!/bin/sh\n[ "${{RUSTUP_AUTO_INSTALL:-}}" = "0" ] || exit 9\nprintf "{tool} 1.99.1\\n"\n',
                 )
             write_executable(
                 fake_bin / "rustup",
-                textwrap.dedent(
-                    f"""\
-                    #!/bin/sh
-                    printf 'rustup %s\\n' "$*" >> "{log_file}"
-                    exit 0
-                    """
-                ),
+                f'#!/bin/sh\nprintf "rustup %s\\n" "$*" >> "{log_file}"\nexit 0\n',
             )
             write_executable(
                 fake_bin / "just",
@@ -437,42 +331,47 @@ class CiGatesTests(unittest.TestCase):
                             printf '#!/bin/sh\\nprintf "llvm-profdata 1.0\\\\n"\\n' > "{llvm_profdata}"
                             chmod +x "{llvm_profdata}"
                         fi
-                        printf 'yes\\n' > "{reinstalled_marker}"
                     fi
                     exit 0
                     """
                 ),
             )
 
-            env = {
+            base_env = {
                 **os.environ,
                 "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
                 "RUSTUP_HOME": str(rustup_home),
             }
+            base_env.pop("GITHUB_ACTIONS", None)
 
-            # 1. All checks pass offline with no reinstall.
-            ok_res = run_script(["verify-toolchain"], cwd=repo, env=env)
+            # 1. Passing offline proof succeeds even without GITHUB_ACTIONS.
+            ok_res = run_sh(TOOLCHAIN_SCRIPT, ["verify"], cwd=repo, env=base_env)
             self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
-            self.assertFalse(reinstalled_marker.exists())
 
-            # 2. Missing llvm-profdata triggers uninstall + reinstall + prune + re-prove.
+            # 2. Failed proof refuses to delete toolchain when GITHUB_ACTIONS != true.
             llvm_profdata.unlink()
-            repair_res = run_script(["verify-toolchain"], cwd=repo, env=env)
+            refuse_res = run_sh(TOOLCHAIN_SCRIPT, ["verify"], cwd=repo, env=base_env)
+            self.assertEqual(refuse_res.returncode, 2)
+            self.assertIn("GITHUB_ACTIONS=true", refuse_res.stderr)
+            self.assertTrue(tc_dir.exists())
+
+            prune_refuse = run_sh(TOOLCHAIN_SCRIPT, ["prune"], cwd=repo, env=base_env)
+            self.assertEqual(prune_refuse.returncode, 2)
+            self.assertTrue((tc_dir / "share" / "doc").exists())
+
+            # 3. With GITHUB_ACTIONS=true, failed proof deletes, reinstalls, prunes, and re-proves.
+            ci_env = {**base_env, "GITHUB_ACTIONS": "true"}
+            repair_res = run_sh(TOOLCHAIN_SCRIPT, ["verify"], cwd=repo, env=ci_env)
             self.assertEqual(repair_res.returncode, 0, repair_res.stdout + repair_res.stderr)
-            self.assertTrue(reinstalled_marker.exists())
             log_text = log_file.read_text(encoding="utf-8")
             self.assertIn(f"rustup toolchain uninstall {tc_name}", log_text)
             self.assertIn("just install-toolchain", log_text)
             self.assertFalse((tc_dir / "share" / "doc").exists())
             self.assertFalse((tc_dir / "share" / "man").exists())
 
-            # 3. Still broken after reinstall fails loudly.
+            # 4. Still broken after reinstall fails loudly.
             llvm_profdata.unlink()
-            fail_res = run_script(
-                ["verify-toolchain"],
-                cwd=repo,
-                env={**env, "REINSTALL_FIXES": "0"},
-            )
+            fail_res = run_sh(TOOLCHAIN_SCRIPT, ["verify"], cwd=repo, env={**ci_env, "REINSTALL_FIXES": "0"})
             self.assertNotEqual(fail_res.returncode, 0)
 
 

@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
 
 # Read-only: nothing here publishes, comments or writes a check of its own.
-# The token each step is minted with can do no more than clone this
-# repository, which is what a gate needs and all it needs.
+# Only `check` adds `actions: read` so its final step can poll sibling jobs
+# in the same run; no other job gets `actions: read`.
 permissions:
   contents: read
 
@@ -29,19 +29,122 @@ env:
   CARGO_NET_RETRY: '10'
   RUST_BACKTRACE: '1'
 
-# Ubuntu only: the crates are pure computation with eol=lf forced by
-# .gitattributes and rustfmt, so a second operating system would prove
-# nothing the first does not. `check` is the one required check (decision 0028)
-# and runs every gate on one runner so CI pays runner pickup once with no
-# separate aggregator job tail.
+# Three gate runners start together with no `needs` and no extra aggregator job:
+# `image`, `lint`, and `check`. `check` is the sole required check (decision
+# 0028); after its own Rust gates pass, it polls the GitHub Actions jobs API
+# until every sibling gate job in this run succeeds, failing closed otherwise.
 jobs:
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Move Docker and containerd storage to an 8 GiB tmpfs in memory: disk
+      # writes during base-image unpack and layer creation were the slowest
+      # part of this job. If the switch fails, the job fails.
+      - name: Move Docker storage to memory
+        shell: sh
+        run: |
+          set -eu
+          sudo systemctl stop docker.socket docker containerd
+          sudo mkdir -p /mnt/docker-ram
+          sudo mount -t tmpfs -o size=8g tmpfs /mnt/docker-ram
+          sudo mkdir -p /mnt/docker-ram/docker /mnt/docker-ram/containerd
+          sudo mount --bind /mnt/docker-ram/docker /var/lib/docker
+          sudo mount --bind /mnt/docker-ram/containerd /var/lib/containerd
+          sudo systemctl start containerd docker
+
+      - name: Build container image
+        run: docker build --platform linux/amd64 --tag pachinko:dev .
+
+      - name: Smoke-test container image
+        run: docker run --rm pachinko:dev
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pixi
+        uses: ./.github/actions/setup
+        with:
+          cache-key: lint
+          pixi-only: 'true'
+
+      # Restore the complete .tools cache (which includes allium) written by
+      # `check`. `lint` never installs Rust or saves .tools, so on a cold run
+      # it only installs allium locally.
+      - name: Restore tools cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: ${{ runner.os }}-${{ runner.arch }}-tools-allium-v1-${{ hashFiles('tools.txt', 'tools-source.txt', 'pixi.lock') }}
+
+      - name: Ensure Allium checker is present
+        shell: sh
+        run: '[ -x .tools/bin/allium ] || just install-allium'
+
+      # Pre-commit hook environments without PREK_HOME/cache and
+      # PREK_HOME/tools/go, which are unneeded once hooks are prepared.
+      - name: Restore prek cache
+        id: prek-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/prek
+            !${{ runner.temp }}/prek/cache
+            !${{ runner.temp }}/prek/tools/go
+          key: ${{ runner.os }}-${{ runner.arch }}-prek-slim-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+
+      - name: Prepare and prune prek hooks on cache miss
+        if: steps.prek-cache.outputs.cache-hit != 'true'
+        shell: sh
+        run: |
+          just install-hooks
+          rm -rf "$PREK_HOME/cache" "$PREK_HOME/tools/go"
+
+      - name: Save prek cache on miss
+        if: steps.prek-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/prek
+            !${{ runner.temp }}/prek/cache
+            !${{ runner.temp }}/prek/tools/go
+          key: ${{ runner.os }}-${{ runner.arch }}-prek-slim-v1-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+
+      # Three parallel tracks: markdownlint-cli2 alone, the rest of `just lint`
+      # without markdownlint-cli2/fmt-check/deps-unused (the last two run in
+      # `check` with the pinned Rust toolchain), and the script unit tests.
+      - name: Run lint gates
+        shell: sh
+        run: |
+          sh scripts/ci-gates.sh \
+            lint-markdownlint \
+            lint-other \
+            script-tests
+
+      - name: Verify worktree is clean
+        run: just check-clean
+
   check:
     name: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       # GitHub may give the run a base change starts the merge commit from
-      # before the change, and then the steps below would test the old base
+      # before the change, and then the jobs would test the old base
       # (decision 0028). Fail every such run before checkout: a push, or
       # closing and reopening, starts one on the new merge.
       - name: Guard against base-branch change
@@ -54,92 +157,79 @@ jobs:
         with:
           persist-credentials: false
 
-      # Start the Docker image build and smoke run right after checkout so it
-      # overlaps with pixi, the check cache restore, and the parallel gates.
-      # The process is detached with stdin from /dev/null, its own log, and an
-      # atomic status file written last; `scripts/ci-gates.sh run` always waits
-      # for it and fails if its status is missing or non-zero.
-      - name: Start background image build
-        shell: sh
-        run: sh scripts/ci-gates.sh start-bg "$RUNNER_TEMP/ci-bg" image
-
       - name: Set up pixi
         uses: ./.github/actions/setup
         with:
           cache-key: check
-          install-toolchain: 'false'
-          rust-cache: 'false'
-          tool-caches: 'false'
-          run-installers: 'false'
+          pixi-only: 'true'
 
-      - name: Resolve check cache paths
-        id: cache-env
+      - name: Resolve toolchain cache paths
+        id: tc-env
         shell: sh
-        run: sh scripts/ci-gates.sh cache-env >> "$GITHUB_OUTPUT"
+        run: sh scripts/ci-toolchain.sh cache-env >> "$GITHUB_OUTPUT"
 
-      # One combined cache for check holding the pinned Rust toolchain (without
-      # share/doc and share/man) plus its update-hashes metadata, .tools (with
-      # allium), and PREK_HOME. Keyed on runner OS, arch, runner image OS, and
-      # every file that pins them (pixi.lock pins allium via the tooling
-      # package). Saved below only after all of them are populated.
-      - name: Restore check cache
-        id: check-cache
+      # Pinned Rust toolchain alone (without share/doc and share/man) plus its
+      # update-hashes metadata. Saved only after installation and verification.
+      - name: Restore Rust toolchain cache
+        id: toolchain-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ steps.cache-env.outputs.toolchain-dir }}
-            !${{ steps.cache-env.outputs.toolchain-dir }}/share/doc
-            !${{ steps.cache-env.outputs.toolchain-dir }}/share/man
-            ${{ steps.cache-env.outputs.toolchain-hash }}
-            .tools
-            ${{ runner.temp }}/prek
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-env.outputs.image-os }}-check-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt', '.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+            ${{ steps.tc-env.outputs.toolchain-dir }}
+            !${{ steps.tc-env.outputs.toolchain-dir }}/share/doc
+            !${{ steps.tc-env.outputs.toolchain-dir }}/share/man
+            ${{ steps.tc-env.outputs.toolchain-hash }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-rustup-v1-${{ hashFiles('rust-toolchain.toml') }}
 
-      - name: Install Rust toolchain on cache miss
-        if: steps.check-cache.outputs.cache-hit != 'true'
+      - name: Install and prune Rust toolchain on cache miss
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
         shell: sh
         run: |
           just install-toolchain
-          sh scripts/ci-gates.sh prune-toolchain
+          sh scripts/ci-toolchain.sh prune
 
-      # Proves cargo is rustup's proxy on the pinned release and runs rustc,
-      # cargo, rustfmt, clippy-driver, rustdoc, and llvm-profdata offline. On
-      # any failure, uninstalls the toolchain, reinstalls, and proves it again.
       - name: Verify Rust toolchain
         shell: sh
-        run: sh scripts/ci-gates.sh verify-toolchain
+        run: sh scripts/ci-toolchain.sh verify
+
+      - name: Save Rust toolchain cache on miss
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.tc-env.outputs.toolchain-dir }}
+            !${{ steps.tc-env.outputs.toolchain-dir }}/share/doc
+            !${{ steps.tc-env.outputs.toolchain-dir }}/share/man
+            ${{ steps.tc-env.outputs.toolchain-hash }}
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.tc-env.outputs.image-os }}-rustup-v1-${{ hashFiles('rust-toolchain.toml') }}
+
+      # Complete .tools cache including allium (pinned via pixi.lock). Saved
+      # only after both install-tools and install-allium succeed.
+      - name: Restore tools cache
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: ${{ runner.os }}-${{ runner.arch }}-tools-allium-v1-${{ hashFiles('tools.txt', 'tools-source.txt', 'pixi.lock') }}
 
       - name: Install non-conda tools on cache miss
-        if: steps.check-cache.outputs.cache-hit != 'true'
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         shell: sh
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: just install-tools
 
-      - name: Install Allium and pre-commit hooks on cache miss
-        if: steps.check-cache.outputs.cache-hit != 'true'
+      - name: Install Allium checker on cache miss
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         shell: sh
-        run: |
-          just install-allium
-          just install-hooks
+        run: just install-allium
 
-      - name: Ensure Allium checker is present
-        if: steps.check-cache.outputs.cache-hit == 'true'
-        shell: sh
-        run: '[ -x .tools/bin/allium ] || just install-allium'
-
-      - name: Save check cache on miss
-        if: steps.check-cache.outputs.cache-hit != 'true'
+      - name: Save tools cache on miss
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ${{ steps.cache-env.outputs.toolchain-dir }}
-            !${{ steps.cache-env.outputs.toolchain-dir }}/share/doc
-            !${{ steps.cache-env.outputs.toolchain-dir }}/share/man
-            ${{ steps.cache-env.outputs.toolchain-hash }}
-            .tools
-            ${{ runner.temp }}/prek
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-env.outputs.image-os }}-check-v1-${{ hashFiles('rust-toolchain.toml', 'tools.txt', 'tools-source.txt', '.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
+          path: .tools
+          key: ${{ runner.os }}-${{ runner.arch }}-tools-allium-v1-${{ hashFiles('tools.txt', 'tools-source.txt', 'pixi.lock') }}
 
       # After the toolchain, because the key hashes the rustc version. Saved
       # from main only. Coverage's target/llvm-cov-target is deleted once
@@ -150,23 +240,22 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
 
-      # Fetch Cargo.lock dependencies only; setup-pixi already synced pixi.lock.
       - name: Fetch Cargo dependencies
         run: cargo fetch --locked
 
-      # Run all parallel gate tracks (lint-markdownlint, lint-other, rust,
-      # isolated, coverage) and require the detached image build. Steps that
-      # are exact duplicates of hooks run by `just lint` (fmt-check,
-      # toml-check, deps-unused, check-docs, check-specs, analyse-specs, and
-      # scripts/check_agents.py) are not run a second time; script unit tests
-      # still run as `script-tests`.
-      - name: Run quality gates
+      # Four parallel tracks on one runner: shared-target Rust checks,
+      # isolated-target checks (effects, public-api), coverage, and fast
+      # metadata/format checks (including fmt-check and deps-unused skipped by
+      # the `lint` job so `lint` needs no Rust toolchain).
+      - name: Run Rust gates
         shell: sh
-        run: sh scripts/ci-gates.sh run "$RUNNER_TEMP/ci-bg"
+        run: |
+          sh scripts/ci-gates.sh \
+            clippy,features,test,test-doc-default,snapshots-check,doc \
+            effects,public-api \
+            coverage \
+            fmt-check,deps-unused,lock-check,metrics,deny
 
-      # Only after the coverage floor passed: lcov.info is written by coverage's
-      # last line, so an upload on failure would fail a second time for the
-      # missing file.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lcov
@@ -174,10 +263,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Last, after everything that could write to the worktree: a gate that
-      # rewrites a tracked file or leaves an untracked one fails here.
       - name: Verify worktree is clean
         run: just check-clean
+
+      # Last: poll this run's sibling jobs until `lint`, `image`, and any other
+      # non-exempt gate job succeed. Token is scoped to this step alone.
+      - name: Wait for sibling CI jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B scripts/wait_ci_jobs.py
 
   # Advisory before 1.0; independent of the required check job.
   semver:
