@@ -4,7 +4,7 @@
 # clippy.toml verbatim, and scripts/check-effects.sh fails if the two differ by more
 # than the effect entries. Change the root file first, then mirror it here.
 #
-# The effect entries are gate 8's std-API bans (decision 0008, CONVENTIONS.md §9):
+# The effect entries are gate 8's std-API bans (decision 0008):
 # every reason begins `effect:`, which is how the script finds them, and the fixture
 # under tests/fixtures/effects-violation breaks each exactly once. A path in these
 # lists that does not resolve is only a warning, so the fixture is what proves each
@@ -86,7 +86,7 @@ too-many-lines-threshold = 60
 too-many-arguments-threshold = 5
 
 # Every stable function of std::fs, std::env and std::process; the clock and thread
-# calls CONVENTIONS.md §9 names, with sleep_ms beside sleep, spawn on a Scope passed
+# calls decision 0008 names, with sleep_ms beside sleep, spawn on a Scope passed
 # in beside scope, and the timed waits, park_timeout and the Condvar and channel
 # timeouts, each a sleep by another name; and the paths outside those modules that
 # reach the same effects: the filesystem queries on Path (PathBuf reaches them

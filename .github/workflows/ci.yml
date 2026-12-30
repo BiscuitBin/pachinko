@@ -172,7 +172,7 @@ jobs:
           cache-key: semver
       - run: just semver
 
-  # The one required check (CONVENTIONS.md §10, decision 0028). It needs every
+  # The one required check (decision 0028). It needs every
   # gate job and fails if a pull request's base branch changed or if any gate
   # job (`rust`, `coverage`, `deny`, `documents`, `image`) did not succeed.
   # Branch protection names `check` alone and never changes when a job is added,

@@ -34,9 +34,11 @@ the decisions, the handbook and the Rust and document gates intact:
 
 - **Removed:** the Rust implementation of both crates with its tests and benches, the
   Python double with its specification notes, the Quint model with all its tooling
-  (removed for now), `loadgen/`, `fuzz/`, every third-party crate dependency, and the 104
+  (removed for now), `loadgen/`, `fuzz/`, every third-party crate dependency, the 104
   finished or superseded work orders under `.scratch/` (`apalache/`, `python-double/`,
-  `quint-model/`, `quint-studio/` and 60 tickets under `.scratch/tickets/`).
+  `quint-model/`, `quint-studio/` and 60 tickets under `.scratch/tickets/`), and the
+  bootstrap sections of `.scratch/tickets/CONVENTIONS.md` (sections 0 to 10 and 12,
+  keeping the live ticket rules in sections 11, 13 and 14).
 - **Kept:** the Allium specification (`docs/specs/`), the decision records, the handbook,
   the research reports under `.scratch/research/`, the tickets under `.scratch/tickets/`
   that still matter (`T38` and `T70`, beside `CONVENTIONS.md` and `README.md`), all other

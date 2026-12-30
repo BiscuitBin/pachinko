@@ -1,6 +1,6 @@
 #!/bin/sh
 # Gate 8: libpachinko performs no effect itself (decision 0008). Two mechanisms,
-# each checked three ways (CONVENTIONS.md §9):
+# each checked three ways:
 #
 # - Crates: libpachinko's normal dependency tree, from `cargo tree`, names no
 #   banned crate. It covers transitives and every target, and leaves development

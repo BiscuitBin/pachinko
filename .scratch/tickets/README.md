@@ -2,7 +2,7 @@
 
 This directory holds the two surviving work orders (`T38` and `T70`) for
 `BiscuitBin/pachinko`, a Rust workspace of a library, `libpachinko`, and a service built
-around it, `pachinko`. `CONVENTIONS.md` is the shared design every ticket obeys and cites
+around it, `pachinko`. `CONVENTIONS.md` holds the shared rules every ticket obeys and cites
 by section; read it first, then the ticket.
 
 The 104 finished or superseded work orders (60 of them tickets) from the bootstrap, first
@@ -58,21 +58,18 @@ Neither of the two surviving tickets depends on the other; every ticket named in
    `branch` is the ticket's `branch:` field (`ticket/t05-agent-contract`) and `id` is
    the ticket id (`T05`).
 
-   Then run `just initialize` in the new worktree (network, authorised), except in T00,
-   which creates the `Justfile`. The `Justfile` puts the worktree's own gitignored
-   `.pixi/` and `.tools/` on `PATH`, so a new worktree has no tools until it runs.
-   L `scripts/initialize.sh` skips `install-hooks` in a secondary worktree, so
-   `just initialize` runs once in the primary checkout, on an up-to-date `main`, before
-   its first worktree. Only that run installs the shared hook shim and prepares the hook
-   environments. The bootstrap's primary checkout ran it for T18 item 1, at `7dbed57`.
+   Then run `just initialize` in the new worktree (network, authorised). The `Justfile`
+   puts the worktree's own gitignored `.pixi/` and `.tools/` on `PATH`, so a new worktree
+   has no tools until it runs. `scripts/initialize.sh` skips `install-hooks` in a
+   secondary worktree, so `just initialize` runs once in the primary checkout, on an
+   up-to-date `main`, before its first worktree. Only that run installs the shared hook
+   shim and prepares the hook environments.
 
-   Except in T00, run `just check` before changing anything, and quote its last line in
-   the hand-back notes as the baseline. If it is red, stop: `main` is broken, and the fix
-   is a `main` pull request, not part of this lane (`CONVENTIONS.md` §11).
+   Run `just check` before changing anything, and quote its last line in the hand-back
+   notes as the baseline. If it is red, stop: `main` is broken, and the fix is a `main`
+   pull request, not part of this lane (`CONVENTIONS.md` §11).
 
-2. Read `CONVENTIONS.md`, then the ticket. Read the L, B and T files the ticket names at
-   the commits `CONVENTIONS.md` §0 pins, with `git -C <clone> show <commit>:<path>`.
-   Never modify a clone.
+2. Read `CONVENTIONS.md`, then the ticket.
 3. Edit only the files the ticket lists, plus the `status:` line and hand-back notes of
    the ticket itself. A change needed elsewhere is handed back, not made.
 4. Run the ticket's verification commands and quote their output in the hand-back notes,
@@ -108,6 +105,4 @@ Files touched, Steps, Acceptance criteria, Verification, Hand-back notes, Open p
 Files touched is a table whose first cell is the path as a code span. Steps mark each
 review checkpoint with a bold **Adversarial review** paragraph that cites
 `CONVENTIONS.md` §14. Repository paths and URLs are written as code spans, never as
-links, because the hook gate runs lychee offline over this directory. A source file is
-cited as its letter and a code span, L `Justfile`, so that every citation can be checked
-against its pinned commit.
+links, because the hook gate runs lychee offline over this directory.

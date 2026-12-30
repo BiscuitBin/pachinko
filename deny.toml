@@ -48,7 +48,7 @@ private = { ignore = true }
 
 # No effect-crate bans here: `wrappers` names direct parents only, so it cannot
 # scope a ban to libpachinko, and a workspace-wide ban would reject the service's
-# own transitives (CONVENTIONS.md §1 fact 3). `just effects` walks libpachinko's tree.
+# own transitives (decision 0008). `just effects` walks libpachinko's tree.
 [bans]
 # Duplicates are reported but tolerated: the ecosystem cannot always agree on one
 # version. This check replaces clippy's multiple_crate_versions.
