@@ -59,3 +59,7 @@ mutants.out*/
 # (allium-skill-reference/allium/driving-the-loop.md, section 8), which the
 # loop would otherwise append here itself.
 .allium-loop/
+
+# Python bytecode from running repository scripts or their unittest suites
+# outside `-B`, so bytecode caches never trip `just check`'s worktree snapshot.
+__pycache__/

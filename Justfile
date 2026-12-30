@@ -451,8 +451,8 @@ check-docs:
 [group('gate')]
 [doc('Test and run the agent, skill, and Justfile contract check')]
 check-agents:
-    python -m unittest discover -s tests/scripts -p 'test_check_agents.py'
-    python scripts/check_agents.py
+    python -B -m unittest discover -s tests/scripts -p 'test_check_agents.py'
+    python -B scripts/check_agents.py
 
 # The specifications, checked mechanically: every module must report an empty
 # `diagnostics` array. The wrapper asserts that, because neither subcommand's

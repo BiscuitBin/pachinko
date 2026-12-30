@@ -65,7 +65,7 @@ repos:
       # any checked file cannot slip past a `files` filter.
       - id: validate-agents
         name: Agent instruction contract
-        entry: .pixi/envs/default/bin/python scripts/check_agents.py
+        entry: .pixi/envs/default/bin/python -B scripts/check_agents.py
         language: system
         pass_filenames: false
         always_run: true
