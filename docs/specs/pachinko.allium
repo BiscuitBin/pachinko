@@ -22,7 +22,7 @@
 -- Excludes
 --   - Storage, snapshots, replication and recovery: implementation.
 --   - Transport, wire format and client authentication: decisions 0019,
---     0027 and 0030 record them, triggered by the surfaces below.
+--     0027, 0030 and 0033 record them, triggered by the surfaces below.
 --   - The clock's source and how often a tick comes: implementation.
 --     The module states what the rules do with a reading and names no
 --     source; decision 0026 records the implementations' source.
@@ -82,9 +82,16 @@
 --     named by the consumer id it sends with each of them. Nothing
 --     registers an id. Never holder, subscriber or worker.
 --   Publisher: the party that publishes. Never producer.
---   Payload: the opaque bytes a record carries; pachinko never reads them.
---     Typed String below because Allium 3 has no byte type; the
---     implementation stores bytes.
+--   Payload: a version's opaque content: the payload bytes plus the
+--     optional trace context sent with them. Pachinko never interprets
+--     either; payload and held_payload carry both as one unit across
+--     every rule, including on Record, SupersededRecord and DeadLetter.
+--     A version published without a trace context carries none and never
+--     inherits the trace context of a replaced or held version. The wire
+--     form, bounds and ignored HTTP headers of trace context sit outside
+--     this module (decision 0033). Typed String below because Allium 3
+--     has no byte type; the String stands for the whole content. Decided
+--     by the maintainer on 2026-12-18 (decision 0033).
 --   Batch: what a pull that claims or holds a lease hands back, the lease,
 --     the pocket key, the lease's expires_at and zero or more records.
 --   Queue: the deployment's one queue, which owns the pocket order and
@@ -288,7 +295,7 @@ entity Record {
     }
 
     -- With nothing deferred, the held version is the record's version, and
-    -- its two copies agree.
+    -- its two copies agree, trace context included.
     invariant HeldCopiesAgree {
         status = held and deferred_position = null implies held_payload = payload
     }
@@ -1599,6 +1606,9 @@ surface Deployment {
 surface Publishing {
     context queue: Queue
 
+    -- payload carries the version's opaque content as one unit: its
+    -- payload bytes plus the optional trace context sent with them
+    -- (see Payload in Vocabulary; decision 0033).
     provides:
         Publish(queue, pocket_key, record_key, rank, payload)
 
@@ -1638,15 +1648,22 @@ surface Publishing {
         -- holds it, and when the lease ends when a consumer does. So a
         -- SupersededRecord is a version no consumer acked or nacked, and
         -- one publish of a key ends in at most one of the two shed queues.
+        -- Each SupersededRecord and DeadLetter keeps the version's whole
+        -- payload, its trace context included, for as long as the entry
+        -- exists (decision 0033).
 
     @guarantee OldestSlotNewestPayload
         -- A key no consumer has acked or nacked keeps the position of its
         -- first publish however many times it is superseded, held or not;
-        -- only its rank and payload change. Once a held version is acked
-        -- or nacked, a newer version deferred behind it is a new arrival:
-        -- when the lease ends it is queued at the position it was given
-        -- when it arrived, the first such arrival's if it was superseded
-        -- while it waited.
+        -- only its rank and payload change. A higher-ranked publish
+        -- replaces the record's latest payload whole and leaves
+        -- held_payload alone; one without a trace context carries none
+        -- and never inherits a replaced or held version's context
+        -- (decision 0033).
+        -- Once a held version is acked or nacked, a newer version
+        -- deferred behind it is a new arrival: when the lease ends it is
+        -- queued at the position it was given when it arrived, the first
+        -- such arrival's if it was superseded while it waited.
 
     @guidance
         -- Throughput over latency. Batch and defer where it raises the
@@ -1660,6 +1677,11 @@ surface Consuming {
     -- Zero or one lease by the invariant; iterating avoids a null read.
     let leases = Leases where consumer = party.id and status = active
 
+    -- record.held_payload carries the held version's opaque content as
+    -- one unit: its payload bytes plus the optional trace context sent
+    -- with that version. Each record of a Batch carries the content of
+    -- the version it is handed out at, likewise whole (see Payload in
+    -- Vocabulary; decision 0033).
     exposes:
         for lease in leases:
             lease.id
@@ -1755,13 +1777,13 @@ surface Consuming {
     @guarantee HeldSetStableUntilLeaseEnds
         -- The held set does not change under the consumer. A record
         -- handed out under a lease stays in it, at the rank and payload
-        -- it was handed out with, until that lease ends: a pull adds
-        -- records, an ack or a nack under that lease sets a mark, and
-        -- nothing else changes it. While the lease is active the version
-        -- handed out is not dropped, not made a SupersededRecord and not
-        -- made a DeadLetter. The lease's end, by release or by lapse,
-        -- reconciles each held record against its mark and against a
-        -- newer version deferred behind it.
+        -- (including any trace context) it was handed out with, until that
+        -- lease ends: a pull adds records, an ack or a nack under that
+        -- lease sets a mark, and nothing else changes it. While the lease
+        -- is active the version handed out is not dropped, not made a
+        -- SupersededRecord and not made a DeadLetter. The lease's end, by
+        -- release or by lapse, reconciles each held record against its
+        -- mark and against a newer version deferred behind it.
 
     @guarantee MarksStandHoweverLeaseEnds
         -- An ack or a nack is committed when it is processed. The first
