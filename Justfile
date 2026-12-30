@@ -36,9 +36,9 @@ initialize:
 [group('gate')]
 [doc('Verify cargo is rustup proxy on the pinned toolchain')]
 check-toolchain:
-    command -v rustup >/dev/null || { printf '%s\n' 'rustup is not installed; see docs/how-to/develop-locally.md' >&2; exit 2; }
-    case "$(command -v cargo)" in "${CARGO_HOME:-$HOME/.cargo}"/bin/cargo) ;; *) printf '%s\n' "cargo resolves to $(command -v cargo), not rustup's proxy" >&2; exit 2;; esac
-    pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml); active=$(rustup show active-toolchain); case "$active" in "$pin"-*" (overridden by '"*"/rust-toolchain.toml')") printf '%s\n' "$active" ;; *) printf '%s\n' "the active toolchain is $active; it must be $pin, selected by rust-toolchain.toml" >&2; exit 2;; esac
+    command -v rustup >/dev/null || { printf '%s\n' 'rustup is not installed; install it from https://rustup.rs' >&2; exit 2; }
+    case "$(command -v cargo)" in "${CARGO_HOME:-$HOME/.cargo}"/bin/cargo) ;; *) printf '%s\n' "cargo resolves to $(command -v cargo), not rustup's proxy; put ~/.cargo/bin first on PATH" >&2; exit 2;; esac
+    pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml); active=$(rustup show active-toolchain); case "$active" in "$pin"-*" (overridden by '"*"/rust-toolchain.toml')") printf '%s\n' "$active" ;; *) printf '%s\n' "the active toolchain is $active; it must be $pin, selected by rust-toolchain.toml; unset RUSTUP_TOOLCHAIN or run rustup override unset; if the pin is missing, run just install-toolchain" >&2; exit 2;; esac
 
 # Installs the toolchain and components rust-toolchain.toml names.
 [group('setup')]
@@ -89,9 +89,10 @@ lock:
     cargo update --workspace
     pixi lock
 
-# Within the manifest's constraints only; every direct pin is exact, so this
-# moves transitives (openssl, libcxx, the Python patch level). `pixi upgrade`
-# rewrites the pins themselves and is not this recipe.
+# Within the manifest's constraints only; every tool pin is exact while Python
+# is a minor-version range ("3.14.*"), so this moves transitives (openssl,
+# libcxx, the Python patch level). `pixi upgrade` rewrites the pins themselves
+# and is not this recipe.
 [group('setup')]
 [group('network')]
 [doc('Update dependencies to newest allowed versions (writes tracked files)')]
@@ -106,8 +107,8 @@ lock-upgrade:
 [group('gate')]
 [doc('Verify Cargo.lock and pixi.lock match manifests offline')]
 lock-check:
-    cargo update --workspace --locked --offline
-    pixi lock --check --offline --dry-run
+    cargo update --workspace --locked --offline || { printf '%s\n' 'stale lock: run just lock; cold cache: run just sync' >&2; exit 1; }
+    pixi lock --check --offline --dry-run || { printf '%s\n' 'stale lock: run just lock; cold cache: run just sync' >&2; exit 1; }
 
 # The shim, then every hook environment (seven clones; Go under prek's cache;
 # the ripsecrets build with the machine's rustup and the pinned toolchain), so
@@ -148,13 +149,20 @@ image:
     docker build --platform linux/amd64 --tag pachinko:dev .
 
 # nextest runs the unit and integration tests; it cannot run doctests, so those
-# follow through cargo test. INSTA_UPDATE=no makes a mismatch fail without a
-# pending file, which would trip the gate's worktree check.
+# follow through cargo test when no arguments are given. With arguments, filter
+# nextest only so one test can be run by name. INSTA_UPDATE=no makes a mismatch
+# fail without a pending file, which would trip the gate's worktree check.
 [group('develop')]
-[doc('Run unit, integration, and doc tests with all features')]
-test:
-    INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked
-    cargo test --doc --workspace --all-features --locked
+[doc('Run unit, integration, and doc tests (args filter nextest only)')]
+test *args:
+    #!/bin/sh
+    set -eu
+    if [ "$#" -eq 0 ]; then
+        INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked
+        cargo test --doc --workspace --all-features --locked
+    else
+        INSTA_UPDATE=no cargo nextest run --workspace --all-features --locked "$@"
+    fi
 
 [group('gate')]
 [doc('Run doc tests with all features')]
@@ -216,7 +224,7 @@ semver baseline="": lock-check
 # Gate 19: snapshots match, and every .snap file is referenced by a test.
 # Run the whole suite so the orphan check sees every reference. --check and
 # INSTA_UPDATE=no fail mismatches without writing pending files.
-# cargo-insta 1.48.0 forwards trailing options as test arguments, so nextest
+# cargo-insta 1.49.0 forwards trailing options as test arguments, so nextest
 # rejects --locked. Check the locks first, offline, before cargo-insta runs.
 # Doctests already have their own gate; disabling its extra run avoids a warning.
 [group('gate')]
@@ -319,6 +327,7 @@ _prek-untracked config passes="1":
 [group('gate')]
 [doc('Run pre-commit hooks on tracked and unignored untracked files')]
 lint:
+    command -v prek >/dev/null || { printf '%s\n' 'prek is not installed; run just initialize' >&2; exit 2; }
     prek run --all-files
     just _prek-untracked .pre-commit-config.yaml
 
@@ -376,6 +385,14 @@ effects:
 [group('gate')]
 [doc('Check that every feature combination compiles')]
 features:
+    #!/bin/sh
+    set -eu
+    pin=$(sed -n 's/^cargo-hack@//p' tools.txt)
+    have=$(cargo hack --version 2>/dev/null | sed -n 's/^cargo-hack //p')
+    if [ "$have" != "$pin" ]; then
+        printf 'features: cargo-hack %s on PATH, tools.txt pins %s; run just install-tools\n' "${have:-missing}" "$pin" >&2
+        exit 1
+    fi
     cargo hack check --workspace --feature-powerset --locked
 
 # Runs every nextest test under instrumentation and enforces the floor. Doctests
@@ -387,7 +404,7 @@ features:
 [doc('Run instrumented tests and enforce the 90% line coverage floor')]
 coverage:
     INSTA_UPDATE=no cargo llvm-cov nextest --workspace --all-features --locked --no-report
-    cargo llvm-cov report --fail-under-lines {{coverage_floor}}
+    cargo llvm-cov report --fail-under-lines {{coverage_floor}} --show-missing-lines
     mkdir -p target/llvm-cov
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
 
@@ -437,7 +454,7 @@ mutants *args:
 [group('gate')]
 [doc('Check for unused crate dependencies with cargo-shear')]
 deps-unused:
-    cargo shear
+    cargo shear --locked --offline
 
 # --------------------------------------------------------------- documents ---
 
@@ -507,4 +524,5 @@ check-clean baseline="":
 [group('gate')]
 [doc('Run every read-only quality gate in order with worktree snapshots')]
 check:
+    command -v bg-project-check >/dev/null || { printf '%s\n' 'repository tools are not installed; run just initialize' >&2; exit 2; }
     bg-project-check run
