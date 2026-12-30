@@ -220,6 +220,12 @@ A clean stop exits `0`, and aborting a task exits non-zero.
 A request still open at exit gets no reply. The queue lives in memory: a restart starts
 empty and earlier lease ids are inactive.
 
+Shutdown can take up to twice `--shutdown-grace-ms` (10 seconds at the 5,000 ms default,
+or 1 second at `0`) plus the longest command or tick. Because `docker stop` kills a
+container after 10 seconds by default, pass a longer `-t` (or a smaller grace) so the
+container is not killed mid-join. In a container, bind `0.0.0.0` with `--listen`, because
+a published port cannot reach loopback.
+
 ## Not exposed
 
 - No route reads superseded records or dead letters. See

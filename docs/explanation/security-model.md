@@ -76,7 +76,7 @@ Mend's Renovate app is the one external party with write access across the organ
 sets `automerge` to `false`, and updates wait for dashboard approval except vulnerability
 fixes.
 
-Four controls rest on GitHub settings that no file here proves:
+Five controls rest on GitHub settings that no file here proves:
 
 | Setting | What it must be | Why it matters |
 | --- | --- | --- |
@@ -84,3 +84,4 @@ Four controls rest on GitHub settings that no file here proves:
 | Branch protection on `main` | Requires a green `check` from GitHub Actions, with no review | Because `main` requires no review, `automerge` must stay off |
 | `release` environment | Requires a reviewer before publishing | Prevents a tag push from publishing without approval |
 | `github-pages` environment | Lets only `main` deploy | Limits which branch can use the deploy job's write permissions |
+| Pages source | GitHub Actions | Otherwise the deploy step fails |

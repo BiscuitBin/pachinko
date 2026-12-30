@@ -83,3 +83,4 @@ The rulings below stand for the rebuild
 | Trace context carried untouched, with no service spans | [specification](../specs/pachinko.allium), [decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) |
 | Read-only shed listing and new pocket first: after the MVP, with open points to ask the maintainer first | [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) |
 | Public types are `Send + Sync + 'static`, `Clone`, `Debug` and `#[non_exhaustive]`; errors are `thiserror` enums | [`AGENTS.md`](../../AGENTS.md) |
+| Earlier public API, as a starting point and not a ruling | `git show 2ea0c5f:crates/libpachinko/src/lib.rs` |

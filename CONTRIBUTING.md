@@ -17,13 +17,16 @@ flowchart LR
 ## Setup
 
 Install `rustup`, `pixi` 0.83.0 or newer, and `just` on Linux x86-64 or macOS on Apple
-silicon; Windows is unsupported. Put `~/.cargo/bin` first on `PATH`, because `cargo` from
-pixi, Homebrew or a distribution ignores `rust-toolchain.toml` and fails gate 1.
+silicon; Windows is unsupported. Any `just` can start the recipes, because nested calls
+use the pinned one; with none installed, use `pixi global install just`. Put
+`~/.cargo/bin` first on `PATH`, because `cargo` from pixi, Homebrew or a distribution
+ignores `rust-toolchain.toml` and fails gate 1.
 
 Run `just initialize`, which needs the network, then run `just check`. The last line must
 read: `All checks passed and the worktree is unchanged.` Initialise the primary checkout
 before any secondary worktree, because only the primary checkout installs the shared
-pre-commit hook.
+pre-commit hook. If every commit fails because `prek` is not found, the shared hook names
+a deleted worktree: run `just install-hooks` from the primary checkout.
 
 ## Daily loop
 
