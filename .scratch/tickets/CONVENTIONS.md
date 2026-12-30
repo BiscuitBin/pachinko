@@ -7,7 +7,7 @@ a ticket and this document disagree, this document wins and the ticket is correc
 
 - **Pickup.** Start a ticket from `main`, in its own worktree on its `branch:` name, only
   after every ticket in `depends_on` has merged. Run `just initialize` in the new
-  worktree.
+  worktree; picking up a ticket authorises that network step.
 - **Files touched.** Change only files the ticket lists. Hand back anything outside that
   list.
 - **Lockfiles.** After a rebase or merge, regenerate `Cargo.lock` and `pixi.lock`; never

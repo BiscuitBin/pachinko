@@ -428,7 +428,7 @@ rg -n '^name = "(tower-http|axum-server|tokio-util)"$' Cargo.lock; echo "exit $?
 # scratch work is ignored
 git check-ignore -v ai_tmp/t38; echo "exit $? (must be 0)"
 # positive control: the branch changed its two files; then nothing else
-git diff --name-only origin/main...HEAD; echo "exit $? (must list the two .scratch/tickets/ paths only)"
+git diff --name-only origin/main...HEAD; echo "exit $? (must list the one .scratch/tickets/ path only)"
 git diff --stat origin/main...HEAD -- crates docs Cargo.toml Cargo.lock Justfile; echo "exit $? (must print nothing)"
 just check; echo "exit $?"
 git status --short; echo "exit $?"

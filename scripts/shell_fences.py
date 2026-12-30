@@ -3,9 +3,8 @@
 Run as the `shell-fences` prek hook under the shellcheck-py repository, whose
 environment puts the pinned `shellcheck` binary on PATH. Standard library only.
 
-Scope (T37, decision B): `.scratch/tickets/CONVENTIONS.md`,
-`.scratch/tickets/README.md`, and every ticket whose frontmatter `status:` is
-not `done`. Every fence in an in-scope file must carry a recognised language as
+Scope (T37, decision B): `.scratch/tickets/CONVENTIONS.md` and every ticket whose
+frontmatter `status:` is not `done`. Every fence in an in-scope file must carry a recognised language as
 the first word of its info string: `sh` is linted with `-s sh`, `bash` with
 `-s bash`, both with `-o check-extra-masked-returns`. Untagged fences, unknown
 languages, fences behind unsupported or indented blockquote container prefixes,
@@ -41,7 +40,7 @@ NON_SHELL_TAGS = frozenset({
     "yaml",
     "yml",
 })
-ALWAYS_IN_SCOPE_NAMES = frozenset({"CONVENTIONS.md", "README.md"})
+ALWAYS_IN_SCOPE_NAMES = frozenset({"CONVENTIONS.md"})
 
 # Fence opener at column 0 of an already-stripped line.
 FENCE_START_RE = re.compile(r"^(?P<marker>`{3,}|~{3,})(?P<info>.*)$")

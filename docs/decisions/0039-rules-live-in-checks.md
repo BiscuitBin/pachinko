@@ -50,5 +50,6 @@ the wrong thing without it and no check can hold it.
 | Agents load a fraction of the prior instruction text on every session | Good |
 | `check_public_api.py` uses `RUSTC_BOOTSTRAP=1` on rustdoc JSON and must track `format_version` on toolchain bumps | Neutral |
 | Check scripts live in this repository and must be kept short and tested | Neutral |
+| What stays in `AGENTS.md` rests on judgement; ticket T90 measures it | Bad |
 
 Revisit when rustdoc JSON stabilises on the pinned toolchain without `RUSTC_BOOTSTRAP=1`.

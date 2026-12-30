@@ -340,7 +340,8 @@ and version, dated on the UTC day its tag is pushed. The release process is desc
   hand-written `Error` impls, and `let`-bound Allium creations), added an asserting doc
   example to `pachinko::run`, annotated every public `Justfile` recipe with `[doc]` and
   `[group]`, and removed `docs/reference/commands.md`, `.github/copilot-instructions.md`,
-  and the seven house skills.
+  and the seven house skills. Removed the handbook pages, crate READMEs and tickets
+  README whose content was stale or owned elsewhere, and cut the pages that remain.
 - An Apache-2.0 service, `pachinko`, that writes its name and the library version.
 - `pachinko serve`: an HTTP/1.1 JSON API over one owner task holding the queue, with
   single-record publish, pull and the lease read, and `GET /healthz`; six flags for the listen address and the specification's five config
