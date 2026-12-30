@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 224" width="830" height="224" role="img" aria-labelledby="title desc">
+<title id="title">What one tick does, in order</title>
+<desc id="desc">One tick runs five steps in order: read the clock once, lapse due leases, remove due superseded records, remove due dead letters, and report. Leases run by earliest expires_at then grant order; superseded records and dead letters each run by earliest expires_at then creation order. Example at time 60: lease A due at 10 runs first, then the superseded record due at 53, then the dead letter due at 13, because category comes before deadline.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="830" height="224" rx="8" class="bg"/>
+<text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">What one tick does, in order</tspan></text>
+<rect x="16" y="44" width="112" height="56" rx="6" class="box plain"/>
+<text x="72" y="63.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="72" dy="0">1. Read the</tspan><tspan x="72" dy="16.9">clock once</tspan></text>
+<path d="M128 72 L146 72" class="edge"/>
+<polygon points="146,72 138.0,67.5 138.0,76.5" class="head"/>
+<rect x="146" y="44" width="166" height="56" rx="6" class="box info"/>
+<text x="229" y="63.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="229" dy="0">2. Lapse</tspan><tspan x="229" dy="16.9">due leases</tspan></text>
+<text x="229" y="116.2" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="229" dy="0">earliest expires_at,</tspan><tspan x="229" dy="15.6">then grant order</tspan></text>
+<path d="M312 72 L330 72" class="edge"/>
+<polygon points="330,72 322.0,67.5 322.0,76.5" class="head"/>
+<rect x="330" y="44" width="182" height="56" rx="6" class="box warn"/>
+<text x="421" y="63.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="421" dy="0">3. Remove due</tspan><tspan x="421" dy="16.9">superseded records</tspan></text>
+<text x="421" y="116.2" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="421" dy="0">earliest expires_at,</tspan><tspan x="421" dy="15.6">then creation order</tspan></text>
+<path d="M512 72 L530 72" class="edge"/>
+<polygon points="530,72 522.0,67.5 522.0,76.5" class="head"/>
+<rect x="530" y="44" width="166" height="56" rx="6" class="box bad"/>
+<text x="613" y="63.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="613" dy="0">4. Remove due</tspan><tspan x="613" dy="16.9">dead letters</tspan></text>
+<text x="613" y="116.2" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="613" dy="0">earliest expires_at,</tspan><tspan x="613" dy="15.6">then creation order</tspan></text>
+<path d="M696 72 L714 72" class="edge"/>
+<polygon points="714,72 706.0,67.5 706.0,76.5" class="head"/>
+<rect x="714" y="44" width="100" height="56" rx="6" class="box plain"/>
+<text x="764" y="72" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="764" dy="0">5. Report</tspan></text>
+<line x1="16" y1="154" x2="814" y2="154" class="lane"/>
+<text x="16" y="188" font-size="12" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">At time 60:</tspan></text>
+<rect x="102" y="172" width="134" height="32" rx="6" class="box info"/>
+<text x="169" y="188" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="169" dy="0">lease A · due 10</tspan></text>
+<path d="M236 188 L252 188" class="edge"/>
+<polygon points="252,188 244.0,183.5 244.0,192.5" class="head"/>
+<rect x="252" y="172" width="154" height="32" rx="6" class="box warn"/>
+<text x="329" y="188" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="329" dy="0">superseded · due 53</tspan></text>
+<path d="M406 188 L422 188" class="edge"/>
+<polygon points="422,188 414.0,183.5 414.0,192.5" class="head"/>
+<rect x="422" y="172" width="160" height="32" rx="6" class="box bad"/>
+<text x="502" y="188" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="502" dy="0">dead letter · due 13</tspan></text>
+<text x="600" y="188" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="600" dy="0">category comes before deadline</tspan></text>
+</svg>
