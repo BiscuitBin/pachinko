@@ -50,12 +50,21 @@ class CheckPinsTests(unittest.TestCase):
             write(root, ".github/actions/setup/action.yml", f"steps:\n  - uses: prefix-dev/setup-pixi@{SHA} # v0.11.2\n    with:\n      pixi-version: v0.84.0\n")
             self.assertEqual(check_pins.check_repository(root), [])
 
+    def test_quoted_action_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            make_repo(root)
+            write(root, ".github/workflows/ci.yml", f'steps:\n  - uses: "actions/checkout@{SHA}" # v7.0.1\n')
+            self.assertEqual(check_pins.check_repository(root), [])
+
     def test_failing_cases(self) -> None:
         cases = [
             ("lychee-mismatch", ".pre-commit-config.yaml", f"repos:\n  - repo: https://github.com/lycheeverse/lychee\n    rev: {SHA} # lychee-v0.24.2\n    hooks:\n      - id: lychee\n        args: [LYCHEE_VERSION=0.24.2]\n      - id: lychee\n        args: [LYCHEE_VERSION=0.23.0]\n", "disagrees with lychee rev"),
             ("unpinned-hook-rev", ".pre-commit-fix.yaml", "repos:\n  - repo: https://github.com/example/hook\n    rev: v1.0.0\n", "40-hex SHA"),
             ("missing-rev-comment", ".pre-commit-fix.yaml", f"repos:\n  - repo: https://github.com/example/hook\n    rev: {SHA}\n", "40-hex SHA"),
             ("unpinned-action", ".github/workflows/ci.yml", "steps:\n  - uses: actions/checkout@v7\n", "40-hex SHA"),
+            ("unpinned-action-in-flow-form", ".github/workflows/ci.yml", "steps:\n  - { uses: actions/checkout@v7 }\n", "40-hex SHA"),
+            ("two-revs-for-one-hook", ".pre-commit-fix.yaml", f"repos:\n  - repo: https://github.com/lycheeverse/lychee\n    rev: {'b' * 40} # lychee-v0.23.0\n", "use one rev"),
             ("missing-action-comment", ".github/workflows/ci.yml", f"steps:\n  - uses: actions/checkout@{SHA}\n", "40-hex SHA"),
             ("pixi-below-floor", ".github/actions/setup/action.yml", f"steps:\n  - uses: prefix-dev/setup-pixi@{SHA} # v0.11.2\n    with:\n      pixi-version: v0.82.0\n", "below pyproject.toml requires-pixi"),
             ("nextest-mismatch", ".config/nextest.toml", 'nextest-version = "0.9.149"\n', "must equal pyproject.toml cargo-nextest"),

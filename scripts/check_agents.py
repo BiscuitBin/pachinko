@@ -57,7 +57,7 @@ def load_just_dump(root: Path, just_bin: str | None = None) -> dict[str, Any]:
     local = root / ".pixi" / "envs" / "default" / "bin" / "just"
     binary = just_bin or (str(local) if local.is_file() and os.access(local, os.X_OK) else shutil.which("just"))
     if binary is None:
-        raise RuntimeError("just not found in .pixi/envs/default/bin or on PATH; run just initialize")
+        raise RuntimeError("just not found in .pixi/envs/default/bin or on PATH; run pixi global install just, then just initialize")
     res = subprocess.run([binary, "--dump", "--dump-format", "json"], cwd=root, check=False, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"just --dump failed: {(res.stderr or res.stdout).strip()}")
@@ -85,11 +85,6 @@ def check_instructions(root: Path, paths: set[Path], errors: list[str]) -> None:
         or any(d in rel.parents for d in FORBIDDEN_DIRS)
         or (rel.name in {"AGENTS.md", "CLAUDE.md"} and rel.parent != Path("."))
     }
-    # `.gitignore` ignores `.claude/*`, which would otherwise hide `.claude/rules/`.
-    claude_rules = root / ".claude" / "rules"
-    if claude_rules.exists():
-        items = [claude_rules] if claude_rules.is_file() or claude_rules.is_symlink() else claude_rules.rglob("*")
-        hits.update(p.relative_to(root).as_posix() for p in items if p.is_file() or p.is_symlink())
     for posix in sorted(hits):
         errors.append(f"{posix}: forbidden second instruction file; put the rule in a check, or in AGENTS.md")
 

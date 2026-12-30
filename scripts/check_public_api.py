@@ -3,6 +3,8 @@
 Runs `cargo rustdoc` with `RUSTC_BOOTSTRAP=1` set only for that subprocess,
 targeting `target/public-api` so other cargo gates are undisturbed. Also probes
 `tests/fixtures/public-api-violation` and fails unless every rule fires once.
+A generic type may be `Send`, `Sync` or `Clone` only when its parameters are.
+Constants and type aliases need no doc example.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ TARGET_DIR = Path("target/public-api")
 FIXTURE_MANIFEST = Path("tests/fixtures/public-api-violation/Cargo.toml")
 WORK_CRATES = ("libpachinko", "pachinko")
 RULES = ("not-send", "not-sync", "not-clone", "lifetime-param", "error-not-enum", "missing-doc-example")
+FENCE_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 ASSERT_RE = re.compile(r"\bassert(?:_eq|_ne|_matches)?!")
 NON_RUST_TAGS = frozenset({"allium", "bash", "console", "diff", "http", "ignore", "json", "just", "markdown", "md", "mermaid", "no_run", "python", "sh", "text", "toml", "yaml", "yml"})
 
@@ -41,20 +44,20 @@ def build_rustdoc_json(crate: str, *, manifest: Path | None = None) -> dict[str,
 
 
 def has_asserting_doc_example(docs: str | None) -> bool:
-    if not docs:
-        return False
-    in_rust_fence = False
-    for line in docs.splitlines():
-        s = line.lstrip()
-        if s.startswith("```"):
-            if in_rust_fence:
-                in_rust_fence = False
-            else:
-                tags = {t.strip().lower() for t in re.split(r"[,\s]+", s[3:].strip()) if t.strip()}
-                in_rust_fence = not (tags & NON_RUST_TAGS)
-            continue
-        if in_rust_fence and ASSERT_RE.search(line):
-            return True
+    fence = ""  # the open fence's marker, empty outside a fence
+    is_rust = False
+    for line in (docs or "").splitlines():
+        text = line.strip()
+        marker = FENCE_RE.match(text)
+        if fence:
+            if text.startswith(fence) and not text.strip(fence[0]):
+                fence = ""
+            elif is_rust and not text.startswith("//") and ASSERT_RE.search(text):
+                return True
+        elif marker:
+            fence = marker.group(1)
+            tags = {tag.lower() for tag in re.split(r"[,\s]+", marker.group(2)) if tag}
+            is_rust = not (tags & NON_RUST_TAGS)
     return False
 
 

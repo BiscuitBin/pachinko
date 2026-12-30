@@ -32,6 +32,22 @@ class CheckManifestsTests(unittest.TestCase):
             make_repo(root)
             self.assertEqual(check_manifests.check_repository(root), [])
 
+    def test_notes_are_found_in_every_table_form(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            make_repo(root)
+            write(root, "crates/pachinko/Cargo.toml", '[dependencies]\nserde = { workspace = true }\n\n[target.\'cfg(target_os = "linux")\'.dependencies]\n# Note.\nserde = "1.0.219"\n\n[dev-dependencies]\n# Note.\ninsta.version = "1.43.0"\n\n# Note.\n[build-dependencies.cc]\nversion = "1.0.0"\n')
+            self.assertEqual(check_manifests.check_repository(root), [])
+
+    def test_pachinko_inherited_under_another_name(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            make_repo(root)
+            write(root, "Cargo.toml", '[workspace.dependencies]\nsvc = { package = "pachinko", path = "crates/pachinko", version = "0.1.0" }\n')
+            write(root, "crates/libpachinko/Cargo.toml", "[dev-dependencies]\nsvc = { workspace = true }\n")
+            errors = check_manifests.check_repository(root)
+            self.assertTrue(any("must not depend on pachinko" in e for e in errors), errors)
+
     def test_failing_cases(self) -> None:
         cases = [
             ("operator-in-version", "Cargo.toml", '[workspace.dependencies]\n# Note.\nserde = "^1.0.219"\n', "bare 'x.y.z'"),
@@ -42,6 +58,7 @@ class CheckManifestsTests(unittest.TestCase):
             ("libpachinko-depends-on-pachinko", "crates/libpachinko/Cargo.toml", '[dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
             ("libpachinko-renamed-pachinko", "crates/libpachinko/Cargo.toml", '[dev-dependencies]\nsvc = { package = "pachinko", path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
             ("libpachinko-target-dep-pachinko", "crates/libpachinko/Cargo.toml", '[target.\'cfg(unix)\'.dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("note-on-another-target", "crates/pachinko/Cargo.toml", '[target.\'cfg(unix)\'.dependencies]\n# Note.\nnix = "1.0.0"\n\n[target.\'cfg(windows)\'.dependencies]\nnix = "1.0.0"\n', "rationale comment"),
         ]
         for label, rel, content, expected in cases:
             with self.subTest(label):

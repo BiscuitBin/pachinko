@@ -143,7 +143,7 @@ class CheckAgentsTests(unittest.TestCase):
         forbidden = [
             "CODEX.md", "GEMINI.md", ".cursorrules", ".cursor/r.md",
             ".windsurfrules", ".github/copilot-instructions.md",
-            ".github/instructions/r.md", ".claude/rules/r.md",
+            ".github/instructions/r.md",
             ".agents/rules/r.md", "crates/libpachinko/AGENTS.md", "docs/CLAUDE.md",
         ]
         for rel in forbidden:

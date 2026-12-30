@@ -86,14 +86,14 @@ repos:
 
       - id: no-allow-attributes
         name: No allow attributes (use #[expect(lint, reason = "...")])
-        entry: '#!?\[\s*(?:cfg_attr\s*\([^]]*,\s*)?allow\s*\('
+        entry: '^\s*#!?\[\s*(?:cfg_attr\s*\([^]]*,\s*)?allow\s*\('
         language: pygrep
         args: [--multiline]
         files: ^crates/.*\.rs$
 
       - id: thiserror-error-enum
         name: No hand-written Error impl (derive thiserror::Error on an enum)
-        entry: '^\s*impl\b[^;{]*\bError\s+for\b'
+        entry: '^\s*impl\b[^;{]*\b\w*Error\s+for\b'
         language: pygrep
         args: [--multiline]
         files: ^crates/.*\.rs$

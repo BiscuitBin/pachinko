@@ -3,7 +3,8 @@
 Checks:
 - `.pre-commit-config.yaml`: lychee `rev:` comment matches both `LYCHEE_VERSION=` args.
 - `.pre-commit-config.yaml` and `.pre-commit-fix.yaml`: every remote `rev:` is a
-  40-hex SHA followed by a `# [prefix-]v...` version comment.
+  40-hex SHA followed by a `# [prefix-]v...` version comment, and a repository
+  named in both files has one `rev:`.
 - `.github/**/*.yml` and `.yaml`: every remote `uses:` is pinned to a 40-hex SHA
   followed by a `# v...` version comment.
 - `pyproject.toml` `requires-pixi` floor (`>=`) is satisfied by `pixi-version` in
@@ -18,8 +19,9 @@ import re, sys, tomllib
 
 REV_RE = re.compile(r"^\s*rev:\s*(.+?)\s*$")
 HEX_REV_RE = re.compile(r"^[0-9a-f]{40}\s+#\s+(?:[a-z][a-z0-9-]*-)?v\d")
-USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(.+?)\s*$")
-HEX_USES_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}\s+#\s+v\d")
+USES_RE = re.compile(r"""^[^#]*?\buses:\s*["']?([^\s"'},]+)["']?[\s}]*(#.*)?$""")
+HEX_USES_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40} #\s+v\d")
+REPO_RE = re.compile(r"^\s*-\s*repo:\s*(https\S+)")
 LYCHEE_REV_RE = re.compile(r"^[0-9a-f]{40}\s+#\s+lychee-v(\d+\.\d+\.\d+)\s*$")
 LYCHEE_ARG_RE = re.compile(r"LYCHEE_VERSION=(\d+\.\d+\.\d+)")
 PIXI_VER_RE = re.compile(r"^\s*pixi-version:\s*v?(\d+\.\d+\.\d+)\s*$")
@@ -30,6 +32,8 @@ def ver_tuple(text: str) -> tuple[int, ...]:
 
 
 def check_hooks(root: Path, errors: list[str]) -> None:
+    revs: dict[str, str] = {}
+    repo = ""
     for name in (".pre-commit-config.yaml", ".pre-commit-fix.yaml"):
         path = root / name
         if not path.is_file():
@@ -39,12 +43,16 @@ def check_hooks(root: Path, errors: list[str]) -> None:
         lychee_args: list[tuple[int, str]] = []
         in_lychee_repo = False
         for lineno, line in enumerate(lines, 1):
+            if r := REPO_RE.match(line):
+                repo = r.group(1)
             if "repo:" in line:
                 in_lychee_repo = "lycheeverse/lychee" in line
             if (m := REV_RE.match(line)):
                 val = m.group(1)
                 if not HEX_REV_RE.match(val):
                     errors.append(f"{name}:{lineno}: rev '{val}' must be a 40-hex SHA followed by '# v...'")
+                if revs.setdefault(repo, val) != val:
+                    errors.append(f"{name}:{lineno}: {repo} is at '{val}' here and '{revs[repo]}' in .pre-commit-config.yaml; use one rev")
                 if in_lychee_repo and (lm := LYCHEE_REV_RE.match(val)):
                     lychee_rev_ver = lm.group(1)
             if not line.lstrip().startswith("#"):
@@ -70,7 +78,7 @@ def check_github_uses(root: Path, errors: list[str]) -> None:
         rel = path.relative_to(root).as_posix()
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if (m := USES_RE.match(line)):
-                val = m.group(1)
+                val = f"{m.group(1)} {m.group(2) or ''}".strip()
                 if val.startswith("./"):
                     continue
                 if not HEX_USES_RE.match(val):
