@@ -102,10 +102,18 @@ Four gate jobs start together with no `needs`
 
 `check` runs its own gates first, uploads `lcov.info`, runs `just check-clean`, and then
 runs [`scripts/wait_ci_jobs.py`](../../scripts/wait_ci_jobs.py). That script polls this run
-attempt's jobs from the GitHub Actions API and fails closed unless `lint`, `markdown`,
-`image`, and every other job in the attempt except `check` and `semver` finish with
-conclusion `success`. Any other conclusion fails at once; API errors, truncated pages,
-wrong attempt numbers, or missing jobs retry until the deadline and then fail.
+attempt's jobs from the GitHub Actions API and fails closed unless every job in
+`REQUIRED_JOBS` (`lint`, `markdown`, and `image`) is present and every job entry listed in
+the attempt except `check` and `semver` finishes with conclusion `success`. Any other
+conclusion fails at once; API errors, truncated pages, wrong attempt numbers, or missing
+jobs retry until the deadline and then fail.
+[`tests/scripts/test_wait_ci_jobs.py`](../../tests/scripts/test_wait_ci_jobs.py) fails
+unless every job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) is listed
+in `REQUIRED_JOBS` or `EXEMPT_JOBS` and no gate job uses `needs`.
+
+`check` runs `Swatinem/rust-cache` and `cargo fetch --locked` only when `Cargo.lock`
+contains a `source = ` line, so both switch on automatically when the first external
+dependency arrives.
 
 CI splits gate 3 (`just lint`) across three jobs so neither `lint` nor `markdown` needs a
 Rust toolchain and `markdownlint-cli2` runs on its own runner. `lint` runs `just lint` with
@@ -130,3 +138,5 @@ CI; [`tests/scripts/test_ci_gates.py`](../../tests/scripts/test_ci_gates.py) fai
 2. Add it to `recipes` in [`pyproject.toml`](../../pyproject.toml).
 3. Add it to a gate track in [`scripts/ci-gates.sh`](../../scripts/ci-gates.sh) and
    [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (or as a named step there).
+   If you add a new gate job in `ci.yml`, keep it free of `needs` and add its name to
+   `REQUIRED_JOBS` in [`scripts/wait_ci_jobs.py`](../../scripts/wait_ci_jobs.py).
