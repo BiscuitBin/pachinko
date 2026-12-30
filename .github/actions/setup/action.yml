@@ -12,6 +12,33 @@ inputs:
       Shared key for the cargo cache, one per job, so that an instrumented
       coverage build never restores over a plain one.
     required: true
+  install-toolchain:
+    description: >-
+      Run `just install-toolchain` inside this action. Set to 'false' when the
+      caller already started rustup in the background.
+    required: false
+    default: 'true'
+  rust-cache:
+    description: >-
+      Run Swatinem/rust-cache and `just sync` inside this action. Set to
+      'false' when the caller runs them after waiting for a background rustup.
+    required: false
+    default: 'true'
+  run-installers:
+    description: >-
+      Run `just install-tools` and `just install-hooks` inside this action. Set
+      to 'false' when the caller runs them only on cache misses after a
+      background rustup finishes.
+    required: false
+    default: 'true'
+
+outputs:
+  tools-cache-hit:
+    description: Whether the .tools cache matched an exact key.
+    value: ${{ steps.tools-cache.outputs.cache-hit }}
+  prek-cache-hit:
+    description: Whether the prek cache matched an exact key.
+    value: ${{ steps.prek-cache.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -37,7 +64,8 @@ runs:
     # rust-toolchain.toml when given no toolchain, so the pin stays in one
     # file. dtolnay/rust-toolchain is not used: at a SHA it requires a
     # `toolchain` input, which would be a second copy of the pin.
-    - run: just install-toolchain
+    - if: inputs.install-toolchain == 'true'
+      run: just install-toolchain
       shell: bash
     # After the toolchain, because the key hashes the rustc version. Saved
     # from main only: a pull request restores main's cache and never writes
@@ -45,20 +73,22 @@ runs:
     # governs ~/.cargo/bin, which holds nothing this gate installs: every
     # tool is in the pixi environment setup-pixi restored above, or in
     # .tools/bin, which actions/cache restores below.
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - if: inputs.rust-cache == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.cache-key }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-bin: false
     # .tools holds what pixi cannot: cargo-hack from tools.txt, rustqual
     # built from source from tools-source.txt, and allium as a side effect of
-    # the documents job (bg-install-allium version-checks, so a stale one is
+    # the check job (bg-install-allium version-checks, so a stale one is
     # replaced). Keyed on both pin lists: a bumped line in either is a new
     # key, and cargo-binstall skips a matching version already present on a
     # hit. A key that missed a list would hit the old cache on a bump, and
     # the new version would be installed, rustqual rebuilt, on every run and
     # never saved, since a hit writes nothing back.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: tools-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .tools
         key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ hashFiles('tools.txt', 'tools-source.txt') }}
@@ -68,28 +98,32 @@ runs:
     # it. It is the run's own token, minted and discarded with the run, so
     # nothing is stored here. The recipe unsets it for the tools-source.txt
     # pass, which compiles, so no build script sees it.
-    - run: just install-tools
+    - if: inputs.run-installers == 'true'
+      run: just install-tools
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
     # Exactly what the lockfiles say: Cargo.lock fetched, pixi.lock
     # installed, neither rewritten.
-    - run: just sync
+    - if: inputs.rust-cache == 'true'
+      run: just sync
       shell: bash
     # prek's cache outside the workspace, so check-clean's snapshot never
-    # sees it. PREK_HOME is the variable prek 0.5.3 reads for that cache.
+    # sees it. PREK_HOME is the variable prek reads for that cache.
     - run: echo "PREK_HOME=${{ runner.temp }}/prek" >> "$GITHUB_ENV"
       shell: bash
     # The seven hook clones, the Go, Node and rustup toolchains and the
     # ripsecrets build, which every gate job would otherwise fetch again.
     # Keyed on both hook configs and on pixi.lock, which pins prek; saved on
     # any branch, like .tools.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: prek-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/prek
         key: ${{ runner.os }}-${{ runner.arch }}-prek-${{ hashFiles('.pre-commit-config.yaml', '.pre-commit-fix.yaml', 'pixi.lock') }}
     # The prepare and the lychee warm are the point; the shim it writes into
     # the runner's .git is harmless. After this step the action reaches the
     # network no more; a job's own install-allium or audit step still does.
-    - run: just install-hooks
+    - if: inputs.run-installers == 'true'
+      run: just install-hooks
       shell: bash
