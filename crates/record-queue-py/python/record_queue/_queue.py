@@ -1,6 +1,7 @@
 """The record queue, its held sets and the records in them."""
 
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 
 from record_queue._exceptions import (
     AlreadyHeld,
@@ -38,7 +39,11 @@ def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> 
         except BaseException as stop:
             if failures:
                 count = len(failures)
-                stop.add_note(f"on_shed failed for {count} shed version{'s' if count != 1 else ''}")
+                # A stop that refuses a note (for example a frozen dataclass) must still propagate.
+                with suppress(Exception):
+                    BaseException.add_note(
+                        stop, f"on_shed failed for {count} shed version{'s' if count != 1 else ''}"
+                    )
             raise
     if failures:
         raise OnShedFailed(failures)

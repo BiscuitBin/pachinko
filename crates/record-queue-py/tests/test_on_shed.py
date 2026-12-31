@@ -1,6 +1,8 @@
 """Delivering shed versions to `on_shed` on publish and release."""
 
+import pickle
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import pytest
 import record_queue as rq
@@ -8,6 +10,13 @@ import record_queue as rq
 
 class Stop(BaseException):
     """A non-`Exception` stop signal."""
+
+
+@dataclass(frozen=True)
+class FrozenStop(BaseException):
+    """A stop that refuses attribute writes such as `__notes__`."""
+
+    tag: str
 
 
 def test_on_shed_failed_is_a_package_error_not_a_refusal_or_group() -> None:
@@ -24,6 +33,22 @@ def test_on_shed_failed_is_a_package_error_not_a_refusal_or_group() -> None:
     assert isinstance(failed.failures, tuple)
     assert failed.__cause__ is None
     assert failed.__notes__ == ["'a'@1: ValueError: bad payload"]
+
+
+def test_on_shed_failed_survives_pickle_round_trip() -> None:
+    shed1 = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    shed2 = rq.Shed("b", 2, "b2", rq.ShedReason.STALE, None)
+    failed = rq.OnShedFailed([(shed1, ValueError("one")), (shed2, RuntimeError("two"))])
+
+    rebuilt = pickle.loads(pickle.dumps(failed))
+    assert type(rebuilt) is rq.OnShedFailed
+    assert str(rebuilt) == str(failed)
+    assert [shed for shed, _ in rebuilt.failures] == [shed1, shed2]
+    assert [(type(error), error.args) for _, error in rebuilt.failures] == [
+        (ValueError, ("one",)),
+        (RuntimeError, ("two",)),
+    ]
+    assert rebuilt.__notes__ == failed.__notes__
 
 
 def test_on_shed_is_keyword_only() -> None:
@@ -299,3 +324,21 @@ def test_release_stop_after_exception_skips_rest_with_stop_note() -> None:
     # Repeat release returns cached Ended without calling on_shed again.
     assert held.release() == expected_ended
     assert len(seen) == 2
+
+
+def test_release_stop_that_refuses_a_note_still_propagates() -> None:
+    seen: list[rq.Shed[str]] = []
+    stop = FrozenStop("abort")
+
+    def callback(shed: rq.Shed[str]) -> None:
+        seen.append(shed)
+        if len(seen) == 1:
+            raise ValueError("one")
+        raise stop
+
+    _, held, expected = three_deferred(callback)
+    with pytest.raises(FrozenStop) as exc_info:
+        held.release()
+    assert exc_info.value is stop
+    assert seen == [expected[0], expected[1]]
+    assert held.ended == rq.Ended((), expected)
