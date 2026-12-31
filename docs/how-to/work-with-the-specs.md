@@ -34,10 +34,10 @@ which no specification governs ([decision 0027](../decisions/0027-no-joining.md)
 second external party needs a maintainer ruling before it is waived. `just check-specs`
 verifies every waiver automatically through
 [`scripts/check_specs.py`](../../scripts/check_specs.py): it blanks one directive at a
-time in a temporary copy of `docs/specs/` and fails if `alliumpy.check` or
-`alliumpy.analyse` does not report every waived code on the next line. When `alliumpy`
-moves to a newer version, any waiver that is no longer needed fails automatically
-([Maintain dependencies](maintain-dependencies.md)).
+time in a temporary copy of the specification folders that the gate checks together, and
+fails if `alliumpy.check` or `alliumpy.analyse` does not report every waived code on the
+next line. When `alliumpy` moves to a newer version, any waiver that is no longer needed
+fails automatically ([Maintain dependencies](maintain-dependencies.md)).
 
 ## Checker blind spots
 

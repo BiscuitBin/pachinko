@@ -1,4 +1,4 @@
-"""Verify Allium specification waivers and config references in every `SPEC_DIRS` folder.
+"""Verify Allium specification waivers and config references in every `SPEC_GROUPS` set.
 
 Checks:
 - At least one `.allium` specification file exists in each folder, and every
@@ -6,8 +6,9 @@ Checks:
 - Every line mentioning `allium-ignore` is a well-formed whole-line directive
   (`-- allium-ignore code[, code]`) preceded by a comment explaining the reason.
 - Every waived code is active: blanking one directive at a time in a temporary copy
-  of the specification directory causes `alliumpy.check` or `alliumpy.analyse` to
-  report every code on that directive on the next line.
+  of the specification directory and its co-checked `gate_set` directories (with
+  their relative layout preserved) causes `alliumpy.check` or `alliumpy.analyse`
+  to report every code on that directive on the next line.
 - Every `config.name` and `alias/config.name` outside comments and string literals
   names a declared `use` alias and a config field reported by `allium model`.
 """
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import alliumpy
@@ -187,8 +189,13 @@ def check_waivers(
     sources: dict[Path, str],
     display_root: Path | None,
     errors: list[str],
+    *,
+    gate_set: Sequence[Path] | None = None,
 ) -> None:
-    """Verify waiver syntax, reason comments, and that no waived code is stale."""
+    """Verify waiver syntax, reason comments, and that no waived code is stale.
+
+    When provided, `gate_set` lists the co-checked directories and includes `specs_dir`.
+    """
     waivers: list[tuple[Path, int, list[str]]] = []
     for path, text in sources.items():
         rel = display_path(path, specs_dir, display_root)
@@ -222,16 +229,24 @@ def check_waivers(
     if not waivers:
         return
 
+    folders = gate_set or (specs_dir,)
+    common = Path(os.path.commonpath([f.resolve() for f in folders]))
+
     with tempfile.TemporaryDirectory(prefix="check-specs-") as td:
-        tmp_specs = Path(td) / "specs"
-        try:
-            shutil.copytree(specs_dir, tmp_specs)
-        except (shutil.Error, OSError) as exc:
-            errors.append(
-                f"{display_path(specs_dir, specs_dir, display_root)}:1: "
-                f"cannot copy specs directory to verify waivers: {exc}"
-            )
-            return
+        tmp_root = Path(td) / "specs"
+        copies = {f: tmp_root / f.resolve().relative_to(common) for f in folders}
+        for folder, dest in copies.items():
+            try:
+                shutil.copytree(folder, dest)
+            except (shutil.Error, OSError) as exc:
+                errors.append(
+                    f"{display_path(folder, specs_dir, display_root)}:1: "
+                    f"cannot copy specs directory to verify waivers: {exc}"
+                )
+                return
+
+        tmp_specs = copies[specs_dir]
+        check_paths = [str(dest) for dest in copies.values()]
 
         for path, lineno, codes in waivers:
             rel = display_path(path, specs_dir, display_root)
@@ -242,8 +257,8 @@ def check_waivers(
             suffix = "\n" if original.endswith("\n") else ""
             tmp_file.write_text("\n".join(mutated_lines) + suffix, encoding="utf-8")
             try:
-                check_rep = alliumpy.check([str(tmp_specs)])
-                analyse_rep = alliumpy.analyse([str(tmp_specs)])
+                check_rep = alliumpy.check(check_paths)
+                analyse_rep = alliumpy.analyse(check_paths)
             except alliumpy.AlliumError as exc:
                 errors.append(f"{rel}:{lineno}: checker failed while verifying waiver: {exc}")
                 continue
@@ -333,8 +348,12 @@ def check_specs(
     *,
     display_root: Path | None = None,
     allium_bin: str | None = None,
+    gate_set: Sequence[Path] | None = None,
 ) -> list[str]:
-    """Run all specification checks over `.allium` files under `specs_dir`."""
+    """Run all specification checks over `.allium` files under `specs_dir`.
+
+    When provided, `gate_set` lists the co-checked directories and includes `specs_dir`.
+    """
     errors: list[str] = []
     specs_label = display_path(specs_dir, specs_dir, display_root)
     if not specs_dir.is_dir():
@@ -357,23 +376,28 @@ def check_specs(
             errors.append(f"{rel}:1: cannot read specification: {exc}")
 
     if sources:
-        check_waivers(specs_dir, sources, display_root, errors)
+        check_waivers(specs_dir, sources, display_root, errors, gate_set=gate_set)
         check_config_references(specs_dir, sources, binary, display_root, errors)
     return errors
 
 
-SPEC_DIRS = (
-    Path("docs") / "specs",
-    Path("crates") / "record-queue" / "specs",
-    Path("crates") / "record-queue-py" / "specs",
+# Must match the two `alliumpy gate` calls in the Justfile's `check-specs` recipe.
+SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
+    (Path("docs") / "specs",),
+    (
+        Path("crates") / "record-queue" / "specs",
+        Path("crates") / "record-queue-py" / "specs",
+    ),
 )
 
 
 def main() -> int:
     root = Path.cwd()
     errors: list[str] = []
-    for rel in SPEC_DIRS:
-        errors.extend(check_specs(root / rel, display_root=root))
+    for group in SPEC_GROUPS:
+        gate_set = tuple(root / rel for rel in group)
+        for specs_dir in gate_set:
+            errors.extend(check_specs(specs_dir, display_root=root, gate_set=gate_set))
     for err in errors:
         print(err, file=sys.stderr)
     if errors:
