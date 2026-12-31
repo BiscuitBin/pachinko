@@ -104,6 +104,8 @@ repos:
         language: pygrep
         args: [--multiline]
         files: ^crates/.*\.rs$
+        # Ships no dependency, so it cannot derive (decision 0039).
+        exclude: ^crates/record-queue/
 
       - id: allium-bare-created
         name: No let-bound Allium created (write Entity.created(...) bare)

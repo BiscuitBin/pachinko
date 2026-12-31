@@ -69,9 +69,9 @@ Gates 4, 5, 15 to 18, 21, and 22 also run in gate 3 so each names its own failur
 also runs `dependency-policy` (decision 0007, crate direction, and mirrored lint parity),
 `check-pins` (workflow, hook, pixi and nextest pins), `no-allow-attributes` (all `allow`
 forms in `crates/`), `no-expect-unsafe-code` (no `expect(unsafe_code)` bypass in
-`crates/`), `thiserror-error-enum` (no hand-written `Error` impls), and
-`allium-bare-created` (no `let`-bound `Entity.created(` in `docs/specs/` or
-`crates/*/specs/`). Clippy stays out of hooks because a cold build blocks commits for
+`crates/`), `thiserror-error-enum` (no hand-written `Error` impls outside
+`crates/record-queue/`), and `allium-bare-created` (no `let`-bound `Entity.created(` in
+`docs/specs/` or `crates/*/specs/`). Clippy stays out of hooks because a cold build blocks commits for
 minutes. Untracked files outside `ai_tmp/` can fail gate 3. Under `prek`, `actionlint`
 cannot see `shellcheck`, so run `shellcheck` by hand on multi-line `run:` blocks.
 
