@@ -204,12 +204,12 @@ fn a_pull_whose_payload_panics_when_cloned_changes_no_record() {
     assert!(queue.held_records().is_empty());
 
     queue.pull(Some(1)).expect("no held set is open");
-    assert_eq!(keys(&queue.held_records()), ["a"]);
     let held_set = queue.open_held_set().expect("a held set");
     catch_unwind(AssertUnwindSafe(|| queue.pull_more(&held_set, None)))
         .expect_err("the last clone panics");
     assert_eq!(queue.open_held_set().as_ref(), Some(&held_set));
     assert_eq!(keys(&queue.held_records()), ["a"]);
+    assert!(queue.contains_key("c"));
     let more = queue.pull_more(&held_set, Some(1));
     assert_eq!(keys(&more.expect("the set is open")), ["b"]);
 }

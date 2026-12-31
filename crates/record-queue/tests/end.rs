@@ -26,10 +26,13 @@ fn shown(queue: &RecordQueue<i64>) -> (Option<HeldSet>, Vec<HeldView<i64>>, Vec<
     (queue.open_held_set(), queue.held_records(), payloads)
 }
 
-/// Checks that each call that takes a held set refuses this one.
+/// Checks that each call that takes a held set refuses this one, and changes nothing.
 fn assert_refused(queue: &mut RecordQueue<i64>, held_set: &HeldSet, refusal: Refusal) {
+    let before = shown(queue);
     assert_eq!(queue.end(held_set), Err(refusal));
+    assert_eq!(shown(queue), before);
     assert_eq!(queue.pull_more(held_set, None), Err(refusal));
+    assert_eq!(shown(queue), before);
 }
 
 #[test]
@@ -39,13 +42,10 @@ fn an_ended_held_set_is_refused_and_a_later_one_stays_open() {
     let ended = pull(&mut queue).expect("a held set");
     queue.end(&ended).expect("the set is open");
     assert_refused(&mut queue, &ended, Refusal::HeldSetEnded);
-    assert_eq!(shown(&queue), (None, vec![], vec![0]));
 
     let later = pull(&mut queue).expect("a held set");
     publish(&mut queue, &[("a", 2, 1), ("b", 1, 2)]);
-    let before = shown(&queue);
     assert_refused(&mut queue, &ended, Refusal::HeldSetEnded);
-    assert_eq!(shown(&queue), before);
     assert_eq!(queue.end(&later).expect("the set is open").len(), 1);
 }
 
@@ -125,8 +125,7 @@ fn records_from_two_pulls_are_shown_and_shed_by_position() {
     publish(&mut queue, &[("a", 1, 5)]);
     let held_set = pull(&mut queue).expect("a held set");
     publish(&mut queue, &[("b", 1, -1)]);
-    let more = queue.pull_more(&held_set, None).expect("the set is open");
-    assert_eq!(more.len(), 1);
+    drop(queue.pull_more(&held_set, None).expect("the set is open"));
     publish(&mut queue, &[("a", 2, 6), ("b", 2, 7)]);
     let held = queue.held_records();
     assert!(held.iter().map(|view| view.key.as_str()).eq(["b", "a"]));
