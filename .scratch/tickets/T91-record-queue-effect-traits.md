@@ -1,7 +1,7 @@
 ---
 id: T91
 title: "Decide where effect traits live for record-queue and libpachinko"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t91-record-queue-effect-traits
@@ -100,11 +100,35 @@ decision record (updating Decision 0041 or adding a follow-up decision), and ali
 
 ## Hand-back notes
 
-None yet.
+**Ruling.** On 2026-12-30 the maintainer chose option 2, pure value inputs. It is recorded
+in `docs/decisions/0041-record-queue-crate-and-python-bindings.md`.
+
+- `crates/record-queue/specs/record-queue.allium` names no effect. Callers pass an
+  `arrival`, a rising integer, in place of a timestamp. `libpachinko` keeps the effect
+  traits and can carry a time in the note of a nack.
+- Options 1 and 3 were rejected, because nothing in the specification would use a trait.
+- Decision 0041 already existed, so `docs/decisions/README.md` and `docs/manifest.yml`
+  needed no change.
+- `crates/record-queue/clippy.toml`, `scripts/check_manifests.py` and
+  `scripts/check-effects.sh` are unchanged. The ban messages already cite decision 0041
+  and tell nobody to add a forbidden dependency.
+- The ruling landed with the specification, on that work's branch rather than this
+  ticket's own.
+
+Output at commit `2935d75`:
+
+```text
+$ just effects        # exit 0
+effects: libpachinko and record-queue name none of 8 banned crates and use none of 121 banned std APIs;
+effects: the fixture trips every ban exactly once, and pachinko trips none.
+
+$ just check          # exit 0
+All checks passed and the worktree is unchanged.
+```
 
 ## Open points
 
-- Whether `crates/record-queue/specs/` will model time as caller-supplied timestamps or
-  read a clock directly.
-- Whether `record-queue` is expected to be published as a standalone crate without
-  pulling in a `pachinko`-specific effects crate.
+None. Both were answered by the ruling:
+
+- The specification takes a caller-supplied `arrival` and reads no clock.
+- `record-queue` needs no effects crate, so publishing it alone would not pull one in.
