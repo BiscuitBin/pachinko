@@ -908,8 +908,8 @@ surface PyQueueAccess {
         -- is empty); held.ended still lists every version of an ended hold.
         -- OnShedFailed(RecordQueueError) is neither a Refusal nor an
         -- ExceptionGroup. Its failures attribute holds the (shed, error)
-        -- pairs from failed in delivery order, and it carries one note per
-        -- failure naming the version (key and rank) and its error.
+        -- pairs from delivery.failed, in delivery order, and it carries one
+        -- note per failure naming the version (key and rank) and its error.
 }
 
 surface PyHeldSetAccess {
