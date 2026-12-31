@@ -28,7 +28,7 @@ fn pull(queue: &mut RecordQueue<i64>, limit: Option<i64>) -> Option<(HeldSet, Ve
     }
 }
 
-fn keys(views: &[HeldView<i64>]) -> Vec<&str> {
+fn keys<P>(views: &[HeldView<P>]) -> Vec<&str> {
     views.iter().map(|view| view.key.as_str()).collect()
 }
 
@@ -106,6 +106,31 @@ fn a_pull_while_a_held_set_is_open_is_refused_whatever_the_limit() {
 }
 
 #[test]
+fn pulling_more_returns_only_the_new_records_and_keeps_the_set_open() {
+    let mut queue = queue(&[("a", 0), ("b", 1), ("c", 2)]);
+    let (held_set, _) = pull(&mut queue, Some(1)).expect("a held set");
+    let steps = [
+        (Some(0), &[][..]),
+        (Some(-1), &[]),
+        (Some(i64::MIN), &[]),
+        (Some(1), &["b"]),
+        (None, &["c"]),
+        // Nothing is queued now.
+        (None, &[]),
+        (Some(1), &[]),
+        (Some(0), &[]),
+        (Some(i64::MIN), &[]),
+    ];
+    for (limit, expected) in steps {
+        let more = queue.pull_more(&held_set, limit).expect("the set is open");
+        assert_eq!(keys(&more), expected, "limit {limit:?}");
+        assert_eq!(queue.open_held_set().as_ref(), Some(&held_set));
+        assert_eq!(queue.pull(limit), Err(Refusal::AlreadyHeld));
+    }
+    assert_eq!(keys(&queue.held_records()), ["a", "b", "c"]);
+}
+
+#[test]
 fn a_held_set_belongs_to_the_queue_that_opened_it() {
     let mut first = queue(&[("a", 0)]);
     let mut unpulled = first.clone();
@@ -156,8 +181,8 @@ fn a_newer_version_waits_behind_the_held_one_and_ranks_are_judged_against_it() {
 }
 
 #[test]
-fn a_pull_whose_payload_panics_when_cloned_holds_nothing() {
-    #[derive(Debug, PartialEq)]
+fn a_pull_whose_payload_panics_when_cloned_changes_no_record() {
+    #[derive(Debug)]
     struct Payload {
         panics: bool,
     }
@@ -170,16 +195,21 @@ fn a_pull_whose_payload_panics_when_cloned_holds_nothing() {
         }
     }
     let mut queue: RecordQueue<Payload> = RecordQueue::new();
-    for (arrival, (key, panics)) in (0..).zip([("a", false), ("b", true)]) {
+    for (arrival, (key, panics)) in (0..).zip([("a", false), ("b", false), ("c", true)]) {
         let result = queue.publish(key.to_owned(), 1, arrival, Payload { panics });
         result.expect("a new key");
     }
-    catch_unwind(AssertUnwindSafe(|| queue.pull(None))).expect_err("the second clone panics");
+    catch_unwind(AssertUnwindSafe(|| queue.pull(None))).expect_err("the last clone panics");
     assert_eq!(queue.open_held_set(), None);
-    assert_eq!(queue.held_records(), []);
-    for key in ["a", "b"] {
-        let result = queue.publish(key.to_owned(), 2, 2, Payload { panics: false });
-        let shed = result.expect("higher").shed;
-        assert_eq!(shed.map(|shed| shed.rank), Some(1), "{key} is not held");
-    }
+    assert!(queue.held_records().is_empty());
+
+    queue.pull(Some(1)).expect("no held set is open");
+    assert_eq!(keys(&queue.held_records()), ["a"]);
+    let held_set = queue.open_held_set().expect("a held set");
+    catch_unwind(AssertUnwindSafe(|| queue.pull_more(&held_set, None)))
+        .expect_err("the last clone panics");
+    assert_eq!(queue.open_held_set().as_ref(), Some(&held_set));
+    assert_eq!(keys(&queue.held_records()), ["a"]);
+    let more = queue.pull_more(&held_set, Some(1));
+    assert_eq!(keys(&more.expect("the set is open")), ["b"]);
 }
