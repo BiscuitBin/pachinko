@@ -97,6 +97,7 @@ def test_two_queues_share_no_records() -> None:
 
 def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
     assert rq.AlreadyHeld.__bases__ == rq.HeldSetOpen.__bases__ == (rq.Refusal,)
+    assert rq.HeldSetEnded.__bases__ == (rq.Refusal,)
     assert rq.RecordQueueError.__bases__ == (Exception,)
     assert rq.Refusal.__bases__ == (rq.RecordQueueError,)
     assert rq.EqualRank.__bases__ == rq.RankOutOfRange.__bases__ == (rq.Refusal,)

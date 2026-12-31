@@ -69,9 +69,12 @@ class HeldSet[T]:
         queue = self._queue_or_ended
         if isinstance(queue, Ended):
             raise HeldSetEnded
+        # Arrivals only rise, so the new records go after those held now. A finalizer that runs
+        # while they are built can pull later ones, or release the set, which replaces `_records`.
+        held = self._records
+        index = len(held)
         records = [HeldRecord(*row) for row in queue._native.pull_more(limit)]
-        # Arrivals only rise, so every queued record comes after the held ones.
-        self._records += records
+        held[index:index] = records
         return records
 
     def release(self) -> Ended[T]:

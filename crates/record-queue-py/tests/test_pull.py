@@ -1,5 +1,6 @@
 """Pulling records into a `HeldSet`, and publishing while it is open."""
 
+import gc
 from typing import Any
 
 import pytest
@@ -117,9 +118,45 @@ def test_a_limit_that_is_no_int_is_a_type_error(limit: Any) -> None:
     with pytest.raises(TypeError):
         q.pull(limit)
     assert q.held is None
-    q.pull(1)
+    held = q.pull(1)
     with pytest.raises(TypeError):
         q.pull(limit)
+    with pytest.raises(TypeError):
+        held.pull(limit)
+
+
+def test_a_further_pull_that_holds_nothing_keeps_the_set_open() -> None:
+    q = queue("a", "b")
+    held = q.pull(1)
+    assert held.pull(-(2**63)) == []
+    assert len(held.pull()) == 1
+    for limit in (0, -1, -(2**63), 1, None, 10**100):
+        assert held.pull(limit) == []
+    assert q.held is held and len(held) == 2
+
+
+@pytest.mark.parametrize("releases", [True, False])
+def test_a_finalizer_can_release_or_pull_during_a_pull(releases: bool) -> None:
+    class Payload:
+        def __init__(self) -> None:
+            self.cycle = self
+
+        def __del__(self) -> None:
+            held.release() if releases else held.pull()
+
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    # Enough records that the collector runs, and frees the payload, while they are pulled.
+    keys = [str(key) for key in range(2 * gc.get_threshold()[0])]
+    for key in keys:
+        q.publish(key, rank=1, payload=None)
+    held = q.pull(1)
+    gc.collect()
+    q.publish("0", rank=0, payload=Payload())
+    assert q.held is held and len(held) == 1
+    # This leaves one record for the finalizer to pull.
+    held.pull(len(keys) - 2)
+    assert q.held is (None if releases else held)
+    assert [record.key for record in held] == ([] if releases else keys)
 
 
 def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
