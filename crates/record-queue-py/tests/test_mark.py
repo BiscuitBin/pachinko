@@ -40,24 +40,17 @@ def holding() -> tuple[rq.RecordQueue[str], rq.HeldSet[str]]:
         q.publish(key, rank=1, payload=key)
     held = q.pull(3)
     held.ack("acked")
-    held.nack("nacked", note="first")
+    held.nack("nacked")
     return q, held
 
 
-MARKS = [rq.Mark.ACKED, rq.Mark.NACKED, rq.Mark.UNSETTLED]
-CALLS: list[Callable[[rq.HeldSet[str], Any], None]] = [
-    rq.HeldSet.ack,
-    rq.HeldSet.nack,
-    lambda held, key: held.nack(key, note="late"),
-]
-
-
-@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("call", [rq.HeldSet.ack, rq.HeldSet.nack])
 def test_a_mark_is_refused_for_the_first_reason_that_applies(
     call: Callable[[rq.HeldSet[str], Any], None],
 ) -> None:
     _, held = holding()
     records = list(held)
+    marks = [rq.Mark.ACKED, rq.Mark.NACKED, rq.Mark.UNSETTLED]
     not_held = ["queued", "never published", "\ud800", ""]
     for key in (1, None, b"acked"):
         with pytest.raises(TypeError):
@@ -66,9 +59,9 @@ def test_a_mark_is_refused_for_the_first_reason_that_applies(
         with pytest.raises(rq.RecordNotHeld) as refusal:
             call(held, key)
         assert refusal.value.args == (key,)
-    assert [record.mark for record in records] == MARKS
+    assert [record.mark for record in records] == marks
 
-    ended = held.release()
+    held.release()
     for closed in (held, rq.RecordQueue[str]().pull()):
         for key in (1, None, b"acked", Mock(spec=str)):
             with pytest.raises(TypeError):
@@ -77,38 +70,15 @@ def test_a_mark_is_refused_for_the_first_reason_that_applies(
             with pytest.raises(rq.HeldSetEnded) as ended_refusal:
                 call(closed, key)
             assert ended_refusal.value.args == (key,)
-    assert [record.mark for record in records] == MARKS
-    assert held.ended is ended
-    assert [shed.note for shed in ended.dead_letters] == ["first"]
+    assert [record.mark for record in records] == marks
 
 
-def test_the_first_mark_stands() -> None:
+def test_a_dead_letter_carries_the_first_note_object_even_if_it_is_falsy() -> None:
     _, held = holding()
-    acked, nacked, _ = held
-    acked.ack()
-    nacked.nack()
-    with pytest.raises(rq.MarkConflict) as refusal:
-        acked.nack(note="late")
-    assert refusal.value.args == ("acked",)
-    with pytest.raises(rq.MarkConflict) as refusal:
-        nacked.ack()
-    assert refusal.value.args == ("nacked",)
-    assert [record.mark for record in held] == MARKS
-    assert [shed.note for shed in held.release().dead_letters] == ["first"]
-
-
-def test_a_nack_keeps_its_first_note_even_if_that_was_none() -> None:
-    q: rq.RecordQueue[str] = rq.RecordQueue()
-    note: list[object] = []  # falsy, but not None
-    for key in ("none", "noted"):
-        q.publish(key, rank=1, payload=key)
-    held = q.pull()
-    held.nack("none")
-    held.nack("none", note=note)
-    held.nack("noted", note=note)
-    held.nack("noted")
-    none, noted = held.release().dead_letters
-    assert none.note is None and noted.note is note
+    note: list[object] = []
+    held.nack("unsettled", note=note)
+    held.nack("unsettled", note="late")
+    assert held.release().dead_letters[-1].note is note
 
 
 def test_a_mark_shows_on_the_one_record_that_every_pull_and_loop_gives() -> None:

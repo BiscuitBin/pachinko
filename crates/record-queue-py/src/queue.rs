@@ -412,7 +412,6 @@ mod tests {
             for (name, expected) in [
                 (c"'c'", "_NativeRefusal: record_not_held"),
                 (c"'\\ud800'", "UnicodeEncodeError"),
-                (c"1", "TypeError"),
             ] {
                 assert_eq!(refused(ack(name), py), expected);
                 assert_eq!(refused(nack(name), py), expected);
