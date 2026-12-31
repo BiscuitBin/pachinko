@@ -154,8 +154,11 @@ Test four wire boundaries:
 - **Oversized bodies:** send oversized publish and lease-action bodies, expecting
   `413 body_too_large`. The old service mapped framework size rejections to `400` *(read in
   source)*.
-- **Timeout coverage:** send a stalled request to every route, expecting `408`. Routes outside
-  the timeout layer lost timeouts *(read in source)*.
+- **Timeout coverage:** stall a request on every route except `GET /healthz` and `GET /readyz`,
+  expecting `408`. Stall the body, or pause the owner task on routes without one. In the old
+  service, routes outside the timeout layer had no timeout *(read in source)*. Test the two
+  health routes separately, because
+  [the timeout applies to neither](../../../docs/reference/http-api.md#readiness-timeout-and-shutdown).
 - **Row-before-field order:** send a batch where row one fails `tracestate` and row two fails
   `traceparent`, expecting row one named. Earlier tests allowed checking all `traceparent`
   fields first *(reproduced)*.
