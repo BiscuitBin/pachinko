@@ -121,8 +121,9 @@ fn shed_to_python(shed: ShedVersion<PyObj, PyObj>) -> PyResult<ShedRow> {
 #[cfg(test)]
 mod tests {
     use pyo3::prelude::*;
+    use pyo3::types::PyDict;
 
-    use super::{NativeQueue, PyObj};
+    use super::{_NativeRefusal, NativeQueue, PyObj};
 
     /// The arrival the next accepted publish takes, and the rank and payload stored for `k1`.
     fn state(queue: &Bound<'_, NativeQueue>) -> (i64, Option<(i64, String)>) {
@@ -137,6 +138,16 @@ mod tests {
         (queue.next_arrival, stored)
     }
 
+    /// The whole text of a native refusal, or the type name of a built-in exception.
+    fn refused(answer: PyResult<Bound<'_, PyAny>>, py: Python<'_>) -> String {
+        let error = answer.expect_err("a refusal");
+        if error.is_instance_of::<_NativeRefusal>(py) {
+            error.to_string()
+        } else {
+            error.get_type(py).name().expect("a name").to_string()
+        }
+    }
+
     #[test]
     fn a_refusal_changes_nothing_and_spends_no_arrival() {
         Python::attach(|py| {
@@ -148,7 +159,6 @@ mod tests {
                         ('k1', '3', 'TypeError'),
                         ('k1', 2**63, '_NativeRefusal: rank_out_of_range'),
                         ('k1', -2**63 - 1, '_NativeRefusal: rank_out_of_range'),
-                        ('k1', 2, '_NativeRefusal: equal_rank'),
                     ]",
                     None,
                     None,
@@ -156,26 +166,24 @@ mod tests {
                 .and_then(|refusals| refusals.extract())
                 .expect("a list of refusals");
             let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
-            let refuse = |(key, rank, expected): &(Bound<'_, PyAny>, Bound<'_, PyAny>, String)| {
-                let refused = queue.call_method1("publish", (key, rank, "x"));
-                let error = refused.expect_err(expected).to_string();
-                assert!(error.starts_with(expected), "{error}");
-            };
-
             assert_eq!(state(&queue), (0, None));
-            // An empty queue has no stored rank to equal, so the last one waits.
-            for refusal in &refusals[..5] {
-                refuse(refusal);
-                assert_eq!(state(&queue), (0, None), "{refusal:?}");
+            for (key, rank, expected) in &refusals {
+                let answer = queue.call_method1("publish", (key, rank, "x"));
+                assert_eq!(refused(answer, py), *expected);
+                assert_eq!(state(&queue), (0, None), "{expected}");
             }
             let stored = (1, Some((2, "new".to_owned())));
             queue
                 .call_method1("publish", ("k1", 2, "new"))
                 .expect("a new key");
-            for refusal in &refusals {
-                refuse(refusal);
-                assert_eq!(state(&queue), stored, "{refusal:?}");
+            for (key, rank, expected) in &refusals {
+                let answer = queue.call_method1("publish", (key, rank, "x"));
+                assert_eq!(refused(answer, py), *expected);
+                assert_eq!(state(&queue), stored, "{expected}");
             }
+            let equal = queue.call_method1("publish", ("k1", 2, "x"));
+            assert_eq!(refused(equal, py), "_NativeRefusal: equal_rank");
+            assert_eq!(state(&queue), stored);
         });
     }
 
@@ -195,7 +203,7 @@ mod tests {
             for ((rank, payload, expected), arrivals) in steps.into_iter().zip(1..) {
                 let answer = queue.call_method1("publish", ("k1", rank, payload));
                 assert_eq!(answer.expect("accepted").to_string(), expected);
-                assert_eq!(state(&queue).0, arrivals);
+                assert_eq!(queue.borrow().next_arrival, arrivals);
             }
             assert_eq!(queue.len().expect("a length"), 1);
             let keys = py.eval(c"['k1', 'k2', '\\ud800', 1]", None, None);
@@ -208,11 +216,7 @@ mod tests {
     #[test]
     fn a_cloned_payload_is_the_same_object() {
         Python::attach(|py| {
-            let payload = PyObj(
-                py.eval(c"object()", None, None)
-                    .expect("an object")
-                    .unbind(),
-            );
+            let payload = PyObj(PyDict::new(py).into_any().unbind());
             assert!(payload.clone().0.is(&payload.0));
         });
     }

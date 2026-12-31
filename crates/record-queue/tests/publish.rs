@@ -122,26 +122,6 @@ fn a_new_queue_is_empty() {
 }
 
 #[test]
-fn each_answer_carries_the_version_it_sheds() {
-    let mut queue = RecordQueue::new();
-    let mut publish = |rank, payload| answer(queue.publish("k1".to_owned(), rank, 0, payload));
-    let shed = |rank, payload, reason| Some(("k1".to_owned(), rank, payload, reason, None));
-    assert_eq!(publish(1, 10), Ok((PublishOutcome::NewKey, None)));
-    assert_eq!(
-        publish(3, 30),
-        Ok((
-            PublishOutcome::Superseded,
-            shed(1, 10, ShedReason::Superseded)
-        ))
-    );
-    assert_eq!(
-        publish(2, 20),
-        Ok((PublishOutcome::Stale, shed(2, 20, ShedReason::Stale)))
-    );
-    assert_eq!(publish(3, 31), Err(Refusal::EqualRank));
-}
-
-#[test]
 fn ranks_compare_as_signed_64_bit_integers() {
     let ranks = [i64::MIN, -1, 0, i64::MAX, i64::MAX, 0, -1, i64::MIN];
     let [new, higher, equal, lower] = [

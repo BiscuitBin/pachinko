@@ -165,5 +165,7 @@ mod tests {
         assert_eq!(stale, result(PublishOutcome::Stale, Some(shed())));
         assert_ne!(stale, result(PublishOutcome::Superseded, Some(shed())));
         assert_ne!(stale, result(PublishOutcome::Stale, None));
+        let other = ShedVersion { rank: 2, ..shed() };
+        assert_ne!(stale, result(PublishOutcome::Stale, Some(other)));
     }
 }
