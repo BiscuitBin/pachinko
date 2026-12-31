@@ -103,8 +103,9 @@ assert len(seen) == 3
 - Queue state and `held.ended` are already committed before the first `on_shed` call runs.
 - Exact `Shed` delivered on all three publish shedding routes (queued supersede, deferred
   supersede, stale), and no delivery on new key, first deferral, or refusal.
-- `publish` raising `OnShedFailed` leaves the published version stored (retrying raises
-  `EqualRank`).
+- `publish` raising `OnShedFailed` on a supersede leaves the new version stored, so
+  publishing it again raises `EqualRank`. (A stale version is never stored: publishing it
+  again is stale again, and sheds it a second time.)
 - Multi-version release where callback #1 raises `Exception`, #2 succeeds, and #3 raises
   `Exception`: all three are called, `OnShedFailed.failures` holds `(#1, #3)` in order,
   `__notes__` has two notes naming key, rank, and error, and `__cause__ is None`.
