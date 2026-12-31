@@ -194,7 +194,7 @@ impl Error for Refusal {}
 mod tests {
     use std::error::Error;
 
-    use super::{PublishOutcome, PublishResult, Refusal, ShedReason, ShedVersion};
+    use super::{HeldView, Mark, PublishOutcome, PublishResult, Refusal, ShedReason, ShedVersion};
 
     #[test]
     fn a_refusal_is_an_error_that_says_why() {
@@ -233,6 +233,20 @@ mod tests {
         assert_ne!(shed(), ShedVersion { reason, ..shed() });
         let note = Some(1);
         assert_ne!(shed(), ShedVersion { note, ..shed() });
+    }
+
+    #[test]
+    fn held_views_are_equal_only_when_every_field_is() {
+        let view = |key: &str, rank, payload| HeldView {
+            key: key.to_owned(),
+            rank,
+            payload,
+            mark: Mark::Unsettled,
+        };
+        assert_eq!(view("k1", 1, 1), view("k1", 1, 1));
+        assert_ne!(view("k1", 1, 1), view("k2", 1, 1));
+        assert_ne!(view("k1", 1, 1), view("k1", 2, 1));
+        assert_ne!(view("k1", 1, 1), view("k1", 1, 2));
     }
 
     #[test]
