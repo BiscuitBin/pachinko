@@ -95,13 +95,35 @@ def test_two_queues_share_no_records() -> None:
     assert "k1" not in second
 
 
-def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
-    assert rq.AlreadyHeld.__bases__ == rq.HeldSetOpen.__bases__ == (rq.Refusal,)
-    assert rq.HeldSetEnded.__bases__ == (rq.Refusal,)
-    assert rq.RecordNotHeld.__bases__ == rq.MarkConflict.__bases__ == (rq.Refusal,)
-    assert rq.RecordQueueError.__bases__ == (Exception,)
-    assert rq.Refusal.__bases__ == (rq.RecordQueueError,)
-    assert rq.EqualRank.__bases__ == rq.RankOutOfRange.__bases__ == (rq.Refusal,)
+def test_exception_hierarchy_matches_the_spec() -> None:
+    tail = (Exception, BaseException, object)
+    expected: dict[type[BaseException], tuple[type, ...]] = {
+        rq.RecordQueueError: (rq.RecordQueueError, *tail),
+        rq.Refusal: (rq.Refusal, rq.RecordQueueError, *tail),
+        rq.OnShedFailed: (rq.OnShedFailed, rq.RecordQueueError, *tail),
+        **{
+            cls: (cls, rq.Refusal, rq.RecordQueueError, *tail)
+            for cls in (
+                rq.EqualRank,
+                rq.AlreadyHeld,
+                rq.HeldSetEnded,
+                rq.RecordNotHeld,
+                rq.MarkConflict,
+                rq.RankOutOfRange,
+                rq.HeldSetOpen,
+            )
+        },
+    }
+    exported = {
+        obj
+        for name in rq.__all__
+        if isinstance(obj := getattr(rq, name), type) and issubclass(obj, BaseException)
+    }
+    assert exported == set(expected)
+    for cls, mro in expected.items():
+        assert cls.__mro__ == mro
+    assert not issubclass(rq.OnShedFailed, (rq.Refusal, ExceptionGroup))
+    assert not issubclass(UnicodeEncodeError, rq.RecordQueueError)
 
 
 @pytest.mark.parametrize("state", ["queued", "held", "deferred", "noted"])

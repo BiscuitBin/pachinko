@@ -69,7 +69,7 @@ assert held.ended == rq.Ended(dead_letters=(seen[1],), superseded=(seen[0], seen
 - `__exit__(self, exc_type, exc, traceback) -> None` classifies `exc` into `CodeEnding`:
   `None` -> `returned`, `isinstance(exc, Exception)` -> `raised_error`, any other
   `BaseException` -> `raised_stop`.
-- Already-ended hold (released inside the block, or an empty pull): do not call `_native.end`
+- Already-ended hold (released inside the block, or an empty pull): do not call `_native.end(rows)`
   or `on_shed`; exit cleanly on `returned` (`ExitWithBlockAlreadyEndedClean`) or let Python
   re-raise `exc` unchanged on `raised_error` / `raised_stop`
   (`ExitWithBlockAlreadyEndedError`).
@@ -112,7 +112,7 @@ When an open hold ends with `on_shed` set and non-empty `shed_list`, commit the 
   `on_shed=None`, and empty shed with an `on_shed` spy, asserting the hold ends and any
   block exception propagates by identity.
 - Hold already released inside `with`: clean exit, `Exception`, and `BaseException`, none
-  re-invoking `_native.end` or `on_shed`.
+  re-invoking `_native.end(rows)` or `on_shed`.
 - Empty pull inside `with`: clean exit and error exit.
 - Full 10-class `ExceptionHierarchy` MRO check (no built-in parents beyond `Exception`,
   `OnShedFailed` neither `Refusal` nor `ExceptionGroup`, `UnicodeEncodeError` outside

@@ -77,6 +77,11 @@ They stay in Git history at commit `aa5ca5b`.
   or `held.release()` has changed the queue. An `Exception` from it does not stop the later calls:
   `OnShedFailed` is raised at the end, and `failures` pairs each failed version with its error. Any
   other `BaseException` skips the later calls and propagates.
+- `HeldSet` is a context manager: a `with` block releases the set on exit, and skips release if the
+  set has already ended. If the block raised an `Exception` and `on_shed` also failed,
+  `OnShedFailed` is raised with the block's error as its `__cause__`. If the block raised another
+  `BaseException`, that stop is re-raised with a note when `on_shed` failed. A stop from `on_shed`
+  chains over any block error.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

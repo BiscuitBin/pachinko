@@ -2,6 +2,8 @@
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
+from types import TracebackType
+from typing import Self
 
 from record_queue._exceptions import (
     AlreadyHeld,
@@ -29,23 +31,29 @@ def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed
     return Shed(key, rank, payload, ShedReason(reason), note)
 
 
+def _note_stop(stop: BaseException, count: int) -> None:
+    # A stop that refuses a note (for example a frozen dataclass) must still propagate.
+    with suppress(Exception):
+        BaseException.add_note(stop, f"on_shed failed for {count} shed version(s)")
+
+
 def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> None:
     failures: list[tuple[Shed[T], Exception]] = []
-    for version in shed:
-        try:
-            on_shed(version)
-        except Exception as error:
-            failures.append((version, error))
-        except BaseException as stop:
-            if failures:
-                # A stop that refuses a note (for example a frozen dataclass) must still propagate.
-                with suppress(Exception):
-                    BaseException.add_note(
-                        stop, f"on_shed failed for {len(failures)} shed version(s)"
-                    )
-            raise
-    if failures:
-        raise OnShedFailed(failures)
+    try:
+        for version in shed:
+            try:
+                on_shed(version)
+            except Exception as error:
+                failures.append((version, error))
+            except BaseException as stop:
+                if failures:
+                    _note_stop(stop, len(failures))
+                raise
+        if failures:
+            raise OnShedFailed(failures)
+    finally:
+        # `failures` holds errors whose tracebacks point back to this frame.
+        del failures
 
 
 class _Hold[T]:
@@ -119,7 +127,8 @@ class HeldSet[T]:
     """The records its pulls handed out, oldest first, until the set ends.
 
     `len(held)` is the number of records, and a loop over it gives each `HeldRecord`. An ended
-    set has none. If a queue's pull holds nothing, the set it returns has already ended.
+    set has none. If a queue's pull holds nothing, the set it returns has already ended. A `with`
+    block over the set releases it on exit.
     """
 
     def __init__(self, queue: RecordQueue[T], rows: list[tuple[str, int, T]]) -> None:
@@ -213,6 +222,25 @@ class HeldSet[T]:
     def __iter__(self) -> Iterator[HeldRecord[T]]:
         """Loop over the records held now, whatever is pulled during the loop."""
         return iter(self._records.copy())
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Release the set, combining any `on_shed` failure or stop with the block's ending."""
+        try:
+            self.release()
+        except OnShedFailed as error:
+            if exc is None:
+                raise
+            if isinstance(exc, Exception):
+                raise error from exc
+            _note_stop(exc, len(error.failures))
 
 
 class RecordQueue[T]:

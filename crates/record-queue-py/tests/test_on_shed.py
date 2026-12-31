@@ -31,8 +31,7 @@ def scripted(
     return on_shed
 
 
-def test_on_shed_failed_is_a_package_error_not_a_refusal_or_group() -> None:
-    assert rq.OnShedFailed.__bases__ == (rq.RecordQueueError,)
+def test_failed_delivery_is_not_a_public_type() -> None:
     assert not hasattr(rq, "FailedDelivery")
 
 
