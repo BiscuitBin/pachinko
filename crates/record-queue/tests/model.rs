@@ -322,6 +322,9 @@ impl Model {
         let expected: Vec<_> = held.into_iter().filter_map(held_view).collect();
         assert_eq!(held_records, expected);
         assert_eq!(queue.open_held_set().as_ref(), self.open_set());
+        for set in self.sets.iter().filter(|set| !(set.own && set.open)) {
+            assert_ne!(queue.open_held_set().as_ref(), Some(&set.handle));
+        }
         // HeldRecordsNeedOpenSet and OpenHasHeldRecords.
         assert_eq!(queue.open_held_set().is_some(), !held_records.is_empty());
         // HeldVersionNotNewer: a held rank never replaces the newest stored one.

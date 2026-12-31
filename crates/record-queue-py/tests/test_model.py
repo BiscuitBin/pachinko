@@ -205,8 +205,9 @@ class Model:
             assert (len(held.handle), bool(held.handle)) == (len(inside), is_open)
             assert all(a is b for a, b in zip(held.handle, inside, strict=True))
             if is_open:
-                with pytest.raises(rq.HeldSetOpen):
+                with pytest.raises(rq.HeldSetOpen) as refusal:
                     _ = held.handle.ended
+                assert refusal.value.args == ()
             else:
                 assert held.handle.ended == held.result
 
