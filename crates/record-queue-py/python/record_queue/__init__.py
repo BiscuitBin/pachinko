@@ -8,9 +8,8 @@ from record_queue._exceptions import (
     RecordQueueError,
     Refusal,
 )
-from record_queue._held import HeldRecord, HeldSet
 from record_queue._native import version
-from record_queue._queue import RecordQueue
+from record_queue._queue import HeldRecord, HeldSet, RecordQueue
 from record_queue._types import Ended, Mark, Outcome, Published, Shed, ShedReason
 
 __all__ = [
