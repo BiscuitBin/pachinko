@@ -115,7 +115,7 @@ in `docs/decisions/0041-record-queue-crate-and-python-bindings.md`.
 - The ruling landed with the specification, on that work's branch rather than this
   ticket's own.
 
-Output at commit `2935d75`:
+Output at commit `61d3237`:
 
 ```text
 $ just effects        # exit 0

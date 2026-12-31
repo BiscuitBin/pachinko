@@ -8,22 +8,8 @@
 --   arrivals, optional on_shed callback delivery and OnShedFailed,
 --   idempotent release and cached Ended, empty pulls as already-ended
 --   held sets, with-block outcomes, HeldRecord shortcuts, container
---   inspection, UTF-8 key handling, and Python exception mapping.
---   Ruled by the maintainer on 2026-12-30: self-counted arrivals;
---   optional on_shed (runs after a block raised too; stops on a
---   non-Exception BaseException, with a note if on_shed had already
---   failed), OnShedFailed separate from refusals, and no re-entrancy
---   guard or special support; reaching the open hold via held,
---   idempotent release, and with blocks; ended hold emptiness, loop
---   isolation, and retained HeldRecord reads; broken str keys
---   (UnicodeEncodeError on publish, False on in, HeldSetEnded then
---   RecordNotHeld on ack/nack); explicit refusal rules; no durability
---   and no thread safety. Other details (ExceptionGroup, ValueError, and
---   KeyError bases, RuntimeError on open ended, continuing delivery
---   after an ordinary error, OnShedFailed over a block error, the note
---   on a block's own stop, empty-pull wrapping, record shortcuts,
---   non-str False on in, and the re-entrancy reading) come from the
---   sketch and specification review.
+--   inspection, UTF-8 key handling, and the Python exception hierarchy.
+--   Settled by the maintainer on 2026-12-30.
 --
 -- Includes
 --   PyQueue, PyHeldSet, HeldRecord, Delivery, Ended; arrival counting;
@@ -36,13 +22,15 @@
 --   - Queue semantics already governed by core.
 --   - Wrong Python argument types (such as a non-str key passed to
 --     Publish, Ack, or Nack): ordinary Python TypeError. (Contains
---     accepts any object and returns False for non-strings.)
+--     returns False at run time for non-strings; its static type
+--     annotation takes str.)
 --   - Durability and crash/interrupt recovery (e.g. write-ahead log):
 --     belongs to a later layer.
 --   - Thread safety: nothing is promised; callers sharing a queue use
 --     their own lock.
 --   - Multi-pocket features: docs/specs/pachinko.allium.
---   - PyO3 bindings, class layout, type hints, storage, performance.
+--   - PyO3 bindings, class layout, storage, performance, and type hints
+--     other than Contains taking str.
 --
 -- Dependencies
 --   crates/record-queue/specs/record-queue.allium (imported as core).
@@ -60,18 +48,23 @@
 --     KeyboardInterrupt, SystemExit, or a cancelled task). Raised
 --     exception objects are typed String below (matching payload and
 --     note) because Allium 3 has no type parameters.
---   OnShedFailed: the ExceptionGroup for ordinary on_shed failures
---     described in CallResultMapping; not a RecordQueueError because
---     refusals mean nothing changed.
---   RecordQueueError: common base exception for core refusals.
---   Refusal: a refusing rule firing to emit
---     Refused(held_set, key?, reason) with core/Refusal (a
---     RecordQueueError) or Raised(queue?, held_set?, key?, error) with
---     PyError (a Python built-in, not RecordQueueError), carrying only
---     the arguments that identify the action; neither is an outcome and
---     neither changes state. Any core/Refused emitted in a delegated
---     core chain is the Python call's own refusal answer (mapped by
---     ExceptionHierarchy).
+--   RecordQueueError: base exception class (subclass of Exception) for
+--     every exception defined by this package: Python's Refusal class
+--     and OnShedFailed.
+--   OnShedFailed: subclass of RecordQueueError (not a Refusal and not an
+--     ExceptionGroup) raised for ordinary on_shed failures as described
+--     in CallResultMapping; the queue change stands.
+--   Refusal: Python's Refusal(RecordQueueError) is the base class for
+--     refused calls that change nothing (distinct from core's Refusal
+--     enum, written core/Refusal, and Python's PyRefusal enum). A
+--     refusing rule fires Refused(held_set, key?, reason) with
+--     core/Refusal, PyRefused(held_set, reason) with PyRefusal (both
+--     subclasses of Python's Refusal class), or Raised(queue, key, error)
+--     with PyError (built-in UnicodeEncodeError, outside
+--     RecordQueueError), carrying only identifying arguments; none is an
+--     outcome and none changes state. Any core/Refused emitted in a
+--     delegated core chain is the Python call's own refusal answer
+--     (mapped by ExceptionHierarchy).
 --   HeldRecord: entity representing one held record bound to its
 --     originating PyHeldSet, exposing key, rank, payload, mark, ack(),
 --     and nack().
@@ -83,14 +76,20 @@ use "../../record-queue/specs/record-queue.allium" as core
 ------------------------------------------------------------
 
 enum CodeEnding { returned | raised_error | raised_stop }
-enum PyError { unicode_encode_error | runtime_error }
+
+-- Python-only refusal (maps to HeldSetOpen, a subclass of Python's
+-- Refusal(RecordQueueError)); core/Refusal is unchanged.
+enum PyRefusal { held_set_open }
+
+-- Built-in Python exception outside RecordQueueError.
+enum PyError { unicode_encode_error }
 
 enum CallResult {
     completes |
     reraises_block_exception |
     reraises_block_stop_with_note |
     raises_on_shed_failed |
-    raises_on_shed_failed_with_context |
+    raises_on_shed_failed_with_cause |
     propagates_callback_stop |
     chains_callback_stop
 }
@@ -218,9 +217,7 @@ entity HeldRecord {
 -- with-block exit has committed its queue change (and cached held.ended
 -- on release/exit). waiting holds the versions not yet finished
 -- (current is waiting.first); failed holds each failed shed paired with
--- the Exception object its callback raised, in delivery order. Multiple
--- Delivery instances may be delivering at once when on_shed calls back
--- into the queue.
+-- the Exception object its callback raised, in delivery order.
 entity Delivery {
     queue: PyQueue
     held_set: PyHeldSet?
@@ -604,7 +601,7 @@ rule ReadEndedResult {
 rule RefuseReadEndedOpen {
     when: ReadEnded(held_set)
     requires: held_set.status = open
-    ensures: Raised(held_set: held_set, error: PyError.runtime_error)
+    ensures: PyRefused(held_set: held_set, reason: PyRefusal.held_set_open)
 }
 
 rule EnterWithBlock {
@@ -647,20 +644,20 @@ rule OnCoreEndedWithoutCallback {
     requires: exists held_set
     requires: held_set.status = open
     requires: held_set.queue.on_shed = null or shed_list.count = 0
-    let ended = group_ended(shed_list)
+    let ended_result = group_ended(shed_list)
     ensures: held_set.status = ended
-    ensures: held_set.ended_result = ended
+    ensures: held_set.ended_result = ended_result
     ensures:
         if held_set.exit_block = null or held_set.exit_block = CodeEnding.returned:
             HoldEndCompleted(
                 held_set: held_set,
-                ended: ended,
+                ended: ended_result,
                 result: CallResult.completes
             )
         else:
             HoldEndCompleted(
                 held_set: held_set,
-                ended: ended,
+                ended: ended_result,
                 block_error: held_set.exit_block_error,
                 result: CallResult.reraises_block_exception
             )
@@ -673,9 +670,9 @@ rule OnCoreEndedStartsDelivery {
     requires: held_set.status = open
     requires: held_set.queue.on_shed != null
     requires: shed_list.count > 0
-    let ended = group_ended(shed_list)
+    let ended_result = group_ended(shed_list)
     ensures: held_set.status = ended
-    ensures: held_set.ended_result = ended
+    ensures: held_set.ended_result = ended_result
     ensures: Delivery.created(
         queue: held_set.queue,
         held_set: held_set,
@@ -765,7 +762,7 @@ rule DeliveryFailedOverBlockError {
     requires: delivery.block = CodeEnding.raised_error
     ensures: DeliveryCompleted(
         delivery: delivery,
-        result: CallResult.raises_on_shed_failed_with_context,
+        result: CallResult.raises_on_shed_failed_with_cause,
         failed: delivery.failed
     )
 }
@@ -857,16 +854,15 @@ surface PyQueueAccess {
     @guarantee ContainerInspection
         -- len(queue) reports the number of keys with a record in the
         -- queue (held included). key in queue delegates to Contains with
-        -- no key enumeration, returning False without raising for any
-        -- non-string or lone-surrogate key.
+        -- no key enumeration, returning False without raising at run time
+        -- for any non-str or lone-surrogate key; its static type
+        -- annotation takes str so a type checker reports non-str keys.
 
     @guarantee OnShedReentrancy
-        -- The maintainer ruled neither to prevent nor to add special
-        -- support for calling the queue from on_shed. Read here as
-        -- ordinary calls on the already-updated queue (ordinary
-        -- refusals still apply; an outer delivery still visits its own
-        -- waiting list in core order), with no guard and no promise on
-        -- nesting, relative delivery order, or recursion.
+        -- Calling back into the queue from on_shed is neither prevented
+        -- nor supported, and no promise is made about what happens or
+        -- that any current behaviour will keep working. (The queue
+        -- change and held.ended still complete before on_shed runs.)
 
     @guarantee PythonTypeNames
         -- Public Python names for reused core value types:
@@ -874,42 +870,46 @@ surface PyQueueAccess {
         --   core/ShedVersion   -> Shed (key, rank, payload, reason, note)
 
     @guarantee ExceptionHierarchy
-        -- RecordQueueError inherits from Exception; core/Refusal (via
-        -- core/Refused or Refused) inherits from it (and any built-in in
-        -- parentheses):
-        --   rank_out_of_range    -> RankOutOfRange (ValueError)
-        --   equal_rank           -> EqualRank
-        --   already_held         -> AlreadyHeld
-        --   held_set_ended       -> HeldSetEnded
-        --   record_not_held      -> RecordNotHeld (KeyError)
-        --   mark_conflict        -> MarkConflict
-        -- PyError (via Raised; built-ins, not RecordQueueError):
-        --   unicode_encode_error -> UnicodeEncodeError
-        --   runtime_error        -> RuntimeError
+        -- Package exception tree (no built-in parents beyond Exception):
+        --   RecordQueueError(Exception)
+        --     Refusal(RecordQueueError)
+        --       core/Refusal (via core/Refused or Refused):
+        --         rank_out_of_range -> RankOutOfRange
+        --         equal_rank        -> EqualRank
+        --         already_held      -> AlreadyHeld
+        --         held_set_ended    -> HeldSetEnded
+        --         record_not_held   -> RecordNotHeld
+        --         mark_conflict     -> MarkConflict
+        --       PyRefusal (via PyRefused):
+        --         held_set_open     -> HeldSetOpen
+        --     OnShedFailed(RecordQueueError)
+        -- Outside RecordQueueError (via Raised, PyError):
+        --   unicode_encode_error -> UnicodeEncodeError (built-in)
 
     @guarantee CallResultMapping
         -- CallResult values at the Python boundary (using the matching
         -- exit's block_error and delivery.stop_error):
-        --   completes                          -> return Published or Ended,
-        --                                         or exit with normally
-        --   reraises_block_exception           -> propagate block_error
-        --   reraises_block_stop_with_note      -> propagate block_error with
-        --                                         a stop note
-        --   raises_on_shed_failed              -> raise OnShedFailed(failed)
-        --   raises_on_shed_failed_with_context -> raise OnShedFailed(failed),
-        --                                         __context__ = block_error
-        --   propagates_callback_stop           -> propagate stop_error; stop
-        --                                         note if failed is non-empty
-        --                                         (remaining waiting skipped)
-        --   chains_callback_stop               -> chain stop_error over
-        --                                         block_error (Python rule);
-        --                                         stop note if failed non-empty
+        --   completes                        -> return Published or Ended,
+        --                                       or exit with normally
+        --   reraises_block_exception         -> propagate block_error
+        --   reraises_block_stop_with_note    -> propagate block_error with
+        --                                       a stop note
+        --   raises_on_shed_failed            -> raise OnShedFailed(failed)
+        --                                       (no __cause__)
+        --   raises_on_shed_failed_with_cause -> raise OnShedFailed(failed)
+        --                                       from block_error (__cause__)
+        --   propagates_callback_stop         -> propagate stop_error; stop
+        --                                       note if failed is non-empty
+        --                                       (remaining waiting skipped)
+        --   chains_callback_stop             -> chain stop_error over
+        --                                       block_error (Python rule);
+        --                                       stop note if failed non-empty
         -- A stop note records that on_shed had failed (no note when failed
         -- is empty); held.ended still lists every version of an ended hold.
-        -- OnShedFailed inherits from ExceptionGroup (not RecordQueueError),
-        -- pairing .exceptions (each entry.error) and .shed (each
-        -- entry.shed) from failed in delivery order on the raised exception
-        -- (no promise across except* splits).
+        -- OnShedFailed(RecordQueueError) is neither a Refusal nor an
+        -- ExceptionGroup; it exposes failures as (shed, error) pairs from
+        -- failed in delivery order and carries one note per failure naming
+        -- the version (key and rank) and its error.
 }
 
 surface PyHeldSetAccess {
