@@ -60,12 +60,15 @@ class HeldSet[T]:
         A held version with a newer one waiting behind it is shed, and the newer one is queued.
         Releasing an ended set changes nothing and returns the same result again.
         """
-        if not isinstance(self._queue_or_ended, Ended):
-            ended = self._queue_or_ended._end()
-            self._records = []
-            # Last, because it can free the queue, and a payload's finalizer may look at this set.
-            self._queue_or_ended = ended
-        return self._queue_or_ended
+        # This keeps the queue alive until both fields are set. Freeing it, or a record, can run
+        # the caller's code, which may look at this set.
+        queue = self._queue_or_ended
+        if isinstance(queue, Ended):
+            return queue
+        ended = queue._end()
+        self._queue_or_ended = ended
+        self._records = []
+        return ended
 
     @property
     def ended(self) -> Ended[T]:

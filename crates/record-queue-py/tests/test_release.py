@@ -1,5 +1,6 @@
 """Releasing a `HeldSet`, and reading what its end shed."""
 
+import weakref
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -47,20 +48,23 @@ def test_a_release_ends_only_the_hold_of_its_own_queue() -> None:
         second.pull()
 
 
-def test_a_payload_that_a_release_frees_sees_the_set_ended_and_empty() -> None:
+def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None:
     seen = []
 
+    def look(_: object) -> None:
+        seen.append((held.ended, len(held)))
+
     class Payload:
-        def __del__(self) -> None:
-            seen.append((held.ended, len(held)))
+        __del__ = look
 
     q: rq.RecordQueue[object] = rq.RecordQueue()
     q.publish("a", rank=1, payload=None)
     q.publish("b", rank=1, payload=Payload())
     held = q.pull(1)
+    record = weakref.ref(next(iter(held)), look)
     del q
     held.release()
-    assert seen == [(rq.Ended((), ()), 0)]
+    assert record() is None and seen == [(rq.Ended((), ()), 0)] * 2
 
 
 def test_an_ended_is_a_frozen_value() -> None:
