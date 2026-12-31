@@ -182,6 +182,7 @@ mod tests {
             assert_eq!(higher.to_string(), row);
             assert_eq!(state(&queue), (3, "high".to_owned()));
 
+            assert_eq!(queue.len().expect("a length"), 1);
             let holds = |key: &Bound<'_, PyAny>| queue.contains(key).expect("an answer");
             assert_eq!([&key, &broken, &number].map(holds), [true, false, false]);
         });

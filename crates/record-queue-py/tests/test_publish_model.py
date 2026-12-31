@@ -1,5 +1,7 @@
 """Sequences of publishes, checked against the rules of the two specifications."""
 
+import gc
+
 import record_queue as rq
 from hypothesis import given
 from hypothesis import strategies as st
@@ -63,15 +65,14 @@ def run(steps: list[tuple[str, int]]) -> list[str]:
         assert answer == expected
         assert len(queue) == len(records)
         assert [key for key in KEYS if key in queue] == [key for key in KEYS if key in records]
+        # No public call shows a stored payload yet, but the garbage collector sees each one.
+        referents = gc.get_referents(queue._native)
+        payloads = sorted(referent for referent in referents if isinstance(referent, int))
+        assert payloads == sorted(payload for _, payload in records.values())
         for known_key, (known_rank, _) in records.items():
             # Only a publish at the stored rank is refused, so the refusal shows that rank.
             assert publish(queue, known_key, known_rank, -1) is rq.EqualRank
         fired.append(rule)
-    # A payload shows only when it is shed, so shed each one that a higher rank can replace.
-    for key, (rank, payload) in records.items():
-        if rank < RANK_MAX:
-            shed = rq.Shed(key, rank, payload, rq.ShedReason.SUPERSEDED, None)
-            assert publish(queue, key, RANK_MAX, -1) == rq.Published(rq.Outcome.SUPERSEDED, shed)
     return fired
 
 
