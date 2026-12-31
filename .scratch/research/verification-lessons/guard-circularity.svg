@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 326" width="760" height="326" role="img" aria-labelledby="title desc">
+<title id="title">How a shared guard hid a broken release in the Quint queue model</title>
+<desc id="desc">Two-lane flow diagram of the broken release control. Top lane (Shared guard): a broken release guard that refuses pocket a feeds both the model action and FiredMatchesGuards, while the release update also corrupts held records; all 40 checks still passed at 5 steps. Bottom lane (Independent release check): the broken guard feeds only the model action, while the new release effect check reads the state before release directly and requires RequeueUnsettledRecord when an unsettled record with no deferred replacement is held; the independent check failed at state 5.</desc>
+<style>
+svg {
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #525b66;
+  --line: #d1d9e0;
+  --box: #f6f8fa;
+  --info: #ddf4ff;
+  --ok: #dafbe1;
+  --warn: #fff8c5;
+  --bad: #ffebe9;
+  --accent: #0969da;
+}
+@media (prefers-color-scheme: dark) {
+  svg {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #a8b1bc;
+    --line: #3d444d;
+    --box: #151b23;
+    --info: #0c2d6b;
+    --ok: #0f3d1d;
+    --warn: #3b2e00;
+    --bad: #5d0f12;
+    --accent: #58a6ff;
+  }
+}
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1.2; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.5; }
+.edge.accent { stroke: var(--accent); }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.plain { fill: var(--box); }
+.box.info { fill: var(--info); }
+.box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); }
+.box.bad { fill: var(--bad); }
+</style>
+<rect width="760" height="326" rx="8" class="bg"/>
+<text x="16" y="25" font-size="15" font-weight="600">How a shared guard hid a broken release</text>
+
+<!-- LANE 1: SHARED GUARD -->
+<text x="16" y="50" font-size="13" font-weight="600">1. Shared guard: release action and check shift together</text>
+
+<rect x="16" y="84" width="182" height="54" rx="6" class="box warn"/>
+<text x="107" y="106" font-size="13" text-anchor="middle" font-weight="600">Release guard (broken)</text>
+<text x="107" y="124" font-size="12" text-anchor="middle" class="muted">refuses pocket "a"</text>
+
+<path d="M198 101 L218 101 L218 84 L238 84" class="edge"/>
+<polygon points="238,84 230,79.5 230,88.5" class="head"/>
+<path d="M198 121 L218 121 L218 140 L238 140" class="edge"/>
+<polygon points="238,140 230,135.5 230,144.5" class="head"/>
+
+<rect x="238" y="61" width="174" height="46" rx="6" class="box plain"/>
+<text x="325" y="80" font-size="13" text-anchor="middle" font-weight="600">Model action (step)</text>
+<text x="325" y="97" font-size="12" text-anchor="middle" class="muted">corrupts held records</text>
+
+<rect x="238" y="117" width="174" height="46" rx="6" class="box plain"/>
+<text x="325" y="136" font-size="13" text-anchor="middle" font-weight="600">FiredMatchesGuards</text>
+<text x="325" y="153" font-size="12" text-anchor="middle" class="muted">reads the same guard</text>
+
+<path d="M412 84 L432 84 L432 103 L450 103" class="edge"/>
+<polygon points="450,103 442,98.5 442,107.5" class="head"/>
+<path d="M412 140 L432 140 L432 121 L450 121" class="edge"/>
+<polygon points="450,121 442,116.5 442,125.5" class="head"/>
+
+<rect x="450" y="82" width="294" height="60" rx="6" class="box bad"/>
+<text x="597" y="106" font-size="13" text-anchor="middle" font-weight="600">All 40 checks passed at 5 steps</text>
+<text x="597" y="125" font-size="12" text-anchor="middle" class="muted">Guard and release update both changed</text>
+
+<!-- DIVIDER -->
+<line x1="16" y1="180" x2="744" y2="180" class="lane"/>
+
+<!-- LANE 2: INDEPENDENT RELEASE CHECK -->
+<text x="16" y="202" font-size="13" font-weight="600">2. Independent check: reads state before release directly</text>
+
+<rect x="16" y="214" width="182" height="42" rx="6" class="box warn"/>
+<text x="107" y="239" font-size="13" text-anchor="middle" font-weight="600">Release guard (broken)</text>
+
+<rect x="16" y="268" width="182" height="42" rx="6" class="box info"/>
+<text x="107" y="293" font-size="13" text-anchor="middle" font-weight="600">State before release</text>
+
+<path d="M198 235 L238 235" class="edge"/>
+<polygon points="238,235 230,230.5 230,239.5" class="head"/>
+<path d="M198 289 L238 289" class="edge accent"/>
+<polygon points="238,289 230,284.5 230,293.5" class="head accent"/>
+
+<rect x="238" y="214" width="174" height="42" rx="6" class="box plain"/>
+<text x="325" y="232" font-size="12" text-anchor="middle" font-weight="600">Model action (step)</text>
+<text x="325" y="248" font-size="12" text-anchor="middle" class="muted">omits requeue rule</text>
+
+<rect x="238" y="268" width="174" height="42" rx="6" class="box info"/>
+<text x="325" y="286" font-size="12" text-anchor="middle" font-weight="600">Release effect check</text>
+<text x="325" y="302" font-size="12" text-anchor="middle" class="muted">requires requeue rule</text>
+
+<path d="M412 235 L432 235 L432 253 L450 253" class="edge"/>
+<polygon points="450,253 442,248.5 442,257.5" class="head"/>
+<path d="M412 289 L432 289 L432 271 L450 271" class="edge accent"/>
+<polygon points="450,271 442,266.5 442,275.5" class="head accent"/>
+
+<rect x="450" y="231" width="294" height="62" rx="6" class="box ok"/>
+<text x="597" y="256" font-size="13" text-anchor="middle" font-weight="600">Independent check failed at state 5</text>
+<text x="597" y="276" font-size="12" text-anchor="middle" class="muted">Check no longer shares the broken guard</text>
+</svg>

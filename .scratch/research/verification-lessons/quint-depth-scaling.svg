@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 442" width="760" height="442" role="img" aria-labelledby="title desc">
+<title id="title">Local Apalache property-pass wall times by step bound across four Quint models</title>
+<desc id="desc">Logarithmic chart of local arm64 Mac wall times in seconds for Apalache property passes versus step bound (Quint 0.34.0, Apalache 0.62.4). Three-rule model started with three consumers and two pockets: 22 s at 6 steps, 111 s at 8 steps, 530 s at 10 steps. Nine-rule publish draft (27 properties, empty start): 87 s at 6 steps (inside recipe), 541 s at 7 steps (standalone). Twelve-rule pull draft (40 properties, empty start): 75 s at 5 steps (standalone), 735 s at 6 steps (inside recipe). Ten-rule model without joins (36 properties): 2,294 s at 5 steps (overlapped other checks); an unconnected open marker at 6 steps marks the run stopped after 90 minutes (5,400 s) with no result.</desc>
+<style>
+svg {
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #525b66;
+  --grid: #d8dee4;
+  --axis: #8c959f;
+  --c-s1: #0969da;
+  --c-s2: #116329;
+  --c-s3: #7d4e00;
+  --c-s4: #cf222e;
+}
+@media (prefers-color-scheme: dark) {
+  svg {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #a8b1bc;
+    --grid: #2a313a;
+    --axis: #6e7681;
+    --c-s1: #58a6ff;
+    --c-s2: #3fb950;
+    --c-s3: #e3b341;
+    --c-s4: #ff7b72;
+  }
+}
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.grid { stroke: var(--grid); stroke-width: 1; }
+.axis { stroke: var(--axis); stroke-width: 1.4; }
+.series { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.s-1 { stroke: var(--c-s1); }
+.s-2 { stroke: var(--c-s2); }
+.s-3 { stroke: var(--c-s3); }
+.s-4 { stroke: var(--c-s4); }
+.f-1 { fill: var(--c-s1); }
+.f-2 { fill: var(--c-s2); }
+.f-3 { fill: var(--c-s3); }
+.f-4 { fill: var(--c-s4); }
+.open-pt { fill: var(--bg); stroke: var(--c-s4); stroke-width: 2.2; }
+</style>
+<rect width="760" height="442" rx="8" class="bg"/>
+<text x="18" y="26" font-size="15" font-weight="600">Apalache pass wall time by step bound across four models</text>
+<text x="18" y="46" font-size="12" class="muted">Local wall time on one arm64 Mac (Quint 0.34.0, Apalache 0.62.4; logarithmic vertical axis)</text>
+
+<!-- Horizontal gridlines: 10s, 60s, 600s, 3600s, 10000s -->
+<line x1="88" y1="350" x2="730" y2="350" class="axis"/>
+<line x1="88" y1="278.4" x2="730" y2="278.4" class="grid"/>
+<line x1="88" y1="186.4" x2="730" y2="186.4" class="grid"/>
+<line x1="88" y1="114.8" x2="730" y2="114.8" class="grid"/>
+<line x1="88" y1="74" x2="730" y2="74" class="grid"/>
+
+<!-- Y-axis spine and labels -->
+<line x1="88" y1="74" x2="88" y2="350" class="axis"/>
+<text x="80" y="354" font-size="12" text-anchor="end" class="muted">10 s</text>
+<text x="80" y="282.4" font-size="12" text-anchor="end" class="muted">60 s</text>
+<text x="80" y="190.4" font-size="12" text-anchor="end" class="muted">600 s</text>
+<text x="80" y="118.8" font-size="12" text-anchor="end" class="muted">3,600 s</text>
+<text x="80" y="78" font-size="12" text-anchor="end" class="muted">10,000 s</text>
+
+<!-- X-axis ticks (steps 5 to 10: x=96..660) -->
+<line x1="96" y1="350" x2="96" y2="356" class="axis"/>
+<text x="96" y="374" font-size="12" text-anchor="middle" class="muted">5</text>
+<line x1="208.8" y1="350" x2="208.8" y2="356" class="axis"/>
+<text x="208.8" y="374" font-size="12" text-anchor="middle" class="muted">6</text>
+<line x1="321.6" y1="350" x2="321.6" y2="356" class="axis"/>
+<text x="321.6" y="374" font-size="12" text-anchor="middle" class="muted">7</text>
+<line x1="434.4" y1="350" x2="434.4" y2="356" class="axis"/>
+<text x="434.4" y="374" font-size="12" text-anchor="middle" class="muted">8</text>
+<line x1="547.2" y1="350" x2="547.2" y2="356" class="axis"/>
+<text x="547.2" y="374" font-size="12" text-anchor="middle" class="muted">9</text>
+<line x1="660" y1="350" x2="660" y2="356" class="axis"/>
+<text x="660" y="374" font-size="12" text-anchor="middle" class="muted">10</text>
+<text x="378" y="396" font-size="12" text-anchor="middle" font-weight="600">Step bound (--max-steps)</text>
+
+<!-- Series 1: 3-rule model (3 consumers, 2 pockets at start) -->
+<polyline points="208.8,318.5 434.4,253.8 660,191.4" class="series s-1"/>
+<circle cx="208.8" cy="318.5" r="4.5" class="f-1"/>
+<circle cx="434.4" cy="253.8" r="4.5" class="f-1"/>
+<circle cx="660" cy="191.4" r="4.5" class="f-1"/>
+<text x="218" y="337" font-size="12" class="f-1">22 s</text>
+<text x="444" y="272" font-size="12" class="f-1">111 s</text>
+<text x="672" y="206" font-size="12" font-weight="600" class="f-1">530 s</text>
+<text x="730" y="250" font-size="12" text-anchor="end" font-weight="600" class="f-1">3-rule model (pre-filled)</text>
+
+<!-- Series 2: 9-rule publish draft (27 properties, empty start) -->
+<polyline points="208.8,263.6 321.6,190.5" class="series s-2"/>
+<rect x="204.3" y="259.1" width="9" height="9" class="f-2"/>
+<rect x="317.1" y="186" width="9" height="9" class="f-2"/>
+<text x="220" y="273" font-size="12" class="f-2">87 s (in recipe)</text>
+<text x="334" y="206" font-size="12" font-weight="600" class="f-2">9-rule draft: 541 s (standalone)</text>
+
+<!-- Series 3: 12-rule pull draft (40 properties, empty start) -->
+<polyline points="96,269.5 208.8,178.3" class="series s-3"/>
+<polygon points="96,264 101.5,269.5 96,275 90.5,269.5" class="f-3"/>
+<polygon points="208.8,172.8 214.3,178.3 208.8,183.8 203.3,178.3" class="f-3"/>
+<text x="108" y="295" font-size="12" class="f-3">75 s (standalone)</text>
+<text x="222" y="177" font-size="12" font-weight="600" class="f-3">12-rule draft (40 properties): 735 s (in recipe)</text>
+
+<!-- Series 4: 10-rule model without joins (36 properties) - NOT connected to stopped run -->
+<polygon points="96,127.3 101,136.3 91,136.3" class="f-4"/>
+<text x="110" y="138" font-size="12" font-weight="600" class="f-4">No-joins model (36 properties): 2,294 s (overlapped other checks)</text>
+
+<circle cx="208.8" cy="98.6" r="4.5" class="open-pt"/>
+<path d="M208.8 93.5 L208.8 81" class="series s-4"/>
+<polygon points="208.8,76 204.5,84 213.1,84" class="f-4"/>
+<text x="222" y="102" font-size="12" font-weight="600" class="f-4">No-joins model, 6 steps: stopped after 90 min, no result</text>
+
+<text x="18" y="426" font-size="12" class="muted">Lines connect points from the same model or draft only. Open marker shows a stopped run, not a completed pass.</text>
+</svg>

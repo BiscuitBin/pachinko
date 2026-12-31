@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 282" width="760" height="282" role="img" aria-labelledby="title desc">
+<title id="title">Three Quint rewrites with comparable before-and-after timings</title>
+<desc id="desc">Horizontal bar chart starting at zero seconds comparing three paired Quint rewrites on one arm64 Mac (Quint 0.34.0, Apalache 0.62.4). Pocket-order update atBack (5 steps, 12 properties): Before 66 s (put with status write moved) to After 12 s (setBy on an existing key). FiredMatchesGuards (6 steps, alone): Before 70 s (original form) to After 22 s (forall iff form). PublishAnsweredByOneRule (6 steps, alone): Before 37 s (filtered set size) to After 17 s (sum of four terms).</desc>
+<style>
+svg {
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #525b66;
+  --axis: #8c959f;
+  --before: #768390;
+  --after: #1a7f37;
+}
+@media (prefers-color-scheme: dark) {
+  svg {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #a8b1bc;
+    --axis: #6e7681;
+    --before: #6e7681;
+    --after: #3fb950;
+  }
+}
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.axis { stroke: var(--axis); stroke-width: 1.4; }
+.bar-before { fill: var(--before); }
+.bar-after { fill: var(--after); }
+</style>
+<rect width="760" height="282" rx="8" class="bg"/>
+<text x="18" y="26" font-size="15" font-weight="600">Three Quint rewrites with comparable before-and-after timings</text>
+<text x="18" y="46" font-size="12" class="muted">Local wall time in seconds on one arm64 Mac (Quint 0.34.0, Apalache 0.62.4); all bars start at 0 s</text>
+
+<!-- Zero axis (bars start at x=206; 4 px per second) -->
+<line x1="206" y1="68" x2="206" y2="232" class="axis"/>
+<text x="206" y="250" font-size="12" text-anchor="middle" class="muted">0 s</text>
+<text x="366" y="270" font-size="12" text-anchor="middle" font-weight="600">Elapsed wall time (seconds)</text>
+
+<!-- Row 1: atBack (5 steps, 12 properties): 66 s -> 12 s -->
+<text x="194" y="92" font-size="12" text-anchor="end" font-weight="600">atBack update</text>
+<text x="194" y="108" font-size="12" text-anchor="end" class="muted">5 steps, 12 properties</text>
+<rect x="206" y="76" width="264" height="14" rx="2" class="bar-before"/>
+<text x="478" y="88" font-size="12" class="muted">Before: 66 s (put, status write moved)</text>
+<rect x="206" y="96" width="48" height="14" rx="2" class="bar-after"/>
+<text x="262" y="108" font-size="12" font-weight="600">After: 12 s (setBy on existing key)</text>
+
+<!-- Row 2: FiredMatchesGuards (6 steps, alone): 70 s -> 22 s -->
+<text x="194" y="148" font-size="12" text-anchor="end" font-weight="600">FiredMatchesGuards</text>
+<text x="194" y="164" font-size="12" text-anchor="end" class="muted">6 steps, alone</text>
+<rect x="206" y="132" width="280" height="14" rx="2" class="bar-before"/>
+<text x="494" y="144" font-size="12" class="muted">Before: 70 s (original form)</text>
+<rect x="206" y="152" width="88" height="14" rx="2" class="bar-after"/>
+<text x="302" y="164" font-size="12" font-weight="600">After: 22 s (forall iff form)</text>
+
+<!-- Row 3: PublishAnsweredByOneRule (6 steps, alone): 37 s -> 17 s -->
+<text x="194" y="204" font-size="12" text-anchor="end" font-weight="600">PublishAnsweredByOneRule</text>
+<text x="194" y="220" font-size="12" text-anchor="end" class="muted">6 steps, alone</text>
+<rect x="206" y="188" width="148" height="14" rx="2" class="bar-before"/>
+<text x="362" y="200" font-size="12" class="muted">Before: 37 s (filtered set size)</text>
+<rect x="206" y="208" width="68" height="14" rx="2" class="bar-after"/>
+<text x="282" y="220" font-size="12" font-weight="600">After: 17 s (sum of four terms)</text>
+</svg>
