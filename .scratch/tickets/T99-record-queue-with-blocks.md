@@ -196,9 +196,10 @@ names another commit. The commit after it changes only this ticket.
     own stop. `DeliveryFailedUnderBlockStop` asks for the stop, so this row counts and does not
     format. `T98`'s formatter is unchanged.
   - `__exit__` tests `issubclass(type(exc), Exception)`, where this ticket says
-    `isinstance(exc, Exception)`. `isinstance` can run the exception's own `__class__` property, and if that raises,
-    the set never ends. `ExitWithBlockOpen` ends it whatever the block raised. The two tests agree
-    for every ordinary exception. No test covers it, because no real exception class does this.
+    `isinstance(exc, Exception)`. `isinstance` can run the exception's own `__class__` property,
+    and if that raises, the set never ends. `ExitWithBlockOpen` ends it whatever the block raised.
+    The two tests agree for every ordinary exception. No test covers it, because no real exception
+    class was found that does this.
   - A stop that refuses its note still comes out, without the note, as in `T98`. Only an `Exception`
     from adding the note is suppressed. Suppressing more would also hide a real Ctrl-C.
 - **Obligation reconciliation (full `record-queue-py`):** 208 obligations, 155 covered, 53
@@ -213,9 +214,9 @@ names another commit. The commit after it changes only this ticket.
     cover what they promise.
   - The generated runs reach no `with` exit whose callback fails or stops. The explicit traces reach
     every row.
-  - `weed` on `record-queue-py`, done by reading: two divergences are left, and both need a very odd
-    exception. A stop can refuse its note, and an error that cannot be formatted can replace
-    `OnShedFailed`, which is the first open point below.
+  - `weed` on `record-queue-py`, done by reading, without running the skill: two divergences are
+    left, and both need a very odd exception. A stop can refuse its note, and an error that cannot
+    be formatted can replace `OnShedFailed`, which is the first open point below.
 
 | `record-queue-py`, uncovered | Reason |
 | --- | --- |
@@ -279,6 +280,10 @@ names another commit. The commit after it changes only this ticket.
     high), and Claude Code with Claude Opus 5.6 (high). Triage: a separate Claude Opus 5.6 session
     that neither wrote nor reviewed the change. It also made the commits, because the builder's
     sandbox cannot.
+  - The reviewers also wrote code. Opus wrote `_end` and the `wrap` argument, so only Sol reviewed
+    them independently. Both reviewers wrote the test patches of rounds 2 and 3. The builder read
+    each patch and applied it. The one-line fix in `abbf88f` was proposed by Sol, and the triage
+    session alone checked the commit.
   - Round 1, correctness, at `3435c87` (`ai_tmp/review/T99-1/verdicts.md`): 7 findings: 4 valid, 2
     partly valid, 1 rejected. Valid: a callback that re-raises the block's own exception left a
     payload cycle, rated high; the model had no release inside a block; the count in a note was
