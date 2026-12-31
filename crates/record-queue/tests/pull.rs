@@ -4,6 +4,8 @@
     reason = "an integration test file is its own test module"
 )]
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use record_queue::{
     HeldSet, HeldView, Mark, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason,
 };
@@ -179,4 +181,33 @@ fn a_version_deferred_on_a_clone_is_not_deferred_on_the_original() {
     assert!(original.payloads().eq(&[0]));
     let result = original.publish("a".to_owned(), 2, 1, 20);
     assert_eq!(result.expect("higher").shed, None);
+}
+
+#[test]
+fn a_pull_whose_payload_panics_when_cloned_holds_nothing() {
+    #[derive(Debug, PartialEq)]
+    struct Payload {
+        panics: bool,
+    }
+    impl Clone for Payload {
+        fn clone(&self) -> Self {
+            assert!(!self.panics, "this payload cannot be cloned");
+            Self {
+                panics: self.panics,
+            }
+        }
+    }
+    let mut queue: RecordQueue<Payload> = RecordQueue::new();
+    for (arrival, (key, panics)) in (0..).zip([("a", false), ("b", true)]) {
+        let result = queue.publish(key.to_owned(), 1, arrival, Payload { panics });
+        result.expect("a new key");
+    }
+    catch_unwind(AssertUnwindSafe(|| queue.pull(None))).expect_err("the second clone panics");
+    assert_eq!(queue.open_held_set(), None);
+    assert_eq!(queue.held_records(), []);
+    for key in ["a", "b"] {
+        let result = queue.publish(key.to_owned(), 2, 2, Payload { panics: false });
+        let shed = result.expect("higher").shed;
+        assert_eq!(shed.map(|shed| shed.rank), Some(1), "{key} is not held");
+    }
 }

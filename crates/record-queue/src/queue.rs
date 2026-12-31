@@ -244,18 +244,18 @@ impl<P, N> RecordQueue<P, N> {
             .iter_mut()
             .filter(|(_, record)| record.is_queued())
             .collect();
-        // The map gives records in key order, and a stable sort keeps that order within a position.
-        queued.sort_by_key(|(_, record)| record.position);
+        queued.sort_by_key(|(key, record)| (record.position, *key));
+        queued.truncate(limit);
+        // Every view is made before a record changes, because cloning a payload can panic.
         let records: Vec<_> = queued
-            .into_iter()
-            .take(limit)
-            .map(|(key, record)| {
-                record.state = State::Held { deferred: None };
-                held_view(key, record)
-            })
+            .iter()
+            .map(|(key, record)| held_view(key, record))
             .collect();
         if records.is_empty() {
             return Ok(PullOutcome::NothingHeld);
+        }
+        for (_, record) in queued {
+            record.state = State::Held { deferred: None };
         }
         self.open = true;
         let held_set = HeldSet::new(&self.token, self.generation);
@@ -302,7 +302,7 @@ impl<P, N> RecordQueue<P, N> {
             .iter()
             .filter(|(_, record)| !record.is_queued())
             .collect();
-        held.sort_by_key(|(_, record)| record.position);
+        held.sort_by_key(|(key, record)| (record.position, *key));
         held.into_iter()
             .map(|(key, record)| held_view(key, record))
             .collect()
