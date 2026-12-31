@@ -58,8 +58,9 @@
 --   Shed: said of a version that leaves without being acked. Its reason
 --     is superseded, stale or nacked. A record queue hands each one back
 --     to its direct caller and keeps none; docs/specs/pachinko.allium
---     says how a deployment keeps them. Never dropped (the rule name
---     DropStalePublish stands). Decided by the maintainer on 2026-12-30.
+--     says how a deployment keeps them. Never dropped (the rule
+--     DropStalePublish and the guarantee EveryDropIsVisible keep their
+--     names). Decided by the maintainer on 2026-12-30.
 --   Discard: a version shed as superseded or stale. A noun only: the act
 --     is to shed, and a discard is not thereby thrown away. Never
 --     superseded record. Decided by the maintainer on 2026-12-30.
