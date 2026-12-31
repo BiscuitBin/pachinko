@@ -1,7 +1,7 @@
 """Delivering shed versions to `on_shed` on publish and release."""
 
 import pickle
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import pytest
@@ -17,6 +17,20 @@ class FrozenStop(BaseException):
     """A stop that refuses attribute writes such as `__notes__`."""
 
     tag: str
+
+
+def scripted(
+    seen: list[rq.Shed[str]], errors: Sequence[BaseException | None]
+) -> Callable[[rq.Shed[str]], None]:
+    """Return an `on_shed` that adds each version to `seen` and raises the error in its place."""
+
+    def on_shed(shed: rq.Shed[str]) -> None:
+        seen.append(shed)
+        error = errors[len(seen) - 1]
+        if error is not None:
+            raise error
+
+    return on_shed
 
 
 def test_on_shed_failed_is_a_package_error_not_a_refusal_or_group() -> None:
@@ -134,12 +148,7 @@ def test_publish_delivers_only_the_three_shedding_routes_after_committing() -> N
 def test_publish_commit_stands_when_on_shed_raises_exception() -> None:
     calls: list[rq.Shed[str]] = []
     errors = [ValueError("first"), RuntimeError("second"), KeyError("third")]
-
-    def fail(shed: rq.Shed[str]) -> None:
-        calls.append(shed)
-        raise errors[len(calls) - 1]
-
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=fail)
+    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=scripted(calls, errors))
     q.publish("a", rank=1, payload="a1")
 
     with pytest.raises(rq.OnShedFailed) as supersede_exc:
@@ -167,11 +176,7 @@ def test_publish_commit_stands_when_on_shed_raises_exception() -> None:
 
 def test_publish_stop_propagates_without_a_stop_note_after_committing() -> None:
     stop = Stop("cancelled")
-
-    def halt(_: rq.Shed[str]) -> None:
-        raise stop
-
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=halt)
+    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=scripted([], [stop]))
     q.publish("a", rank=1, payload="a1")
     with pytest.raises(Stop) as exc_info:
         q.publish("a", rank=2, payload="a2")
@@ -234,29 +239,10 @@ def test_release_commits_and_caches_ended_before_first_on_shed_call() -> None:
     assert snapshots == [(None, 3, True, 0, False, [], expected_ended)] * 3
 
 
-def test_release_with_nothing_shed_and_empty_pull_do_not_call_on_shed() -> None:
-    seen: list[rq.Shed[str]] = []
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=seen.append)
-    empty = q.pull()
-    assert empty.release() == rq.Ended((), ())
-    q.publish("a", rank=1, payload="a1")
-    held = q.pull()
-    assert held.release() == rq.Ended((), ())
-    assert seen == []
-
-
 def test_release_continues_after_exceptions_and_reports_all_failures() -> None:
     seen: list[rq.Shed[str]] = []
     err1, err3 = ValueError("one"), RuntimeError("three")
-
-    def callback(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        if len(seen) == 1:
-            raise err1
-        if len(seen) == 3:
-            raise err3
-
-    q, held, expected = three_deferred(callback)
+    q, held, expected = three_deferred(scripted(seen, [err1, None, err3]))
     expected_ended = rq.Ended((), expected)
 
     with pytest.raises(rq.OnShedFailed) as exc_info:
@@ -276,69 +262,28 @@ def test_release_continues_after_exceptions_and_reports_all_failures() -> None:
     assert len(seen) == 3
 
 
-def test_release_stop_on_first_callback_skips_rest_without_note() -> None:
+@pytest.mark.parametrize(
+    ("errors", "notes"),
+    [
+        ([Stop("abort")], []),
+        ([ValueError("one"), Stop("abort")], ["on_shed failed for 1 shed version"]),
+        ([ValueError("one"), FrozenStop("abort")], []),
+    ],
+)
+def test_release_stop_skips_the_rest(errors: list[BaseException], notes: list[str]) -> None:
     seen: list[rq.Shed[str]] = []
-    stop = Stop("abort")
-
-    def callback(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        raise stop
-
-    q, held, expected = three_deferred(callback)
+    stop = errors[-1]
+    q, held, expected = three_deferred(scripted(seen, errors))
     expected_ended = rq.Ended((), expected)
 
-    with pytest.raises(Stop) as exc_info:
+    with pytest.raises(type(stop)) as exc_info:
         held.release()
     assert exc_info.value is stop
-    assert not hasattr(exc_info.value, "__notes__")
-    assert exc_info.value.__cause__ is None
-    assert seen == [expected[0]]
+    assert getattr(stop, "__notes__", []) == notes
+    assert stop.__cause__ is None
+    assert seen == list(expected[: len(errors)])
     assert q.held is None and held.ended == expected_ended
 
     # Repeat release returns cached Ended without calling on_shed again.
     assert held.release() == expected_ended
-    assert len(seen) == 1
-
-
-def test_release_stop_after_exception_skips_rest_with_stop_note() -> None:
-    seen: list[rq.Shed[str]] = []
-    stop = Stop("abort")
-
-    def callback(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        if len(seen) == 1:
-            raise ValueError("one")
-        raise stop
-
-    q, held, expected = three_deferred(callback)
-    expected_ended = rq.Ended((), expected)
-
-    with pytest.raises(Stop) as exc_info:
-        held.release()
-    assert exc_info.value is stop
-    assert exc_info.value.__notes__ == ["on_shed failed for 1 shed version"]
-    assert exc_info.value.__cause__ is None
-    assert seen == [expected[0], expected[1]]
-    assert q.held is None and held.ended == expected_ended
-
-    # Repeat release returns cached Ended without calling on_shed again.
-    assert held.release() == expected_ended
-    assert len(seen) == 2
-
-
-def test_release_stop_that_refuses_a_note_still_propagates() -> None:
-    seen: list[rq.Shed[str]] = []
-    stop = FrozenStop("abort")
-
-    def callback(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        if len(seen) == 1:
-            raise ValueError("one")
-        raise stop
-
-    _, held, expected = three_deferred(callback)
-    with pytest.raises(FrozenStop) as exc_info:
-        held.release()
-    assert exc_info.value is stop
-    assert seen == [expected[0], expected[1]]
-    assert held.ended == rq.Ended((), expected)
+    assert len(seen) == len(errors)

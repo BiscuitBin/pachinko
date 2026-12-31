@@ -2,7 +2,7 @@
 
 import traceback
 from collections.abc import Iterable
-from typing import Any, Self
+from typing import Any
 
 from record_queue._types import Shed
 
@@ -54,7 +54,5 @@ class OnShedFailed(RecordQueueError):
             detail = "".join(traceback.format_exception_only(error)).rstrip()
             self.add_note(f"{shed.key!r}@{shed.rank}: {detail}")
 
-    def __reduce__(
-        self,
-    ) -> tuple[type[Self], tuple[tuple[tuple[Shed[Any], Exception], ...]], dict[str, Any]]:
+    def __reduce__(self) -> tuple[object, ...]:
         return type(self), (self.failures,), self.__dict__
