@@ -120,7 +120,7 @@ left out here.
 | --- | --- | --- |
 | `just semver` | Advisory check; misses changed method return types | **Measured** on `cargo-semver-checks` 0.51.0 (missed trait return and `Queue::lease_view` in [pull request 79](https://github.com/BiscuitBin/pachinko/pull/79)) |
 | `just effects` | Host Clippy skips other targets and mixed feature combinations | **Read in source** ([`check-effects.sh`](../../../scripts/check-effects.sh), [decision 0008](../../../docs/decisions/0008-std-library.md)); crate denylist covers all targets |
-| `just lint` | Large-file hook omits `--enforce-all`, so untracked large files can pass | **Measured** on `prek` 0.5.7 (1 MiB plus 1 byte passed); `main` pins 0.6.2 (unretested) |
+| `just lint` | Large-file hook omits `--enforce-all`, so untracked large files can pass | **Read in source** at the pinned `prek` 0.6.2: without the flag, the [hook](https://github.com/j178/prek/blob/v0.6.2/crates/prek/src/hooks/check_added_large_files.rs) checks only files staged as new. **Measured** on 0.5.7 and 0.6.1 (1 MiB plus 1 byte passed), not on 0.6.2 |
 | [`check_public_api.py`](../../../scripts/check_public_api.py) | Doc-example scanner accepts `assert!` inside a string literal | **Read in source** ([decision 0039](../../../docs/decisions/0039-rules-live-in-checks.md)); generic bounds and constant exemptions are deliberate |
 | [`check_agents.py`](../../../scripts/check_agents.py) | Skips gitignored, untracked `.claude/CLAUDE.md` files | **Read in source** ([`.gitignore`](../../../.gitignore) hides `.claude/*` except `settings.json` and `skills/`) |
 
