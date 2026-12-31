@@ -1,7 +1,7 @@
 ---
 id: T97
 title: "Mark held records (ack and nack) and complete six-way hold-end reconciliation"
-status: todo
+status: done
 depends_on: [T96]
 parallel_with: [T98]
 branch: ticket/t97-record-queue-ack-and-nack
@@ -193,9 +193,135 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-- **Baseline:**
+Quoted outputs are from commit `92b566b`, the last change to code, tests and docs, unless a
+line names another commit. The commit after it changes only this ticket.
+
+- **Baseline:** `just check` at `75f9f15`, before any edit: "All checks passed and the
+  worktree is unchanged."
 - **Implementation summary:**
-- **Obligation reconciliation (full `record-queue` and T97 `record-queue-py`):**
-- **Verification output:**
+  - `record-queue`: `ack` and `nack` share one function. The first mark stands with its note, and
+    the other mark is refused. `mark` and `nack_note` are fields of the held state, and
+    `PhantomData` is gone. The specifications are unchanged.
+  - `end` takes the held records out of the map, decides the six fates in one `match`, and puts back
+    what stays. Consumed versions are dropped last, so a payload whose `Drop` panics loses no other
+    record.
+  - `notes` yields each stored note, for a garbage collector.
+  - `record-queue-py`: a private `_Hold` has the queue and the marks. A `HeldSet` and its records
+    share it, so a kept record does not keep the other payloads of an ended set.
+  - A mark copies its key first. That refuses a key that is no `str`, and no finalizer can then run
+    between the native mark and its Python record.
+  - `RecordNotHeld`, `MarkConflict` and, from `ack` and `nack`, `HeldSetEnded` carry the key.
+    `held.pull` still raises `HeldSetEnded` without one.
+- **Team decisions, not the maintainer's:**
+  - The native `end(rows)` fills a list that the caller already has. This ticket, `T98` and `T99`
+    name `end()`. In `T95`'s code, a finalizer that ran as `end` returned could make
+    `held.release()` raise `RuntimeError`, or make an old set end a later hold. The set now ends in
+    Python before the native call.
+  - A finalizer that runs in the middle of `held.pull()` can mark a key whose `HeldRecord` is not in
+    the set yet, so `OpenRecordsMatchCore` does not hold at that moment. The mark is right when the
+    pull returns. This is recorded, not changed.
+  - A `sys.setprofile` callback that runs as a native call starts can still re-enter `release`,
+    `ack` or `nack` and leave a wrong result. `T96` made the same choice for `pull`: no ordinary
+    code has been shown to reach it.
+- **Obligation reconciliation (full `record-queue` and T97 `record-queue-py`):** counted as in `T93`
+  to `T96`. The kinds of reason are those that the ticket allows, "part needs" a later ticket, which
+  the maintainer accepted, and two that the team chose: the storage cannot express a breach, and the
+  guard repeats the selection of the only rules that reach it.
+  - `record-queue`, the whole specification: 212 obligations, 175 covered, 37 uncovered. None waits
+    for a later ticket. This ticket's constructs: 87 obligations, 69 covered, 18 uncovered.
+  - `record-queue-py`, this ticket's constructs: 27 obligations, 19 covered, 8 uncovered.
+  - `EveryShedVersionReturned` has no planned obligation. Both models compare every stored payload
+    and note, and every shed version, after each step.
+  - `weed` on `record-queue`, done by reading: no divergence that needs a change.
+
+| `record-queue`, uncovered | Reason |
+| --- | --- |
+| `transition-rejected.Record.status` | The storage cannot express a breach: both changes between its two states are declared |
+| `invariant.Record.RecordRankInRange`, `invariant.Record.HeldRankInRange` | The storage cannot express a breach: `Version.rank` is an `i64` |
+| `rule-failure` 1 of `PublishNewKey`, `Supersede`, `DeferBehindHeldVersion`, `DropStalePublish` and `RefusePublishEqualRank` | Guard restates `RecordRankInRange` |
+| `rule-failure` 1 and 2 of `HoldRecord` | Guard repeats the selection in `PullOpensHeldSet` and `PullIntoHeldSet`, the only rules that reach it |
+| `rule-failure` 5 of `AckMarksRecord`, `AckRepeats`, `RefuseAckMarkConflict`, `NackMarksRecord`, `NackRepeats` and `RefuseNackMarkConflict` | Guard restates `AtMostOneOpenHeldSet`, `HeldBelongsToOpenSet` and `HeldBelongsToQueue` |
+| `rule-failure` 1 to 3 of the six `Freed` rules | Guard repeats the selection in `EndHeldSet`, the only rule that reaches it |
+| `surface-actor` for `QueueCreation`, `QueueAccess` and `HeldSetAccess` | Surface names no actor |
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `rule-failure.PyAck.2`, `rule-failure.PyNack.2` | Guard restates `OpenHasCoreHeldSet` |
+| `rule-failure.PyAck.3`, `rule-failure.PyNack.3` | Guard restates `OpeningHasNoHolds` |
+| `rule-failure.OnCoreMarked.1` | Guard restates `OnePyHeldSetPerCore` |
+| `rule-failure.OnCoreMarked.2` and `.3` | Guard restates `core/Marked`, which only a held record reaches |
+| `rule-failure.OnCoreMarked.4` | Guard restates `OpenRecordsMatchCore`. It fails only in the middle of `held.pull()`, as the team decisions say |
+
+  Core obligations of `T93` to `T96` whose status changes here. The other core rows keep theirs.
+
+| Obligation | Now |
+| --- | --- |
+| `enum-comparable.Mark`, `value-equality.HeldView`, `entity-fields.Record`, `rule-success.HoldRecord`, `when-set.HoldRecord.Record.nack_note`, `surface-provides.HeldSetAccess` | Covered: a second mark, the note, `Ack` and `Nack` exist |
+| `rule-success` and `rule-failure` 4 of `RequeueUnsettledRecord` and of `SupersedeUnsettledHeldVersion` | Covered: other marks and the note exist |
+| `when-presence.Record.held_set`, `when-set.HoldRecord.Record.held_set`, `invariant.Record.HeldBelongsToQueue`, `invariant.Record.HeldBelongsToOpenSet` | Covered: `ack` takes a held set and a key, so a test sees which set holds a record |
+| `invariant.Record.RecordRankInRange` | Uncovered. `T93` counted it as covered, but no test can break it, as `T94` said of `HeldRankInRange` |
+
+  `record-queue-py` obligations that earlier tickets left for this one, outside the counts above:
+
+| Obligation | Now |
+| --- | --- |
+| `entity-fields.HeldRecord`, `surface-provides.HeldRecordAccess`, `entity-fields.Ended`, `rule-success.PyPublish` | Covered |
+| `rule-success.OnCoreEndedWithoutCallback` | Part needs `T99` (a block's ending); dead letters are tested |
+| `surface-provides.PyHeldSetAccess` | Part needs `T99` (`EnterBlock`, `ExitBlock`); `Ack` and `Nack` are tested |
+
+- **Verification output:** at `92b566b`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check-specs` | 0 | "all waivers and config references verified" |
+| `just test` | 0 | "47 tests run: 47 passed, 0 skipped", and the doc tests passed |
+| `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just py-lint` | 0 | "12 files already formatted" |
+| `just py-typecheck` | 0 | "All checks passed!" |
+| `just py-test` | 0 | "80 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.28%, floor 90% |
+
+  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 65
+  mutants, 18 caught, 46 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
+  tool does not run `pytest`, where 8 tests fail on that change.
+
 - **Review record:**
+  - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
+    requests, which replaces the pickup rule in §11. The maintainer also ruled that each ticket
+    gets three adversarial rounds by both reviewers, which replaces the single checkpoint and the
+    two-round limit in §14, and that the reviewers are Codex plus whichever of Neon and Opus did
+    not build. The same day the maintainer accepted "part needs" a named later ticket and "no
+    caller sees `opening`" as reasons for an uncovered obligation, and ruled that a Python rank is
+    a real `int`.
+  - Builder: Claude Code, Claude Opus 5.6. Reviewers: Codex CLI with Sol (`gpt-6.2-sol`, high),
+    and Antigravity CLI with Gemini Neon (xhigh). Triage: a separate Claude Opus 5.6 session
+    that neither wrote nor reviewed the change.
+  - Round 1, correctness, at `974a315` (`ai_tmp/review/T97-1/verdicts.md`): 10 findings: 7 valid, 2
+    partly valid, 1 rejected. Valid, and high: a collection just after a native mark could release
+    the set and leave a consumed record reading as unsettled. Valid: a panic in a payload's `Drop`
+    lost other held records; an object that passes for a `str` got `HeldSetEnded`, not `TypeError`;
+    and four faults that no test caught. Partly valid: the same stale mark, joined to a case that
+    needs a `sys.setprofile` callback; and the gap in `held.pull()`, recorded only. Rejected, with
+    both reviewers agreeing: an empty result cached by such a callback in `release`. Fixed in
+    `d59f4b7` and `34d1456`. The finders checked the fixes of the high one and of the panic.
+  - Round 2, architecture and simplicity, at `34d1456` (`ai_tmp/review/T97-2/verdicts.md`): 5
+    proposals, 2 accepted: `_Hold`, because a kept record kept its whole batch alive, and one table
+    for the mark rules in the Python model. Rejected, with both reviewers agreeing: one state field
+    without `_Hold`, which leaves that fault; detaching each record at release, which is longer; and
+    an unstable sort in `end`, which `T95` had turned down. Fixed in `fba5475` and `721fcba`.
+  - Round 3, every line justifies its existence, at `ad9eb98` (`ai_tmp/review/T97-3/verdicts.md`):
+    ledgers of 297 rows (Sol) and 132 rows (Neon), each covering all 17 files. 10 findings: 7 valid,
+    2 partly valid, 1 rejected. Valid: `ad9eb98` had cut Python tests of a conflict and of a first
+    note of `None` that this ticket asks for; the rest are wording and small checks. Partly valid:
+    a check of the replaced waiting version was added, but not a Python copy of the six-fate test;
+    and the changelog was corrected without a full list of refusals. Rejected, with the other
+    reviewer agreeing: `expect` in the Rust model, which clippy denies. Fixed in `b577072` and
+    `92b566b`.
 - **Open points:**
+  - `T98` and `T99` name `_native.end()`, which is now `_native.end(rows)`. `HeldSet.release` keeps
+    the rows, flat and in core order, in a local that `T98` can deliver from.
+  - A record kept after a release still keeps the marks of its whole set: the marked keys, with no
+    payload and no note.
+  - The finalizer tests rely on when CPython runs its collector. The release, mark and pull tests
+    also passed on Python 3.15.0 at `fba5475`. A free-threaded build was not tried.
+  - `T99` must reconcile the two Python rows above.
