@@ -1,7 +1,7 @@
 ---
 id: T99
 title: "Manage holds with Python with blocks and complete block-error delivery"
-status: todo
+status: done
 depends_on: [T97, T98]
 parallel_with: []
 branch: ticket/t99-record-queue-with-blocks
@@ -174,9 +174,150 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-- **Baseline:**
+Quoted outputs are from commit `abbf88f`, the last change to code, tests and docs, unless a line
+names another commit. The commit after it changes only this ticket.
+
+- **Baseline:** `just check` at `f5a5fb2`, before any edit: "All checks passed and the worktree is
+  unchanged."; "94 passed" in the Python tests.
 - **Implementation summary:**
-- **Obligation reconciliation (full `record-queue-py`):**
-- **Verification output:**
+  - `HeldSet.__enter__` returns the set. `HeldSet.__exit__` ends it through the same private `_end`
+    as `release()`, so an ended set is never ended again and `on_shed` is not called again.
+  - If the block raised an `Exception`, `OnShedFailed` is raised from it. If it raised a stop, that
+    stop comes out with a note. Python itself chains a callback's stop over the block's error.
+  - Under a block's stop, `_deliver` only counts the failures and builds no `OnShedFailed`.
+  - `_deliver` and `__exit__` each drop one local on the way out. This breaks two reference cycles
+    that kept shed payloads alive until the collector ran. The first is an open point of `T98`, now
+    closed.
+  - Lines 72 and 115 of this ticket now name `_native.end(rows)`, the form that `T97` gave it.
+  - No Rust file and no specification changed.
+- **Team decisions, not the maintainer's:**
+  - A callback error can be impossible to format, for example a `SyntaxError` with a line number of
+    5,000 digits. Building `OnShedFailed` then fails, and at first that failure replaced a block's
+    own stop. `DeliveryFailedUnderBlockStop` asks for the stop, so this row counts and does not
+    format. `T98`'s formatter is unchanged.
+  - `__exit__` tests `issubclass(type(exc), Exception)`, where this ticket says
+    `isinstance(exc, Exception)`. `isinstance` can run the exception's own `__class__` property, and if that raises,
+    the set never ends. `ExitWithBlockOpen` ends it whatever the block raised. The two tests agree
+    for every ordinary exception. No test covers it, because no real exception class does this.
+  - A stop that refuses its note still comes out, without the note, as in `T98`. Only an `Exception`
+    from adding the note is suppressed. Suppressing more would also hide a real Ctrl-C.
+- **Obligation reconciliation (full `record-queue-py`):** 208 obligations, 155 covered, 53
+  uncovered, from `just plan-spec record-queue-py` and the notes of `T93` to `T98`. None waits for a
+  later ticket. This ticket's constructs: 30 obligations, 28 covered, 2 uncovered.
+  - The ticket allows two kinds of reason: the guard restates an invariant, and the surface names no
+    actor. The maintainer accepted "no caller sees `opening`". The team chose two more in `T94` to
+    `T98`: the storage cannot express a breach or has no such field, and the guard repeats the
+    selection of the only rules or surface that reach it.
+  - `ContainerInspection`, `OnShedReentrancy`, `PythonTypeNames`, `ExceptionHierarchy`,
+    `CallResultMapping`, `HeldSetInspection` and the black boxes have no planned obligation. Tests
+    cover what they promise.
+  - The generated runs reach no `with` exit whose callback fails or stops. The explicit traces reach
+    every row.
+  - `weed` on `record-queue-py`, done by reading: two divergences are left, and both need a very odd
+    exception. A stop can refuse its note, and an error that cannot be formatted can replace
+    `OnShedFailed`, which is the first open point below.
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `when-presence.PyQueue.inner`, `transition-rejected.PyQueue.status`, `transition-terminal.PyQueue.status`, `invariant.PyQueue.OpeningHasNoHolds`, `rule-failure.OpenQueue.1`, `rule-failure.BindCoreQueue.1`, `rule-failure.BindCoreQueue.2`, `rule-failure.PyContains.1`, `rule-failure.PyPublish.1`, `rule-failure.RefusePublishBrokenKey.1`, `rule-failure.RefusePublishRankOutOfRange.1`, `rule-failure.OnPublishWithoutCallback.1`, `rule-failure.OnPublishWithoutCallback.2`, `rule-failure.OnPublishStartsDelivery.1`, `rule-failure.OnPublishStartsDelivery.2`, `rule-failure.PyPull.1`, `rule-failure.WrapOpenedHeldSet.1`, `rule-failure.WrapOpenedHeldSet.2`, `rule-failure.WrapEmptyPull.1`, `rule-failure.WrapEmptyPull.2` | No caller sees `opening` |
+| `invariant.PyHeldSet.CoreQueueMatches` | The storage cannot express a breach: `HeldSet` has no `inner` field |
+| `entity-optional.PyHeldSet.inner` | `HeldSet` has no `inner` field, because the core is asked for its open held set |
+| `transition-rejected.Delivery.status` | The storage cannot express a breach: delivery runs inside one `_deliver` loop with no stored `Delivery` object |
+| `invariant.Delivery.PublishOrHold` | The storage cannot express a breach: `publish` and `release` are separate calls with no stored `Delivery` object |
+| `invariant.Delivery.PublishDeliveryHasNoBlock` | The storage cannot express a breach: `publish` has no `with`-block exit path |
+| `rule-failure.EmptyPullAnswer.2` | Guard repeats the selection in `WrapEmptyPull`: only it creates an ended set with no core set |
+| `rule-failure.PyPullMore.2`, `rule-failure.PyAck.2`, `rule-failure.PyNack.2`, `rule-failure.ReleaseOpenHeldSet.2`, `rule-failure.ExitWithBlockOpen.2` | Guard restates `OpenHasCoreHeldSet` |
+| `rule-failure.PyPullMore.3`, `rule-failure.PyAck.3`, `rule-failure.PyNack.3`, `rule-failure.ReleaseOpenHeldSet.3`, `rule-failure.ExitWithBlockOpen.3` | Guard restates `OpeningHasNoHolds` |
+| `rule-failure.OnPullMoreBatch.1` | Guard repeats the selection in `PyPullMore`, the only rule that reaches it |
+| `rule-failure.OnCoreMarked.1` | Guard restates `OnePyHeldSetPerCore` |
+| `rule-failure.OnCoreMarked.2`, `rule-failure.OnCoreMarked.3` | Guard restates `core/Marked`, which only a held record reaches |
+| `rule-failure.OnCoreMarked.4` | Guard restates `OpenRecordsMatchCore` (fails only in the middle of `held.pull()`, as T97 recorded) |
+| `rule-failure.OnCoreEndedWithoutCallback.1`, `rule-failure.OnCoreEndedWithoutCallback.2`, `rule-failure.OnCoreEndedStartsDelivery.1`, `rule-failure.OnCoreEndedStartsDelivery.2` | Guard repeats the selection in `ReleaseOpenHeldSet` and `ExitWithBlockOpen`, the only rules that reach it |
+| `rule-failure.CallbackStepReturns.1`, `rule-failure.CallbackStepRaisesError.1`, `rule-failure.CallbackStepRaisesStop.1` | Guard repeats the selection in `ShedCallback`, the only surface that reaches it |
+| `surface-actor.PyQueueCreation`, `surface-actor.PyQueueAccess`, `surface-actor.PyHeldSetAccess`, `surface-actor.HeldRecordAccess`, `surface-actor.ShedCallback` | Surface names no actor |
+
+  Obligations that `T94` to `T98` left for this ticket, all covered now and all in the counts above:
+
+| Obligation | Covered by |
+| --- | --- |
+| `entity-fields.PyHeldSet` | `test_release::test_release_example`, `test_model::test_every_with_block_rule_fires` |
+| `entity-fields.Delivery` | `test_model::test_every_delivery_rule_fires`, `test_model::test_every_with_block_rule_fires` |
+| `enum-comparable.CallResult` | `test_model::test_every_with_block_rule_fires`, `test_with::test_outcome_matrix_all_callbacks_return` |
+| `surface-provides.PyHeldSetAccess` | `test_pull::test_pull_more_example`, `test_mark::test_ack_and_nack_example`, `test_release::test_release_example`, `test_with::test_with_block_example`, `test_model::test_every_with_block_rule_fires` |
+| `rule-success.WrapOpenedHeldSet` | `test_pull::test_pull_and_defer_example`, `test_release::test_release_example`, `test_model::test_every_with_block_rule_fires` |
+| `rule-entity-creation.WrapOpenedHeldSet.1` | `test_pull::test_pull_and_defer_example`, `test_release::test_release_example`, `test_model::test_every_with_block_rule_fires` |
+| `rule-success.WrapEmptyPull` | `test_release::test_an_empty_pull_is_already_ended`, `test_with::test_already_ended_hold_exits_without_ending_again` |
+| `rule-entity-creation.WrapEmptyPull.1` | `test_release::test_an_empty_pull_is_already_ended`, `test_with::test_already_ended_hold_exits_without_ending_again` |
+| `rule-success.ReleaseOpenHeldSet` | `test_release::test_release_example`, `test_model::test_every_delivery_rule_fires` |
+| `rule-success.OnCoreEndedWithoutCallback` | `test_release::test_release_example`, `test_with::test_open_hold_exits_without_delivery`, `test_model::test_every_with_block_rule_fires` |
+| `rule-success.OnCoreEndedStartsDelivery` | `test_on_shed::test_on_shed_example`, `test_with::test_with_block_example`, `test_model::test_every_with_block_rule_fires` |
+| `rule-entity-creation.OnCoreEndedStartsDelivery.1` | `test_on_shed::test_release_commits_and_caches_ended_before_first_on_shed_call`, `test_model::test_every_with_block_rule_fires` |
+| `rule-failure.DeliveryClean.2` | `test_with::test_outcome_matrix_all_callbacks_return`, `test_model::test_every_with_block_rule_fires` |
+| `rule-failure.DeliveryFailedNoBlockError.2` | `test_with::test_outcome_matrix_callback_errors_without_block_stop`, `test_with::test_outcome_matrix_callback_errors_under_block_stop`, `test_model::test_every_with_block_rule_fires` |
+| `rule-failure.DeliveryStoppedNoBlockError.1` | `test_with::test_outcome_matrix_callback_stop_skips_tail`, `test_model::test_every_with_block_rule_fires` |
+
+- **Verification output:** at `abbf88f`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just py-lint` | 0 | "All checks passed!", "15 files already formatted" |
+| `just py-typecheck` | 0 | "All checks passed!" |
+| `just py-test` | 0 | "151 passed" |
+| `just check-specs`, in the gate | 0 | "all waivers and config references verified" |
+| `just test`, in the gate | 0 | "47 tests run: 47 passed, 0 skipped" |
+| `just public-api`, in the gate | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.28%, floor 90% |
+
 - **Review record:**
-- **Open points:**
+  - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull requests,
+    which replaces the pickup rule in §11. The maintainer also ruled that each ticket gets three
+    adversarial rounds by both reviewers, which replaces the single checkpoint and the two-round
+    limit in §14, and that the reviewers are Codex plus whichever of Neon and Opus did not build.
+    The same day the maintainer accepted "part needs" a named later ticket and "no caller sees
+    `opening`" as reasons for an uncovered obligation, and ruled that a Python rank is a real `int`.
+  - Builder: Antigravity CLI with Gemini Neon (xhigh). Reviewers: Codex CLI with Sol (`gpt-6.2-sol`,
+    high), and Claude Code with Claude Opus 5.6 (high). Triage: a separate Claude Opus 5.6 session
+    that neither wrote nor reviewed the change. It also made the commits, because the builder's
+    sandbox cannot.
+  - Round 1, correctness, at `3435c87` (`ai_tmp/review/T99-1/verdicts.md`): 7 findings: 4 valid, 2
+    partly valid, 1 rejected. Valid: a callback that re-raises the block's own exception left a
+    payload cycle, rated high; the model had no release inside a block; the count in a note was
+    tested only with 2; and no test had `OnShedFailed` as the block's own exception. Partly valid:
+    gaps in the checks of types, earlier notes and causes, and four obligations that are covered
+    after all. Rejected: suppressing every exception while a note is added, because that hides a
+    real Ctrl-C. Fixed in `a0db09a`, and both reviewers confirmed the high one.
+  - Round 2, architecture and simplicity, at `a0db09a` (`ai_tmp/review/T99-2/verdicts.md`): 6
+    proposals: 5 accepted, 1 rejected. Accepted: one path through the model's `with` exit; the
+    outcomes as one table; one payload lifetime test; shared test helpers in `tests/shed_cases.py`;
+    and an exact type check in the test of a real failed release. Rejected: `object` as the type of
+    the two arguments that `__exit__` ignores. One function for all seven outcomes was built and was
+    longer. Applied in `c315f4a`.
+  - Round 3, every line justifies its existence, at `c315f4a` (`ai_tmp/review/T99-3/verdicts.md`):
+    two ledgers, each covering all 8 files. 17 points: 14 accepted, 3 rejected. Accepted: the
+    block's stop that a formatting failure replaced, two test gaps, and 11 cuts or clearer wordings.
+    Rejected, because a mutation then passed: comparing only direct base classes, and dropping one
+    earlier cause and two rows of the lifetime test. Applied in `044c859`. Both reviewers then
+    checked that commit, confirmed the fix, and Sol found two regressions in it. Accepted: a stop
+    whose `__class__` cannot be read left the hold open. Rejected: a finalizer on a queue that the
+    caller dropped can run before the note is added. Fixed in `abbf88f`, which the triage session
+    checked.
+- **Open points of the series, `T93` to `T99`:**
+  - In the two rows that raise `OnShedFailed`, a callback error that cannot be formatted still
+    replaces it. `T98`'s ticket rules out a `try` there, but the specification makes no exception.
+  - A copy made with `copy.copy`, or a `HeldSet(...)` built by hand, is unsupported and has no
+    guard. If copies should be refused, the specification must say so first, for `HeldSet` and
+    `RecordQueue` (`T95`).
+  - A record kept after a release still keeps the marked keys of its whole set, with no payload and
+    no note (`T97`).
+  - A finalizer that runs in the middle of `held.pull()` can mark a key before the set lists its
+    record (`T97`).
+  - The finalizer and lifetime tests rely on how CPython frees objects. This ticket was run only on
+    Python 3.14; `T97`'s release, mark and pull tests also passed on 3.15.0. A free-threaded build
+    was not tried.
+  - `just coverage` does not count what `pytest` runs, so some Rust bridge tests repeat Python ones
+    (`T93`).
+  - A pull with a limit below 1 still scans and sorts the whole queue (`T96`).
+  - The fix of the Rust model for a 32-bit target was not run on one (`T96`).
+  - The `_` arms for unknown core variants are untested, because no such variant exists (`T93`).
+  - Several tests in `test_model.py` compare their steps and rules in the same way. One helper would
+    shorten them.
