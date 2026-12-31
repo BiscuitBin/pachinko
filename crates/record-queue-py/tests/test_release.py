@@ -77,6 +77,24 @@ def test_code_run_by_what_a_release_frees_sees_the_final_result() -> None:
     assert record() is None and seen == [(ended, 0, 1), (ended, 0, 1), (ended, 0, None)]
 
 
+def test_a_record_kept_after_a_release_keeps_no_other_payload_or_note() -> None:
+    class Object:
+        pass
+
+    payload, note = Object(), Object()
+    others = weakref.ref(payload), weakref.ref(note)
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    q.publish("kept", rank=1, payload=None)
+    q.publish("other", rank=1, payload=payload)
+    held = q.pull()
+    kept = next(iter(held))
+    held.nack("other", note=note)
+    held.release()
+    del q, held, payload, note
+    gc.collect()
+    assert kept.key == "kept" and [other() for other in others] == [None, None]
+
+
 class Garbage:
     """An object that only the collector frees, which then runs `finalizer`."""
 

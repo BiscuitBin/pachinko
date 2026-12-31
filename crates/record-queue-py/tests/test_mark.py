@@ -1,5 +1,6 @@
 """Marking held records with an ack or a nack."""
 
+import gc
 from collections.abc import Callable
 from typing import Any
 from unittest.mock import Mock
@@ -125,6 +126,13 @@ def test_a_mark_shows_on_the_one_record_that_every_pull_and_loop_gives() -> None
             call()
         assert refusal.value.args == ("queued",)
     assert again.mark is rq.Mark.UNSETTLED
+
+
+def test_a_record_of_an_open_set_keeps_its_queue() -> None:
+    record = list(holding()[1])[-1]
+    gc.collect()
+    record.ack()
+    assert record.mark is rq.Mark.ACKED
 
 
 def test_a_key_is_compared_as_a_str_whatever_its_class_does() -> None:

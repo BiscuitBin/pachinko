@@ -27,6 +27,36 @@ def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed
     return Shed(key, rank, payload, ShedReason(reason), note)
 
 
+class _Hold[T]:
+    """What a held set shares with its records. A kept record keeps this alive, but not the set."""
+
+    def __init__(self, queue: RecordQueue[T] | None) -> None:
+        # The queue while the set is open.
+        self.queue = queue
+        # The mark of each key that has one. A finalizer can mark a key that `pull` has held, but
+        # has not built a record for yet.
+        self.marks: dict[str, Mark] = {}
+
+    def mark(self, key: str, mark: Mark, note: object = None) -> None:
+        # A plain copy, because a subclass of `str` can hash differently. It is made first, because
+        # it refuses any other type, and because a finalizer that runs in it can end the set.
+        key = str.__str__(key)
+        queue = self.queue
+        if queue is None:
+            raise HeldSetEnded(key)
+        try:
+            if mark is Mark.ACKED:
+                queue._native.ack(key)
+            else:
+                queue._native.nack(key, note)
+        except UnicodeEncodeError:
+            # No record has a key that holds a lone surrogate.
+            raise RecordNotHeld(key) from None
+        except _NativeRefusal as refusal:
+            raise _REFUSALS[refusal.args[0]](key) from None
+        self.marks[key] = mark
+
+
 class HeldRecord[T]:
     """One held record, at the rank and payload it was handed out with.
 
@@ -34,7 +64,7 @@ class HeldRecord[T]:
     """
 
     def __init__(self, held_set: HeldSet[T], key: str, rank: int, payload: T) -> None:
-        self._held_set = held_set
+        self._hold = held_set._hold
         self._key = key
         self._rank = rank
         self._payload = payload
@@ -53,15 +83,15 @@ class HeldRecord[T]:
 
     @property
     def mark(self) -> Mark:
-        return self._held_set._marks.get(self._key, Mark.UNSETTLED)
+        return self._hold.marks.get(self._key, Mark.UNSETTLED)
 
     def ack(self) -> None:
         """Ack this record, as `HeldSet.ack` does."""
-        self._held_set.ack(self._key)
+        self._hold.mark(self._key, Mark.ACKED)
 
     def nack(self, *, note: object = None) -> None:
         """Nack this record, as `HeldSet.nack` does."""
-        self._held_set.nack(self._key, note=note)
+        self._hold.mark(self._key, Mark.NACKED, note)
 
 
 class HeldSet[T]:
@@ -72,15 +102,10 @@ class HeldSet[T]:
     """
 
     def __init__(self, queue: RecordQueue[T], rows: list[tuple[str, int, T]]) -> None:
+        self._hold = _Hold(queue if rows else None)
         self._records = [HeldRecord(self, *row) for row in rows]
-        # The mark of each key that has one. A finalizer can mark a key that `pull` has held, but
-        # has not built a record for yet.
-        self._marks: dict[str, Mark] = {}
-        # The queue while the set is open.
-        self._queue: RecordQueue[T] | None = queue if rows else None
-        # What the end shed, in order, and the result that `ended` builds from it.
-        self._shed: list[tuple[str, int, T, str, object]] = []
-        self._ended: Ended[T] | None = None
+        # The rows that the end shed, until `ended` is first read, and then the result.
+        self._result: list[tuple[str, int, T, str, object]] | Ended[T] = Ended((), ())
 
     def pull(self, limit: int | None = None) -> list[HeldRecord[T]]:
         """Hold up to `limit` more queued records, or all of them, oldest first; return only those.
@@ -88,7 +113,7 @@ class HeldSet[T]:
         If that is no record, the list is empty and the set stays open. Raises `HeldSetEnded` if
         the set has ended.
         """
-        queue = self._queue
+        queue = self._hold.queue
         if queue is None:
             raise HeldSetEnded
         # Arrivals only rise, so the new records go after those held now. A finalizer that runs
@@ -105,7 +130,7 @@ class HeldSet[T]:
         Acking it again changes nothing. Raises `HeldSetEnded` if the set has ended, `RecordNotHeld`
         if it does not hold `key`, and `MarkConflict` if the record is nacked.
         """
-        self._mark(key, Mark.ACKED)
+        self._hold.mark(key, Mark.ACKED)
 
     def nack(self, key: str, *, note: object = None) -> None:
         """Nack the held record of `key`, so that its version is shed when the set ends.
@@ -114,26 +139,7 @@ class HeldSet[T]:
         stands, even if it was `None`. Raises `HeldSetEnded` if the set has ended, `RecordNotHeld`
         if it does not hold `key`, and `MarkConflict` if the record is acked.
         """
-        self._mark(key, Mark.NACKED, note)
-
-    def _mark(self, key: str, mark: Mark, note: object = None) -> None:
-        # A plain copy, because a subclass of `str` can hash differently. It is made first, because
-        # it refuses any other type, and because a finalizer that runs in it can end the set.
-        key = str.__str__(key)
-        queue = self._queue
-        if queue is None:
-            raise HeldSetEnded(key)
-        try:
-            if mark is Mark.ACKED:
-                queue._native.ack(key)
-            else:
-                queue._native.nack(key, note)
-        except UnicodeEncodeError:
-            # No record has a key that holds a lone surrogate.
-            raise RecordNotHeld(key) from None
-        except _NativeRefusal as refusal:
-            raise _REFUSALS[refusal.args[0]](key) from None
-        self._marks[key] = mark
+        self._hold.mark(key, Mark.NACKED, note)
 
     def release(self) -> Ended[T]:
         """End the set, and return the versions this sheds.
@@ -143,31 +149,35 @@ class HeldSet[T]:
         the old place behind an unsettled version, and where it arrived behind a marked one.
         Releasing an ended set changes nothing and returns the same result again.
         """
-        queue = self._queue
+        queue = self._hold.queue
         if queue is not None:
             # A finalizer can look at this set as soon as the native call returns, or when a record
             # is freed. So the set ends first, the native call stores the result in it, and
             # `records` keeps each payload until then.
-            records, self._records = self._records, []
-            self._queue = queue._held = None
-            queue._native.end(self._shed)
+            rows: list[tuple[str, int, T, str, object]] = []
+            records, self._records, self._result = self._records, [], rows
+            self._hold.queue = queue._held = None
+            queue._native.end(rows)
             del records
         return self.ended
 
     @property
     def ended(self) -> Ended[T]:
         """What `release` returned. Raises `HeldSetOpen` if the set is still open."""
-        if self._queue is not None:
+        if self._hold.queue is not None:
             raise HeldSetOpen
-        if self._ended is None:
-            shed = [_shed(*row) for row in self._shed]
-            ended = Ended(
-                tuple(version for version in shed if version.reason is ShedReason.NACKED),
-                tuple(version for version in shed if version.reason is ShedReason.SUPERSEDED),
-            )
-            # A finalizer that ran meanwhile may have read it, and that one stands.
-            self._ended = self._ended or ended
-        return self._ended
+        rows = self._result
+        if isinstance(rows, Ended):
+            return rows
+        shed = [_shed(*row) for row in rows]
+        ended = Ended(
+            tuple(version for version in shed if version.reason is ShedReason.NACKED),
+            tuple(version for version in shed if version.reason is ShedReason.SUPERSEDED),
+        )
+        # A finalizer that ran meanwhile may have read the result, and that one stands.
+        if self._result is rows:
+            self._result = ended
+        return self.ended
 
     def __len__(self) -> int:
         return len(self._records)
