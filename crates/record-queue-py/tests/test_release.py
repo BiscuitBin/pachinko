@@ -59,13 +59,16 @@ def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None
         __del__ = look
 
     q: rq.RecordQueue[object] = rq.RecordQueue()
-    q.publish("a", rank=1, payload=None)
-    q.publish("b", rank=1, payload=Payload())
-    held = q.pull(1)
+    q.publish("acked", rank=1, payload=Payload())
+    q.publish("unsettled", rank=1, payload=None)
+    q.publish("queued", rank=1, payload=Payload())
+    held = q.pull(2)
+    held.ack("acked")
     record = weakref.ref(next(iter(held)), look)
     del q
     held.release()
-    assert record() is None and seen == [(rq.Ended((), ()), 0)] * 2
+    # The record, the payload it consumed, and the payload that goes with the queue.
+    assert record() is None and seen == [(rq.Ended((), ()), 0)] * 3
 
 
 # The first collection runs as the queue ends the set, and the second as its result is built.
@@ -83,10 +86,11 @@ def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: 
                 Garbage(self.collection - 1)
                 return
             seen.extend([q.held, len(held), q.pull(1)])
-            try:
-                held.pull()
-            except rq.HeldSetEnded as refusal:
-                seen.append(refusal.args)
+            for call in (held.pull, lambda: held.ack("0"), lambda: held.nack("0")):
+                try:
+                    call()
+                except rq.HeldSetEnded as refusal:
+                    seen.append(refusal.args)
             seen.extend([held.release(), held.ended])
 
     q: rq.RecordQueue[None] = rq.RecordQueue()
@@ -106,12 +110,13 @@ def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: 
     ended = held.release()
     assert due and len(ended.superseded) == count
 
-    was_held, length, later, refused, *results = seen
-    assert (was_held, length, refused) == (None, 0, ())
-    assert len(results) == 2 and all(result is ended for result in results)
+    was_held, length, later, *refused, first, second = seen
+    assert (was_held, length, refused) == (None, 0, [(), ("0",), ("0",)])
+    assert first is second is ended
     # The later hold is still open.
     assert isinstance(later, rq.HeldSet)
-    assert q.held is later and [record.key for record in later] == ["0"]
+    assert q.held is later
+    assert [(record.key, record.mark) for record in later] == [("0", rq.Mark.UNSETTLED)]
     assert later.release() == rq.Ended((), ())
 
 

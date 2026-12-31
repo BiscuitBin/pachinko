@@ -41,7 +41,24 @@ class Release:
     back: int
 
 
-type Step = Publish | Pull | PullMore | Release
+@dataclass(frozen=True)
+class Ack:
+    """An ack of a key in a held set, counted in the same way."""
+
+    back: int
+    key: str
+
+
+@dataclass(frozen=True)
+class Nack:
+    """A nack. Its note is the index of the step, or `None`."""
+
+    back: int
+    key: str
+    noted: bool
+
+
+type Step = Publish | Pull | PullMore | Release | Ack | Nack
 type View = tuple[str, int, int, rq.Mark]
 
 
@@ -64,13 +81,19 @@ class Record:
     position: int
     held: tuple[int, int] | None = None
     """The held rank and payload."""
-    deferred: bool = False
+    mark: rq.Mark = rq.Mark.UNSETTLED
+    note: int | None = None
+    deferred_position: int | None = None
 
 
 def only_rule(rules: dict[str, bool]) -> str:
     """Return the one rule whose `requires` clauses all hold."""
     [rule] = [rule for rule, holds in rules.items() if holds]
     return rule
+
+
+def is_utf8(key: str) -> bool:
+    return not any("\ud800" <= char <= "\udfff" for char in key)
 
 
 def view(record: rq.HeldRecord[int]) -> View:
@@ -85,6 +108,8 @@ class Model:
         self.records: dict[str, Record] = {}
         self.next_arrival = 0
         self.sets = [Set(self.queue.pull(), [], [], rq.Ended((), ()))]
+        self.freed: list[str] = []
+        """The `Freed` rules that fired, in order."""
 
     def open_set(self) -> Set | None:
         return next((held for held in self.sets if held.result is None), None)
@@ -104,11 +129,13 @@ class Model:
             answer = UnicodeEncodeError
         except rq.Refusal as refusal:
             answer = type(refusal), refusal.args
-        utf8 = not any("\ud800" <= char <= "\udfff" for char in key)
+        utf8 = is_utf8(key)
         valid = utf8 and RANK_MIN <= rank <= RANK_MAX
         record = self.records.get(key)
         higher = valid and record is not None and rank > record.rank
-        nothing_deferred = record is not None and record.held is not None and not record.deferred
+        nothing_deferred = (
+            record is not None and record.held is not None and record.deferred_position is None
+        )
         rule = only_rule(
             {
                 "RefusePublishBrokenKey": not utf8,
@@ -139,7 +166,8 @@ class Model:
                 record.rank, record.payload = rank, payload
                 expected = rq.Published(rq.Outcome.SUPERSEDED, shed)
             case "DeferBehindHeldVersion", Record():
-                record.rank, record.payload, record.deferred = rank, payload, True
+                record.rank, record.payload = rank, payload
+                record.deferred_position = self.next_arrival
                 expected = rq.Published(rq.Outcome.SUPERSEDED, None)
             case _:
                 assert rule == "DropStalePublish"
@@ -202,9 +230,51 @@ class Model:
         assert [view(record) for record in answer] == self.hold(limit)
         # Every held record is in this set, and stands by its position, whichever pull held it.
         records = {record.key: record for record in [*held.records, *answer]}
-        in_order = [(key, record.held) for key, record in self.in_order() if record.held]
-        held.records = [records[key] for key, _ in in_order]
-        held.views = [(key, *version, rq.Mark.UNSETTLED) for key, version in in_order]
+        held.views = self.held_views()
+        held.records = [records[key] for key, *_ in held.views]
+        return rule
+
+    def held_views(self) -> list[View]:
+        """Return a view of each held record, in order."""
+        records = self.in_order()
+        return [(key, *record.held, record.mark) for key, record in records if record.held]
+
+    def mark(self, call: str, back: int, key: str, note: int | None = None) -> str:
+        """Ack or nack a key, check the answer, and return the rule that fired."""
+        held = self.set(back)
+        new, other = rq.Mark.ACKED, rq.Mark.NACKED
+        try:
+            if call == "Ack":
+                answer: object = held.handle.ack(key)
+            else:
+                new, other = other, new
+                answer = held.handle.nack(key, note=note)
+        except rq.Refusal as refusal:
+            answer = type(refusal), refusal.args
+        record = self.records.get(key)
+        delegated = held.result is None and is_utf8(key)
+        # The record's mark, if the core is asked and holds it.
+        mark = record.mark if delegated and record is not None and record.held else None
+        rule = only_rule(
+            {
+                f"Refuse{call}Ended": held.result is not None,
+                f"Refuse{call}BrokenKey": held.result is None and not is_utf8(key),
+                f"{call}MarksRecord": mark is rq.Mark.UNSETTLED,
+                f"{call}Repeats": mark is new,
+                f"Refuse{call}NotHeld": delegated and mark is None,
+                f"Refuse{call}MarkConflict": mark is other,
+            }
+        )
+        if rule == f"{call}MarksRecord" and record is not None:
+            record.mark, record.note = new, note
+            held.views = self.held_views()
+        refusals = {
+            f"Refuse{call}Ended": rq.HeldSetEnded,
+            f"Refuse{call}BrokenKey": rq.RecordNotHeld,
+            f"Refuse{call}NotHeld": rq.RecordNotHeld,
+            f"Refuse{call}MarkConflict": rq.MarkConflict,
+        }
+        assert answer == ((refusals[rule], (key,)) if rule in refusals else None)
         return rule
 
     def release(self, back: int) -> str:
@@ -218,18 +288,43 @@ class Model:
             }
         )
         if rule == "ReleaseOpenHeldSet":
-            held.result = rq.Ended((), tuple(self.free()))
+            held.result = self.free()
         assert answer == held.result
         return rule
 
-    def free(self) -> list[rq.Shed[int]]:
-        """Queue the held records again, and return the versions that shed, in order."""
-        shed = []
+    def free(self) -> rq.Ended[int]:
+        """Take the `Freed` rule of each held record, in order, and return what they shed."""
+        dead_letters, superseded = [], []
         for key, record in self.in_order():
-            if record.held is not None and record.deferred:
-                shed.append(rq.Shed(key, *record.held, rq.ShedReason.SUPERSEDED, None))
-            record.held, record.deferred = None, False
-        return shed
+            if record.held is None:
+                continue
+            unsettled = record.mark is rq.Mark.UNSETTLED
+            acked = record.mark is rq.Mark.ACKED
+            nacked = record.mark is rq.Mark.NACKED
+            deferred = record.deferred_position is not None
+            rule = only_rule(
+                {
+                    "RequeueUnsettledRecord": unsettled and not deferred,
+                    "SupersedeUnsettledHeldVersion": unsettled and deferred,
+                    "ConsumeAckedRecord": acked and not deferred,
+                    "ConsumeAckedVersionQueueDeferred": acked and deferred,
+                    "DeadLetterNackedRecord": nacked and not deferred,
+                    "DeadLetterNackedVersionQueueDeferred": nacked and deferred,
+                }
+            )
+            self.freed.append(rule)
+            if rule == "SupersedeUnsettledHeldVersion":
+                superseded.append(rq.Shed(key, *record.held, rq.ShedReason.SUPERSEDED, None))
+            if rule.startswith("DeadLetter"):
+                dead_letters.append(rq.Shed(key, *record.held, rq.ShedReason.NACKED, record.note))
+            if rule in ("ConsumeAckedRecord", "DeadLetterNackedRecord"):
+                del self.records[key]
+                continue
+            position = record.position
+            if rule.endswith("QueueDeferred") and record.deferred_position is not None:
+                position = record.deferred_position
+            self.records[key] = Record(record.rank, record.payload, position)
+        return rq.Ended(tuple(dead_letters), tuple(superseded))
 
     def check(self) -> None:
         """Check what the queue and every held set so far show."""
@@ -262,8 +357,11 @@ class Model:
             self.publish(key, RANK_MAX, -1)
 
 
-def run(steps: list[Step]) -> list[str]:
-    """Take each step, check its answer and the queue after it, and return the rules that fired."""
+def run(steps: list[Step]) -> tuple[list[str], list[str]]:
+    """Take each step, and check its answer and the queue after it.
+
+    Return the rule that each step fired, and then the `Freed` rules that the releases fired.
+    """
     model = Model()
     fired = []
     for payload, step in enumerate(steps):
@@ -276,9 +374,13 @@ def run(steps: list[Step]) -> list[str]:
                 fired.append(model.pull_more(back, limit))
             case Release(back):
                 fired.append(model.release(back))
+            case Ack(back, key):
+                fired.append(model.mark("Ack", back, key))
+            case Nack(back, key, noted):
+                fired.append(model.mark("Nack", back, key, payload if noted else None))
         model.check()
     model.check_versions()
-    return fired
+    return fired, model.freed
 
 
 def test_every_rule_fires() -> None:
@@ -322,19 +424,68 @@ def test_every_rule_fires() -> None:
         (Publish("a", 5), "DeferBehindHeldVersion"),
         (Release(0), "ReleaseOpenHeldSet"),
     ]
-    assert run([step for step, _ in steps]) == [rule for _, rule in steps]
+    fired, _ = run([step for step, _ in steps])
+    assert fired == [rule for _, rule in steps]
 
 
+def test_every_rule_of_a_mark_and_of_a_held_version_fires() -> None:
+    steps: list[tuple[Step, str]] = [
+        *((Publish(key, 0), "PublishNewKey") for key in ("e\u0301", "a", "", "\u00e9")),
+        (Ack(0, "a"), "RefuseAckEnded"),
+        (Nack(0, "\ud800", True), "RefuseNackEnded"),
+        (Pull(3), "PullOpensHeldSet"),
+        (Ack(0, "\u00e9"), "RefuseAckNotHeld"),
+        (Nack(0, "\u00e9", True), "RefuseNackNotHeld"),
+        (Ack(0, "\ud800"), "RefuseAckBrokenKey"),
+        (Nack(0, "\ud800", True), "RefuseNackBrokenKey"),
+        (Ack(0, "a"), "AckMarksRecord"),
+        (Ack(0, "a"), "AckRepeats"),
+        (Nack(0, "a", True), "RefuseNackMarkConflict"),
+        (Nack(0, "e\u0301", True), "NackMarksRecord"),
+        (Nack(0, "e\u0301", True), "NackRepeats"),
+        (Ack(0, "e\u0301"), "RefuseAckMarkConflict"),
+        (PullMore(0, None), "PyPullMore"),
+        (Nack(0, "\u00e9", False), "NackMarksRecord"),
+        (Nack(0, "\u00e9", True), "NackRepeats"),
+        (Release(0), "ReleaseOpenHeldSet"),
+        (Ack(0, ""), "RefuseAckEnded"),
+        # Again, with a newer version of each key that arrives after the mark.
+        *((Publish(key, 0), "PublishNewKey") for key in ("e\u0301", "a")),
+        (Pull(None), "PullOpensHeldSet"),
+        (Nack(1, "", True), "RefuseNackEnded"),
+        (Ack(0, "a"), "AckMarksRecord"),
+        (Nack(0, "e\u0301", True), "NackMarksRecord"),
+        *((Publish(key, 1), "DeferBehindHeldVersion") for key in ("a", "e\u0301", "")),
+        (Publish("e\u0301", 2), "Supersede"),
+        (Release(0), "ReleaseOpenHeldSet"),
+    ]
+    fired, freed = run([step for step, _ in steps])
+    assert fired == [rule for _, rule in steps]
+    assert freed == [
+        "DeadLetterNackedRecord",
+        "ConsumeAckedRecord",
+        "RequeueUnsettledRecord",
+        "DeadLetterNackedRecord",
+        "SupersedeUnsettledHeldVersion",
+        "DeadLetterNackedVersionQueueDeferred",
+        "ConsumeAckedVersionQueueDeferred",
+    ]
+
+
+# The open set, if there is one, is 0 back.
+BACKS = st.sampled_from([0, 0, 1, 2])
 PUBLISHES = st.builds(Publish, st.sampled_from(KEYS), st.sampled_from(RANKS))
 PULLS = st.builds(Pull, st.sampled_from(LIMITS))
-PULL_MORES = st.builds(PullMore, st.integers(0, 2), st.sampled_from(LIMITS))
-RELEASES = st.builds(Release, st.integers(0, 2))
-STEPS = st.sampled_from([PUBLISHES] * 6 + [PULLS, PULL_MORES, RELEASES]).flatmap(
-    lambda steps: steps
-)
+PULL_MORES = st.builds(PullMore, BACKS, st.sampled_from(LIMITS))
+RELEASES = st.builds(Release, BACKS)
+ACKS = st.builds(Ack, BACKS, st.sampled_from(KEYS))
+NACKS = st.builds(Nack, BACKS, st.sampled_from(KEYS), st.booleans())
+STEPS = st.sampled_from(
+    [PUBLISHES] * 6 + [PULLS] * 2 + [PULL_MORES, RELEASES] + [ACKS, NACKS] * 3
+).flatmap(lambda steps: steps)
 
 
-# Without a minimum size most sequences are too short to release a set that sheds something.
-@given(st.lists(STEPS, min_size=16, max_size=32))
+# Shorter sequences seldom end a marked record that a newer version waits behind.
+@given(st.lists(STEPS, min_size=40, max_size=48))
 def test_any_sequence_follows_the_rules(steps: list[Step]) -> None:
     run(steps)

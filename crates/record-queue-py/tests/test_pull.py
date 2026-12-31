@@ -135,14 +135,18 @@ def test_a_further_pull_that_holds_nothing_keeps_the_set_open() -> None:
     assert q.held is held and len(held) == 2
 
 
-@pytest.mark.parametrize("releases", [True, False])
-def test_a_finalizer_can_release_or_pull_during_a_pull(releases: bool) -> None:
+@pytest.mark.parametrize("call", ["release", "pull", "ack"])
+def test_a_finalizer_can_use_the_set_during_a_pull(call: str) -> None:
     class Payload:
         def __init__(self) -> None:
             self.cycle = self
 
         def __del__(self) -> None:
-            held.release() if releases else held.pull()
+            if call == "ack":
+                # The pull holds this key, but has not built its record yet.
+                held.ack(keys[-2])
+            else:
+                getattr(held, call)()
 
     q: rq.RecordQueue[object] = rq.RecordQueue()
     # Enough records that the collector runs, and frees the payload, while they are pulled.
@@ -154,9 +158,12 @@ def test_a_finalizer_can_release_or_pull_during_a_pull(releases: bool) -> None:
     q.publish("0", rank=0, payload=Payload())
     assert q.held is held and len(held) == 1
     # This leaves one record for the finalizer to pull.
-    held.pull(len(keys) - 2)
-    assert q.held is (None if releases else held)
-    assert [record.key for record in held] == ([] if releases else keys)
+    records = held.pull(len(keys) - 2)
+    assert q.held is (None if call == "release" else held)
+    in_set = {"release": [], "pull": keys, "ack": keys[:-1]}[call]
+    assert [record.key for record in held] == in_set
+    marked = [record.key for record in records if record.mark is rq.Mark.ACKED]
+    assert marked == ([keys[-2]] if call == "ack" else [])
 
 
 def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:

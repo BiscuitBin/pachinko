@@ -98,21 +98,25 @@ def test_two_queues_share_no_records() -> None:
 def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
     assert rq.AlreadyHeld.__bases__ == rq.HeldSetOpen.__bases__ == (rq.Refusal,)
     assert rq.HeldSetEnded.__bases__ == (rq.Refusal,)
+    assert rq.RecordNotHeld.__bases__ == rq.MarkConflict.__bases__ == (rq.Refusal,)
     assert rq.RecordQueueError.__bases__ == (Exception,)
     assert rq.Refusal.__bases__ == (rq.RecordQueueError,)
     assert rq.EqualRank.__bases__ == rq.RankOutOfRange.__bases__ == (rq.Refusal,)
 
 
-@pytest.mark.parametrize("state", ["queued", "held", "deferred"])
-def test_a_queue_that_its_own_payload_references_is_collected(state: str) -> None:
+@pytest.mark.parametrize("state", ["queued", "held", "deferred", "noted"])
+def test_a_queue_that_its_own_payload_or_note_references_is_collected(state: str) -> None:
     class Payload:
-        queue: rq.RecordQueue[Payload]
+        queue: rq.RecordQueue[Payload | None]
 
     payload = Payload()
     payload.queue = rq.RecordQueue()
-    payload.queue.publish("k1", rank=1, payload=payload)
+    payload.queue.publish("k1", rank=1, payload=None if state == "noted" else payload)
     if state != "queued":
-        payload.queue.pull()
+        held = payload.queue.pull()
+        if state == "noted":
+            held.nack("k1", note=payload)
+        del held
     if state == "deferred":
         payload.queue.publish("k1", rank=2, payload=payload)
     collected = weakref.ref(payload)
@@ -121,16 +125,19 @@ def test_a_queue_that_its_own_payload_references_is_collected(state: str) -> Non
     assert collected() is None
 
 
-@pytest.mark.parametrize("state", ["queued", "held", "deferred"])
+@pytest.mark.parametrize("state", ["queued", "held", "deferred", "noted"])
 def test_a_cycle_that_only_the_native_queue_can_break_is_freed(state: str) -> None:
     marker = object()
     native: _NativeQueue[object] = _NativeQueue()
-    if state == "deferred":
+    if state in ("deferred", "noted"):
         native.publish("k1", 0, None)
         native.pull(None)
     # A tuple cannot drop what it holds, so the queue has to. A weak reference would not show
     # that, because it dies before the cycle is broken.
-    native.publish("k1", 1, (native, marker))
+    if state == "noted":
+        native.nack("k1", (native, marker))
+    else:
+        native.publish("k1", 1, (native, marker))
     if state == "held":
         native.pull(None)
     held = sys.getrefcount(marker)
