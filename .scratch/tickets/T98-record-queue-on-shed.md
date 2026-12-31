@@ -1,7 +1,7 @@
 ---
 id: T98
 title: "Deliver shed versions to on_shed on publish and release"
-status: todo
+status: done
 depends_on: [T95]
 parallel_with: [T96, T97]
 branch: ticket/t98-record-queue-on-shed
@@ -168,9 +168,114 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-- **Baseline:**
+Quoted outputs are from commit `99f04ae`, the last change to code, tests and docs, unless a
+line names another commit. The commit after it changes only this ticket.
+
+- **Baseline:** `just check` at `9b5fb6f`, before any edit: "All checks passed and the
+  worktree is unchanged."; "80 passed" in the Python tests.
 - **Implementation summary:**
-- **Obligation reconciliation (`record-queue-py`):**
-- **Verification output:**
+  - `_deliver` calls `on_shed` for each version, collects each `Exception`, and raises
+    `OnShedFailed` at the end. Any other `BaseException` skips the later calls and propagates, with
+    a note if an earlier call failed. `publish` and `release` both use it.
+  - `release()` is the one helper that ends the set, stores the result and delivers. `T99` can call
+    it from `__exit__`. In a scratch copy at `99f04ae`, an `__exit__` that calls `release()` and
+    catches `OnShedFailed` gave the right outcome in 12 cases, which cover the seven rows of `T99`'s
+    table, and for a set that had already ended.
+  - The native `end(rows)` stores the result before delivery, as in `T97`. `held.ended` builds its
+    `Ended` when it is first read, so a callback and a later caller read the same object.
+  - No Rust file and no specification changed.
+- **Team decisions, not the maintainer's:**
+  - `RecordQueue(on_shed=x)` raises the built-in `TypeError` if `x` is neither `None` nor callable.
+    The specification makes a wrong argument type a `TypeError`, but does not say when. Without the
+    check, the mistake shows up at the first shed, after the queue change commits. The number of
+    arguments is not checked.
+  - If a stop refuses its note, as a frozen dataclass does, the stop still propagates without the
+    note. The specification asks for both, and is silent when the note cannot be written.
+  - `OnShedFailed` can be copied and pickled, with its failures and notes. Without that, a process
+    pool that gets one breaks.
+- **Obligation reconciliation (T98 `record-queue-py`):** 51 obligations, 33 covered, 18 uncovered,
+  counted as in `T93` to `T97`. The kinds of reason are those that the ticket allows, "part needs" a
+  later ticket and "no caller sees `opening`", which the maintainer accepted, and two that the team
+  chose in `T97`: the storage cannot express a breach, and the guard repeats the selection of the
+  only rule or surface that reaches it. `OnShedReentrancy`, `tail` and `append` have no planned
+  obligation.
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `enum-comparable.CallResult` | Part needs `T99` (block-exit outcomes); `completes`, `raises_on_shed_failed` and `propagates_callback_stop` are tested |
+| `transition-rejected.Delivery.status` | The storage cannot express a breach: delivery runs inside one `_deliver` loop with no stored `Delivery` object |
+| `invariant.Delivery.PublishOrHold` | The storage cannot express a breach: `publish` and `release` are separate calls with no stored `Delivery` object |
+| `invariant.Delivery.PublishDeliveryHasNoBlock` | The storage cannot express a breach: `publish` has no `with`-block exit path |
+| `entity-fields.Delivery` | Part needs `T99` (`block` and `block_error`); the other fields are tested |
+| `rule-failure.OnPublishStartsDelivery.1` and `.2` | No caller sees `opening` |
+| `rule-success.OnCoreEndedStartsDelivery`, `rule-entity-creation.OnCoreEndedStartsDelivery.1` | Part needs `T99` (`block` and `block_error` from `exit_block`); release delivery is tested |
+| `rule-failure.OnCoreEndedStartsDelivery.1` and `.2` | Guard repeats the selection in `ReleaseOpenHeldSet`, now the only rule that reaches it |
+| `rule-failure.CallbackStepReturns.1`, `rule-failure.CallbackStepRaisesError.1`, `rule-failure.CallbackStepRaisesStop.1` | Guard repeats the selection in `ShedCallback`, the only surface that reaches it |
+| `rule-failure.DeliveryClean.2`, `rule-failure.DeliveryFailedNoBlockError.2`, `rule-failure.DeliveryStoppedNoBlockError.1` | Part needs `T99` (a `with`-block exception or stop) |
+| `surface-actor.ShedCallback` | Surface names no actor |
+
+  Obligations that `T93` to `T97` left for this ticket, outside the counts above:
+
+| Obligation | Now |
+| --- | --- |
+| `rule-failure.OnPublishWithoutCallback.3` | Covered by `test_on_shed::test_publish_delivers_on_the_three_shedding_routes_only` and `test_model::test_every_delivery_rule_fires` |
+| `rule-entity-creation.OpenQueue.1` | Covered by `test_on_shed::test_a_falsy_on_shed_is_called`, `test_publish::test_publish_and_inspect_example`, and `test_model::test_any_sequence_follows_the_rules` |
+| `surface-provides.PyQueueCreation` | Covered by `test_on_shed::test_on_shed_example`, `test_publish::test_publish_and_inspect_example`, and `test_model::test_any_sequence_follows_the_rules` |
+| `entity-fields.PyQueue` | Covered by `test_on_shed::test_on_shed_example` and `test_model::test_any_sequence_follows_the_rules` |
+| `rule-failure.OnCoreEndedWithoutCallback.3` | Covered by `test_on_shed::test_on_shed_example`, `test_on_shed::test_release_commits_and_caches_ended_before_first_on_shed_call`, and `test_model::test_every_delivery_rule_fires` |
+
+- **Verification output:** at `99f04ae`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check-specs` | 0 | "all waivers and config references verified" |
+| `just test` | 0 | "47 tests run: 47 passed, 0 skipped", and the doc tests passed |
+| `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just py-lint` | 0 | "13 files already formatted" |
+| `just py-typecheck` | 0 | "All checks passed!" |
+| `just py-test` | 0 | "94 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.28%, floor 90% |
+
 - **Review record:**
+  - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
+    requests, which replaces the pickup rule in §11. The maintainer also ruled that each ticket
+    gets three adversarial rounds by both reviewers, which replaces the single checkpoint and the
+    two-round limit in §14, and that the reviewers are Codex plus whichever of Neon and Opus did
+    not build. The same day the maintainer accepted "part needs" a named later ticket and "no
+    caller sees `opening`" as reasons for an uncovered obligation, and ruled that a Python rank is
+    a real `int`.
+  - Builder: Antigravity CLI with Gemini Neon (xhigh). Reviewers: Codex CLI with Sol
+    (`gpt-6.2-sol`, high), and Claude Code with Claude Opus 5.6 (high). Triage: a separate Claude
+    Opus 5.6 session that neither wrote nor reviewed the change. It also made the commits, because
+    the builder's sandbox cannot.
+  - Round 1, correctness, at `06a4612` (`ai_tmp/review/T98-1/verdicts.md`): 7 findings: 3 valid, 2
+    partly valid, 2 rejected. Valid: a stop that refuses a note was replaced by another error, which
+    Sol rated high, Opus low and triage medium; `OnShedFailed` could not be copied or unpickled; and
+    one wrong citation in the obligation table. Partly valid, with no change to the code: the order
+    of a mixed release, which is `T99`'s test, and the untested message, which the pickle test now
+    compares with the original's. Rejected, with both reviewers agreeing: counting
+    `rule-success.OnCoreEndedStartsDelivery` as covered, and breaking a reference cycle that the
+    collector frees. Fixed in `e92d9ca`.
+  - Round 2, architecture and simplicity, at `e92d9ca` (`ai_tmp/review/T98-2/verdicts.md`): 9
+    proposals: 6 accepted, 1 included in another, 2 rejected. Accepted: a shorter Python model, whose
+    callback runs the model's own check; short names in its trace; one table for the stops in
+    `release`; a shorter return type; and the cut of a test that the model repeats. Rejected, with
+    both reviewers agreeing: a stop note built from `OnShedFailed`, which can lose the stop, and a
+    second form of the shorter trace. Applied in `31a5c6e`.
+  - Round 3, every line justifies its existence, at `31a5c6e` (`ai_tmp/review/T98-3/verdicts.md`):
+    ledgers of 137 rows (Sol) and 114 rows (Opus), each covering all 7 files. 7 findings, all low
+    and all valid: a test that failed when run twice in one process, a check that proved nothing, an
+    untested part of the pickle fix, unclear wording in a docstring and in the changelog, a misplaced
+    comment, and test arguments that nothing read. Triage settled one difference: Sol wanted
+    `release()` to build `Ended` before the first callback. It does not, because no public read can
+    show a difference. Applied in `99f04ae`.
 - **Open points:**
+  - `T99` must test one release that sheds a superseded, then a nacked, then a superseded version,
+    with callbacks that return. That order catches both wrong groupings. Its example has it.
+  - `T99` adds a note to a block's own stop. That stop can refuse the note too.
+  - After a failed delivery, a reference cycle through the traceback keeps the shed payloads until
+    the collector runs.
+  - If an earlier error has a `__notes__` that cannot be read, building `OnShedFailed` raises that
+    failure instead. The ticket rules out a `try` there.
+  - A free-threaded build and Python versions other than 3.14 were not tried.
+  - `T99` must reconcile the Python rows above that need it.
