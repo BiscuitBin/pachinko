@@ -26,7 +26,7 @@ class ShedReason(Enum):
 
 @dataclass(frozen=True)
 class Shed[T]:
-    """A version that left the queue without being acked."""
+    """A stale version, or a stored version removed without being acked."""
 
     key: str
     rank: int

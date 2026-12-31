@@ -78,6 +78,16 @@ def test_answers_are_frozen() -> None:
         published.shed = None  # type: ignore
 
 
+def test_a_shed_carries_the_payload_object_it_was_given() -> None:
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    stored, late = object(), object()
+    q.publish("k1", rank=2, payload=stored)
+    stale = q.publish("k1", rank=1, payload=late).shed
+    superseded = q.publish("k1", rank=3, payload=object()).shed
+    assert stale is not None and stale.payload is late
+    assert superseded is not None and superseded.payload is stored
+
+
 def test_two_queues_share_no_records() -> None:
     first: rq.RecordQueue[str] = rq.RecordQueue()
     second: rq.RecordQueue[str] = rq.RecordQueue()

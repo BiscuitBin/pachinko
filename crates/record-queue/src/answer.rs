@@ -43,7 +43,7 @@ pub struct PublishResult<P, N = ()> {
     pub shed: Option<ShedVersion<P, N>>,
 }
 
-/// A version that left the queue without being acked.
+/// A stale version, or a stored version removed without being acked.
 ///
 /// ```
 /// use record_queue::RecordQueue;

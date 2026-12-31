@@ -15,8 +15,9 @@ type Answer = Result<(PublishOutcome, Option<Shed>), Refusal>;
 
 fn answer(result: Result<PublishResult<usize>, Refusal>) -> Answer {
     let result = result?;
-    let shed = result.shed;
-    let shed = shed.map(|shed| (shed.key, shed.rank, shed.payload, shed.reason, shed.note));
+    let shed = result
+        .shed
+        .map(|shed| (shed.key, shed.rank, shed.payload, shed.reason, shed.note));
     Ok((result.outcome, shed))
 }
 
@@ -67,6 +68,7 @@ fn run(steps: &[(&'static str, i64, i64)]) -> Vec<&'static str> {
             )),
             ("RefusePublishEqualRank", _) => Err(Refusal::EqualRank),
             _ => {
+                assert_eq!(rule, "PublishNewKey");
                 records.push(Record { key, rank, payload });
                 Ok((PublishOutcome::NewKey, None))
             }

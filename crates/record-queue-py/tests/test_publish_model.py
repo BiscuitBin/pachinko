@@ -22,7 +22,8 @@ def publish(queue: rq.RecordQueue[int], key: str, rank: int, payload: int) -> ob
 def run(steps: list[tuple[str, int]]) -> list[str]:
     """Publish each `(key, rank)` with its index as the payload, and return the rules that fired.
 
-    Each answer, the keys after it, and the versions stored at the end must be what the rules say.
+    Each answer and key set must match the rules. Final probes check ranks, and also payloads
+    for ranks below RANK_MAX.
     """
     queue: rq.RecordQueue[int] = rq.RecordQueue()
     records: dict[str, tuple[int, int]] = {}
@@ -60,6 +61,7 @@ def run(steps: list[tuple[str, int]]) -> list[str]:
                 shed = rq.Shed(key, stored_rank, stored_payload, rq.ShedReason.SUPERSEDED, None)
                 expected = rq.Published(rq.Outcome.SUPERSEDED, shed)
             case _:
+                assert rule == "DropStalePublish"
                 shed = rq.Shed(key, rank, payload, rq.ShedReason.STALE, None)
                 expected = rq.Published(rq.Outcome.STALE, shed)
         assert answer == expected

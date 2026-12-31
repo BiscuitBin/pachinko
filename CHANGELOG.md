@@ -39,8 +39,7 @@ They stay in Git history at commit `aa5ca5b`.
   and the six ways a held record can end.
 - `RecordQueue`, which publishes versions and reports which keys have a record. A higher
   rank replaces the stored version, a lower one is shed as stale, and an equal one is
-  refused. Each shed version is returned to the caller. Pulling and the held set are not
-  implemented yet.
+  refused. Each shed version is returned to the caller.
 
 ## record-queue-py [Unreleased][record-queue-py-unreleased]
 
@@ -49,9 +48,8 @@ They stay in Git history at commit `aa5ca5b`.
 - Scaffolding for PyO3 Python bindings (`record_queue`), PEP 484 stubs, `pytest` smoke
   tests, and `just` recipes (`py-build`, `py-shell`, `py-lint`, `py-typecheck`, `py-test`).
 - The specification of what the Python interface adds to the record queue.
-- `record_queue.RecordQueue`, with keyword-only `publish`, `len(queue)` and `key in queue`,
-  and its exceptions `EqualRank` and `RankOutOfRange`. Pulling, held sets and `on_shed` are
-  not implemented yet.
+- `record_queue.RecordQueue` supports `publish(key, *, rank, payload)`, `len(queue)`, and
+  `key in queue`. Publish can raise `EqualRank` or `RankOutOfRange`.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

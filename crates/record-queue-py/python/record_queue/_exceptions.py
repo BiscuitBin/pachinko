@@ -2,14 +2,11 @@
 
 
 class RecordQueueError(Exception):
-    """The base of every exception this package defines."""
+    """Base class for public record queue errors."""
 
 
 class Refusal(RecordQueueError):
-    """A refused call, which changed nothing.
-
-    A refused publish carries its key as the only argument.
-    """
+    """A refused call, which changed nothing."""
 
 
 class RankOutOfRange(Refusal):

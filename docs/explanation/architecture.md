@@ -21,8 +21,7 @@ queue within a single pocket with no effects; and `record-queue-py` exposes
 
 `libpachinko` and `pachinko` are stubs today: the library exports `version()`, and the
 binary prints `pachinko <version>` and exits. `record-queue` and `record-queue-py` create
-queues, publish versions and inspect which keys have a record. The rest of their
-specifications has no code yet.
+queues, publish versions and inspect which keys have a record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 
