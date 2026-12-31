@@ -1,0 +1,752 @@
+-- allium: 3
+--
+-- RecordQueuePy — the Python interface to the record queue (placeholder name)
+--
+-- Scope
+--   What the record_queue Python package adds on top of the core record
+--   queue specified in crates/record-queue/specs/record-queue.allium:
+--   self-counted arrivals so callers never see an arrival or position;
+--   the optional on_shed callback and OnShedFailed error; reaching the
+--   open held set via held; idempotent release and cached ended results
+--   with dead letters and superseded versions split apart; empty pulls
+--   returning an empty, falsy, already-ended held set; context-manager
+--   (`with` block) entry and exit; HeldRecord views and shortcuts bound
+--   to their originating held set; Python container inspection; UTF-8
+--   key handling at the Python/Rust boundary; and the Python exception
+--   hierarchy. Settled rulings from the maintainer on 2026-12-30.
+--
+-- Includes
+--   PyQueue, PyHeldSet, Shed, Ended; self-counted arrival supply to
+--   core/Publish; UTF-8 key validation on publish and core refusal order
+--   on ack/nack; optional on_shed callback delivery, OnShedFailed, and
+--   interrupt behaviour; empty-pull wrapping; idempotent release and
+--   held.ended; context-manager entry and exit (`with` blocks) including
+--   exception interaction; HeldRecord properties and shortcuts; Python
+--   container inspection (len, contains, iter, bool); exception types
+--   and built-in base classes.
+--
+-- Excludes
+--   - Queue semantics already governed by the core module (one record
+--     per key, rank bounds, supersede, deferral, stale shedding,
+--     (position, key) ordering, optional pull limit, limit < 1, first
+--     mark and first note standing, six-way hold end, refusal check
+--     order): this module delegates to core and does not restate them.
+--   - Durability and crash or interrupt recovery (such as a write-ahead
+--     log): not a concern of this layer; a later layer handles it.
+--     Decided by the maintainer on 2026-12-30.
+--   - Thread safety: nothing is promised for concurrent use across
+--     threads; callers who share a queue use their own lock. Decided by
+--     the maintainer on 2026-12-30.
+--   - Multi-pocket scheduling, leases, consumers, clocks, expiry,
+--     parking, decay, and record-name validation: those belong to
+--     docs/specs/pachinko.allium.
+--   - PyO3 bindings, Python class layout, type annotations, storage, and
+--     performance: implementation.
+--
+-- Dependencies
+--   crates/record-queue/specs/record-queue.allium (imported as core).
+--
+-- Vocabulary
+--   Python queue (PyQueue): a Python RecordQueue wrapping one core
+--     RecordQueue, its own strictly rising arrival counter, and the
+--     optional on_shed callable supplied when that queue was opened.
+--   Python held set (PyHeldSet): a Python HeldSet wrapping either an
+--     open or ended core HeldSet, or no core HeldSet when produced by an
+--     empty pull. Once ended, it is empty and remembers its Ended result.
+--   Arrival counter: the internal rising integer maintained by PyQueue
+--     and passed to core/Publish so Python callers never see an arrival
+--     or position. Decided by the maintainer on 2026-12-30.
+--   on_shed: an optional caller-supplied callable associated with a
+--     specific PyQueue at construction, invoked after the queue change
+--     and wrapper state update have completed, with one Shed value per
+--     shed version (superseded, stale, or dead letter) unless stopped
+--     early by a non-Exception BaseException (such as KeyboardInterrupt),
+--     so shed versions are delivered even when an exception exits a with
+--     block. Returning None (not raising) means delivery succeeded;
+--     raising means delivery failed. Typed String? below because Allium
+--     3 has no callable field type; the String? stands for an optional
+--     opaque callable reference. That the callback exists, is optional,
+--     receives shed versions after a block raised too, and stops on an
+--     interrupt was decided by the maintainer on 2026-12-30.
+--   OnShedFailed: raised when a queue operation succeeded (the queue
+--     changed as asked) and on_shed delivery finishes without a
+--     non-Exception BaseException interrupt after one or more callbacks
+--     raised Exceptions (subject to WithBlock when exiting a with block),
+--     carrying the versions that were not delivered; not a
+--     RecordQueueError, because refusals mean nothing changed. Decided by
+--     the maintainer on 2026-12-30 (that OnShedFailed reports callback
+--     failures after a succeeded call, carries undelivered versions, and
+--     is not a refusal). In the Python exception hierarchy it is an
+--     ExceptionGroup pairing one exception per failed version in delivery
+--     order.
+--   Ended result: the cached answer of release() and the value of
+--     held.ended, splitting the shed versions from ending the hold into
+--     dead_letters and superseded (exposed to Python callers as
+--     immutable tuples), each in core's (position, key) order.
+--   RecordQueueError: the common base exception for every refusal
+--     (RankOutOfRange, EqualRank, AlreadyHeld, HeldSetEnded,
+--     RecordNotHeld, MarkConflict). A refusal changes nothing.
+--   Held record: the Python view of one held record, bound to the
+--     PyHeldSet that handed it out, exposing key, rank (the handed-out
+--     rank), payload (the handed-out opaque payload object), mark (its
+--     current mark while open, and its final mark once the hold ends),
+--     and the ack() and nack(note?) shortcuts acting on that originating
+--     PyHeldSet.
+
+use "../../record-queue/specs/record-queue.allium" as core
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+-- One version that left the queue without being acked, passed to
+-- on_shed and carried in Published.shed, Ended, and OnShedFailed.shed.
+-- payload and note are opaque Python objects of any type passed through
+-- untouched (typed String and String? because Allium 3 has no type
+-- parameters, matching core).
+value Shed {
+    key: String
+    rank: Integer
+    payload: String
+    reason: core/ShedReason
+    note: String?
+}
+
+-- The cached answer of release() and held.ended, grouping shed versions
+-- from ending a hold into dead_letters (reason nacked) and superseded
+-- (reason superseded), each in core's (position, key) order. Typed
+-- List<Shed> in Allium for ordered collections and exposed to Python
+-- callers as immutable tuples.
+value Ended {
+    dead_letters: List<Shed>
+    superseded: List<Shed>
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- A Python RecordQueue wrapping one core/RecordQueue. next_arrival is
+-- the queue's own rising arrival counter (never exposed to callers),
+-- and on_shed holds the optional callable supplied when this queue was
+-- opened. status is opening only transiently during OpenQueue until
+-- BindCoreQueue attaches the newly created core/RecordQueue within the
+-- same outcome.
+entity PyQueue {
+    status: opening | ready
+    inner: core/RecordQueue when status = ready
+    next_arrival: Integer
+    on_shed: String?
+
+    holds: PyHeldSet with queue = this
+    open_holds: holds where status = open
+
+    transitions status {
+        opening -> ready
+        terminal: ready
+    }
+
+    invariant NextArrivalNonNegative {
+        next_arrival >= 0
+    }
+
+    invariant AtMostOneOpenHold {
+        open_holds.count <= 1
+    }
+
+    invariant OpeningHasNoHolds {
+        status = opening implies holds.count = 0
+    }
+
+    invariant OpenHoldMatchesCore {
+        status = ready implies open_holds.count = inner.open_held_sets.count
+    }
+}
+
+-- A Python HeldSet. An empty pull creates one already in the ended state
+-- with inner = null and an empty cached ended_result. A non-empty pull
+-- creates one in the open state wrapping the open core/HeldSet. Releasing
+-- an open held set ends the core hold once, caches ended_result before
+-- on_shed runs, and delivers shed versions to on_shed at most once; any
+-- later release returns the cached ended_result without calling core/End
+-- or on_shed again.
+entity PyHeldSet {
+    queue: PyQueue
+    inner: core/HeldSet?
+    status: open | ended
+    ended_result: Ended when status = ended
+
+    transitions status {
+        open -> ended
+        terminal: ended
+    }
+
+    invariant OpenHasCoreHeldSet {
+        status = open implies inner != null
+    }
+
+    invariant OpenMatchesCoreOpen {
+        status = open and inner != null implies inner.status = open
+    }
+
+    invariant CoreQueueMatches {
+        inner != null and queue.status = ready implies inner.queue = queue.inner
+    }
+
+    invariant EndedMatchesCoreEnded {
+        status = ended and inner != null implies inner.status = ended
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Pure black boxes for wrapper projections and boundary checks:
+-- - is_utf8_string(obj): whether obj is a Python str that has a valid
+--   UTF-8 encoding (contains no lone surrogates such as "\ud800").
+-- - core_end_sheds(core_held_set): the single (position, key)-ordered
+--   List<Shed> returned by the completed core/End and core/Freed outcome
+--   of core_held_set (core/EndReportsShedInOrder, which core keeps no
+--   copy of).
+-- - group_ended(shed_list): partitions shed_list into Ended with
+--   dead_letters (reason = nacked) and superseded (reason = superseded),
+--   preserving order in each group.
+-- - empty_ended(): an Ended with empty dead_letters and empty
+--   superseded.
+-- - to_held_records(held_set, core_records): maps each core record's
+--   held view (key, held_rank, held_payload) to a HeldRecord bound to
+--   held_set, preserving order (empty list when core_records is empty).
+--
+-- Python exception mechanics (such as on_shed raising an Exception or a
+-- non-Exception BaseException, and with-block exception chaining) sit at
+-- the Python boundary after the state-committing rules below finish, and
+-- are specified in the surface guarantees (OnShedOnPublish,
+-- OnShedOnRelease, WithBlock, ExceptionHierarchy).
+
+-- Queue creation -------------------------------------------
+-- Opening a Python RecordQueue creates an underlying core/RecordQueue
+-- and associates the supplied optional on_shed callable with that
+-- PyQueue in one outcome.
+
+rule OpenQueue {
+    when: OpenQueue(on_shed?)
+    requires: (PyQueues where status = opening).count = 0
+    ensures: PyQueue.created(
+        status: opening,
+        next_arrival: 0,
+        on_shed: on_shed
+    )
+    ensures: core/Create()
+}
+
+rule BindCoreQueue {
+    when: core/Created(core_queue)
+    let py_queue = PyQueue{status: opening}
+    requires: exists py_queue
+    requires: py_queue.status = opening
+    ensures: py_queue.inner = core_queue
+    ensures: py_queue.status = ready
+    ensures: QueueOpened(queue: py_queue)
+}
+
+-- Queue inspection -----------------------------------------
+-- key in queue checks membership against core records without exposing
+-- key enumeration, returning False for any non-string or lone-surrogate
+-- key without raising.
+
+rule PyContains {
+    when: Contains(py_queue, key)
+    requires: py_queue.status = ready
+    let present = is_utf8_string(key) and py_queue.inner.records.any(r => r.key = key)
+    ensures: ContainsAnswer(queue: py_queue, key: key, present: present)
+}
+
+-- Publish --------------------------------------------------
+-- Python publish rejects a key with no valid UTF-8 encoding (such as a
+-- lone surrogate) with UnicodeEncodeError before calling core, leaving
+-- the queue unchanged (decided by the maintainer on 2026-12-30). For a
+-- valid UTF-8 key, it supplies next_arrival to core/Publish so callers
+-- never pass or see an arrival. If core/Publish is refused
+-- (RankOutOfRange or EqualRank), core/Published does not fire and
+-- nothing changes. Once core/Publish succeeds, OnPublishAccepted
+-- advances next_arrival and emits PublishCompleted; after that state
+-- commit, on_shed (if configured and shed != null) runs at the Python
+-- boundary and decides whether publish returns Published or raises
+-- OnShedFailed or a propagating BaseException (OnShedOnPublish).
+
+rule PyPublish {
+    when: Publish(py_queue, key, rank, payload)
+    requires: py_queue.status = ready
+    requires: is_utf8_string(key)
+    ensures: core/Publish(
+        queue: py_queue.inner,
+        key: key,
+        rank: rank,
+        arrival: py_queue.next_arrival,
+        payload: payload
+    )
+}
+
+rule OnPublishAccepted {
+    when: core/Published(core_queue, key, outcome, shed)
+    let py_queue = PyQueue{status: ready, inner: core_queue}
+    requires: exists py_queue
+    requires: py_queue.status = ready
+    ensures: py_queue.next_arrival = py_queue.next_arrival + 1
+    ensures: PublishCompleted(
+        queue: py_queue,
+        key: key,
+        outcome: outcome,
+        shed: shed
+    )
+}
+
+-- Pull -----------------------------------------------------
+-- Python pull omits limit by default (taking every queued record, per
+-- core) and delegates to core/Pull. If a held set is already open,
+-- core/Pull refuses as AlreadyHeld. If core/Pull opens a held set,
+-- WrapOpenedHeldSet wraps it in an open PyHeldSet; if core/Pull answers
+-- NothingHeld, WrapEmptyPull creates an empty, falsy, already-ended
+-- PyHeldSet with an empty ended_result.
+
+rule PyPull {
+    when: Pull(py_queue, limit?)
+    requires: py_queue.status = ready
+    ensures: core/Pull(queue: py_queue.inner, limit: limit)
+}
+
+rule WrapOpenedHeldSet {
+    when: core/Held(core_queue, core_held_set, records)
+    let py_queue = PyQueue{status: ready, inner: core_queue}
+    requires: exists py_queue
+    requires: py_queue.status = ready
+    ensures: PyHeldSet.created(
+        queue: py_queue,
+        inner: core_held_set,
+        status: open
+    )
+    ensures: Pulled(
+        queue: py_queue,
+        held_set: PyHeldSet{queue: py_queue, status: open},
+        records: to_held_records(PyHeldSet{queue: py_queue, status: open}, records)
+    )
+}
+
+rule WrapEmptyPull {
+    when: core/NothingHeld(core_queue)
+    let py_queue = PyQueue{status: ready, inner: core_queue}
+    requires: exists py_queue
+    requires: py_queue.status = ready
+    ensures: PyHeldSet.created(
+        queue: py_queue,
+        inner: null,
+        status: ended,
+        ended_result: empty_ended()
+    )
+}
+
+rule EmptyPullAnswer {
+    when: held_set: PyHeldSet.created
+    requires: held_set.status = ended
+    requires: held_set.inner = null
+    ensures: PulledEmpty(queue: held_set.queue, held_set: held_set)
+}
+
+-- Held-set operations and shortcuts ------------------------
+-- PullMore, Ack, and Nack delegate to core while open, and are refused
+-- as HeldSetEnded once the PyHeldSet has ended (including an empty
+-- pull's already-ended PyHeldSet). On an open held set, a key with no
+-- valid UTF-8 encoding (such as a lone surrogate) cannot match any stored
+-- record, so Ack and Nack fail the is_utf8_string guard and are refused
+-- as RecordNotHeld — preserving the core order HeldSetEnded then
+-- RecordNotHeld (decided by the maintainer on 2026-12-30). PullMore
+-- returns a list of newly held HeldRecord views bound to held_set
+-- (empty list when none were added). RecordAck and RecordNack take only
+-- the HeldRecord and act on its originating held_set.
+
+rule PyPullMore {
+    when: PullMore(held_set, limit?)
+    requires: held_set.status = open
+    requires: held_set.inner != null
+    ensures: core/PullMore(held_set: held_set.inner, limit: limit)
+}
+
+rule OnPullMoreBatch {
+    when: core/Batch(core_held_set, records)
+    let held_set = PyHeldSet{inner: core_held_set}
+    requires: exists held_set
+    ensures: PyBatch(
+        held_set: held_set,
+        records: to_held_records(held_set, records)
+    )
+}
+
+rule PyAck {
+    when: Ack(held_set, key)
+    requires: held_set.status = open
+    requires: held_set.inner != null
+    requires: is_utf8_string(key)
+    ensures: core/Ack(held_set: held_set.inner, key: key)
+}
+
+rule PyNack {
+    when: Nack(held_set, key, note?)
+    requires: held_set.status = open
+    requires: held_set.inner != null
+    requires: is_utf8_string(key)
+    ensures: core/Nack(held_set: held_set.inner, key: key, note: note)
+}
+
+rule PyRecordAck {
+    when: RecordAck(record)
+    ensures: Ack(held_set: record.held_set, key: record.key)
+}
+
+rule PyRecordNack {
+    when: RecordNack(record, note?)
+    ensures: Nack(held_set: record.held_set, key: record.key, note: note)
+}
+
+-- Release, ended, and context manager ----------------------
+-- Releasing an open PyHeldSet ends its core/HeldSet once. In that same
+-- outcome, once core/End and its Freed chain finish and core/Ended
+-- fires, OnCoreEnded sets status = ended, caches ended_result from the
+-- completed core outcome, and emits HoldEnded. Only after that state
+-- commit (so q.held is None and held.ended is populated) does on_shed
+-- run at the Python boundary (OnShedOnRelease).
+--
+-- Repeating release on an ended PyHeldSet runs ReleaseEndedHeldSet and
+-- returns the cached ended_result without calling core/End or on_shed
+-- (decided by the maintainer on 2026-12-30). Reading ended returns
+-- ended_result once status = ended and raises RuntimeError while open.
+--
+-- Context-manager entry always returns the PyHeldSet itself (open or
+-- ended, nested or not), and leaving a with block always performs
+-- Release; repeating release is harmless, covering releasing inside the
+-- block, nesting, and entering a set that has already ended (decided by
+-- the maintainer on 2026-12-30). How a block exception interacts with
+-- on_shed is stated in WithBlock.
+
+rule ReleaseOpenHeldSet {
+    when: Release(held_set)
+    requires: held_set.status = open
+    requires: held_set.inner != null
+    ensures: core/End(held_set: held_set.inner)
+}
+
+rule OnCoreEnded {
+    when: core/Ended(core_held_set)
+    let held_set = PyHeldSet{inner: core_held_set}
+    requires: exists held_set
+    requires: held_set.status = open
+    let shed_list = core_end_sheds(core_held_set)
+    let ended = group_ended(shed_list)
+    ensures: held_set.status = ended
+    ensures: held_set.ended_result = ended
+    ensures: HoldEnded(held_set: held_set, shed_list: shed_list, ended: ended)
+}
+
+rule ReleaseEndedHeldSet {
+    when: Release(held_set)
+    requires: held_set.status = ended
+    ensures: RepeatedRelease(held_set: held_set, ended: held_set.ended_result)
+}
+
+rule ReadEndedResult {
+    when: ReadEnded(held_set)
+    requires: held_set.status = ended
+    ensures: EndedRead(held_set: held_set, ended: held_set.ended_result)
+}
+
+rule EnterWithBlock {
+    when: EnterBlock(held_set)
+    ensures: BlockEntered(held_set: held_set)
+}
+
+rule ExitWithBlock {
+    when: ExitBlock(held_set, _?)
+    ensures: Release(held_set: held_set)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant OnePyQueuePerCore {
+    for a in PyQueues:
+        for b in PyQueues:
+            a != b and a.status = ready and b.status = ready
+                implies a.inner != b.inner
+}
+
+invariant OnePyHeldSetPerCore {
+    for a in PyHeldSets:
+        for b in PyHeldSets:
+            a != b and a.inner != null and b.inner != null
+                implies a.inner != b.inner
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+-- Constructing a Python RecordQueue.
+surface PyQueueCreation {
+    provides:
+        OpenQueue(on_shed?)
+
+    @guarantee OpenReturnsQueue
+        -- OpenQueue creates a new independent Python RecordQueue backed
+        -- by a fresh core RecordQueue, associates the optional on_shed
+        -- callable (taking one Shed value and returning None) with that
+        -- queue, and returns the new queue in QueueOpened.
+}
+
+-- Operations and inspection on a Python RecordQueue.
+surface PyQueueAccess {
+    context py_queue: PyQueue where status = ready
+
+    exposes:
+        py_queue.inner.records.count
+
+    provides:
+        Publish(py_queue, key, rank, payload)
+        Pull(py_queue, limit?)
+        Contains(py_queue, key)
+
+    -- Reaches the open held set (or None when none is open), returning
+    -- the same PyHeldSet instance returned by Pull so a lost hold can be
+    -- recovered and released. That the queue gives access to its open
+    -- held set was decided by the maintainer on 2026-12-30.
+    related:
+        for held_set in py_queue.open_holds:
+            PyHeldSetAccess(held_set)
+
+    @guarantee SelfCountedArrivals
+        -- Python callers never supply or see an arrival or a position;
+        -- PyQueue counts arrivals itself with a rising integer counter
+        -- passed to core/Publish. Decided by the maintainer on
+        -- 2026-12-30. The counter starts at 0 and advances when a
+        -- publish is accepted; a refused or rejected publish leaves it
+        -- unchanged.
+
+    @guarantee ContainerInspection
+        -- len(queue) reports the number of keys that have a record in
+        -- the queue, held records included. key in queue reports whether
+        -- key has a record (held or queued) without exposing key
+        -- enumeration, and returns False without raising for any
+        -- non-string object or lone-surrogate string (such as "\ud800").
+        -- Decided by the maintainer on 2026-12-30 (lone surrogates).
+
+    @guarantee EmptyPullIsAlreadyEnded
+        -- When no held set is open and a pull has nothing to hold (empty
+        -- queue or limit < 1), Pull returns a PyHeldSet that is empty,
+        -- falsy (len is 0), and already ended with an empty Ended
+        -- result. No hold stays open, so the next Pull works, and using
+        -- that empty PyHeldSet in a with block succeeds. With no limit,
+        -- Pull takes every queued record (decided by the maintainer on
+        -- 2026-12-30).
+
+    @guarantee OnShedOnPublish
+        -- Every accepted publish completes its core publish and
+        -- next_arrival update first (PublishCompleted), producing
+        -- Published(outcome, shed) — with shed = None for a new key or
+        -- a version deferred behind a held one, and shed carrying the
+        -- Shed version (with its opaque payload object) for an
+        -- immediately superseded or stale publish. When on_shed is not
+        -- configured or shed = None, Publish returns that
+        -- Published(outcome, shed) directly without invoking on_shed.
+        -- When on_shed was supplied for py_queue and shed != None,
+        -- py_queue's on_shed callable is invoked with that one Shed
+        -- value after PublishCompleted: if it returns normally, Publish
+        -- returns Published(outcome, shed); if it raises an Exception,
+        -- the publish stands and Publish raises OnShedFailed carrying
+        -- that shed version and exception; if it raises a non-Exception
+        -- BaseException (such as KeyboardInterrupt), delivery stops at
+        -- once and that exception propagates while the publish stands
+        -- (so the shed version may not have reached on_shed). A refused
+        -- publish or a UnicodeEncodeError publish never invokes
+        -- on_shed. Decided by the maintainer on 2026-12-30 (on_shed,
+        -- OnShedFailed, interrupt stopping, and UnicodeEncodeError
+        -- leaving the queue unchanged).
+
+    @guarantee OnShedReentrancy
+        -- The maintainer ruled on 2026-12-30 neither to prevent nor to
+        -- add special support for calling back into the queue from
+        -- on_shed. Accordingly, a call made on the same queue from
+        -- inside on_shed is an ordinary call on a queue whose change is
+        -- already complete (ordinary refusals such as EqualRank still
+        -- apply, and an outer release still visits its own shed
+        -- versions in its own core order): there is no guard, no
+        -- special refusal, no special handling, and no promise about
+        -- nesting, delivery order relative to nested calls, or
+        -- recursion.
+
+    @guarantee ExceptionHierarchy
+        -- RecordQueueError inherits from Exception, and every refusal
+        -- inherits from RecordQueueError and leaves the queue
+        -- unchanged: RankOutOfRange (also a ValueError), EqualRank,
+        -- AlreadyHeld, HeldSetEnded, RecordNotHeld (also a KeyError),
+        -- and MarkConflict. A publish with a lone-surrogate key (such
+        -- as "\ud800") raises UnicodeEncodeError before core checks
+        -- run, leaving the queue unchanged; UnicodeEncodeError is not a
+        -- RecordQueueError. On ack and nack, refusal order follows core
+        -- — HeldSetEnded first, then RecordNotHeld (including for a
+        -- lone-surrogate key), then MarkConflict. OnShedFailed reports
+        -- ordinary callback Exceptions after the queue changed as asked
+        -- and delivery finished without a non-Exception BaseException
+        -- interrupt (subject to WithBlock on block exit), and is not a
+        -- RecordQueueError. Decided by the maintainer on 2026-12-30
+        -- (broken keys and OnShedFailed separate from refusals).
+        -- OnShedFailed inherits from ExceptionGroup and carries
+        -- .exceptions and .shed paired in delivery order on the
+        -- exception raised by the queue (caught directly as
+        -- OnShedFailed, without promising .shed preservation on
+        -- subgroups split by except*).
+
+    @guarantee NoThreadSafety
+        -- Nothing is promised for concurrent use of a queue or its held
+        -- sets from multiple threads; callers who share a queue use
+        -- their own lock. Decided by the maintainer on 2026-12-30.
+}
+
+-- Operations, inspection, and context-manager contract on a PyHeldSet.
+surface PyHeldSetAccess {
+    context held_set: PyHeldSet
+
+    let open_records =
+        if held_set.status = open and held_set.inner != null:
+            held_set.inner.held_records
+        else:
+            {}
+
+    exposes:
+        open_records.count
+        for record in open_records:
+            record.key
+            record.held_rank
+            record.held_payload
+            record.mark
+
+    provides:
+        PullMore(held_set, limit?)
+        Ack(held_set, key)
+        Nack(held_set, key, note?)
+        RecordAck(record)
+        RecordNack(record, note?)
+        Release(held_set)
+        ReadEnded(held_set)
+        EnterBlock(held_set)
+        ExitBlock(held_set, block_error?)
+
+    @guarantee HeldSetInspection
+        -- While open, iterating held_set yields the records held when
+        -- that loop began (excluding any records pulled during the loop)
+        -- in core's (position, key) order as HeldRecord views bound to
+        -- held_set, len(held_set) is its held record count, and
+        -- bool(held_set) is True. Once ended, a held set is empty:
+        -- len(held_set) is 0, bool(held_set) is False, and iterating it
+        -- yields nothing. PullMore returns a list of only the newly held
+        -- HeldRecord views bound to held_set in that order, or an empty
+        -- list when none were added. A kept HeldRecord stays readable
+        -- after its hold ends — key, handed-out rank, handed-out opaque
+        -- payload, and its final mark at end — while its ack() and
+        -- nack() shortcuts raise HeldSetEnded. Decided by the maintainer
+        -- on 2026-12-30 (ended emptiness, loop isolation, and retained
+        -- record readability).
+
+    @guarantee IdempotentReleaseAndEnded
+        -- Releasing an open held set ends the underlying core hold once,
+        -- caches ended_result — exposing dead_letters (reason nacked,
+        -- with optional opaque note) and superseded (reason superseded,
+        -- no note) as immutable tuples, each in core's (position, key)
+        -- order — before running on_shed, and returns it. Repeating
+        -- release() returns the same cached Ended result without calling
+        -- core/End or re-running on_shed (decided by the maintainer on
+        -- 2026-12-30). Reading held_set.ended returns that same Ended
+        -- result once ended, and raises RuntimeError while the hold is
+        -- still open.
+
+    @guarantee OnShedOnRelease
+        -- When an open held set ends, the core End and Freed chain
+        -- return one (position, key)-ordered shed_list (which core
+        -- keeps no copy of). The wrapper takes that exact shed_list to
+        -- set status to ended and cache held_set.ended (splitting
+        -- shed_list into dead_letters and superseded) FIRST (HoldEnded,
+        -- so q.held is None and held_set.ended already holds every shed
+        -- version). Then, if on_shed was supplied for its queue, that
+        -- queue's on_shed callable is invoked once for each Shed value
+        -- in that same shed_list (carrying its opaque payload and
+        -- optional opaque note) in core's single (position, key) order.
+        -- If on_shed is not configured or all calls return normally,
+        -- Release returns Ended. If on_shed raises an Exception for one
+        -- version, the remaining versions are still delivered; once
+        -- delivery finishes without a non-Exception BaseException,
+        -- Release raises OnShedFailed whose .exceptions and .shed
+        -- tuples hold each failure and its version in delivery order.
+        -- If on_shed raises a non-Exception BaseException (such as
+        -- KeyboardInterrupt) on any version — even after earlier
+        -- versions raised Exceptions — delivery stops at once and that
+        -- BaseException propagates (decided by the maintainer on
+        -- 2026-12-30): remaining versions may not have reached on_shed,
+        -- while held_set.ended still holds every version of the ended
+        -- hold. Either way, the hold stays ended and a later Release
+        -- returns held_set.ended without re-running on_shed.
+
+    @guarantee WithBlock
+        -- Entering a with block always returns held_set (whether open or
+        -- ended, nested or not), and leaving the block always does what
+        -- Release does; repeating release is harmless, covering
+        -- releasing inside the block, nesting, and entering an already
+        -- ended held set (decided by the maintainer on 2026-12-30).
+        -- Leaving a block does not suppress a block exception. If the
+        -- block raised an ordinary Exception and on_shed raises
+        -- Exceptions, the block raises OnShedFailed with the block's
+        -- Exception as its __context__. If the block raised a
+        -- non-Exception BaseException (such as KeyboardInterrupt,
+        -- SystemExit, or a cancelled task) and on_shed raises
+        -- Exceptions, that BaseException carries on with a note added
+        -- about the failure, and held_set.ended still holds all shed
+        -- versions. If both the block and on_shed raise and on_shed's
+        -- exception is not an Exception, ordinary Python chaining
+        -- applies.
+
+    @guarantee RecordShortcuts
+        -- record.ack() acts on the originating held_set of record and
+        -- behaves identically to held_set.ack(record.key); likewise
+        -- record.nack(note=note) behaves identically to
+        -- held_set.nack(record.key, note=note), including all refusals.
+}
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+-- The questions keep their numbers; the numbering never compacts.
+-- All seven questions were closed by the maintainer on 2026-12-30:
+--   1. Broken keys (lone surrogates): publish raises UnicodeEncodeError
+--      (not a RecordQueueError) leaving the queue unchanged; in returns
+--      False; ack and nack follow core order (HeldSetEnded, then
+--      RecordNotHeld).
+--   2. Non-Exception BaseException from on_shed: stop delivering at once
+--      and propagate it; held.ended still has every version of an ended
+--      hold; durability belongs to a later layer. (Where both the block
+--      and callback raise and the callback's exception is not an
+--      Exception, ordinary Python chaining applies without a rule of
+--      ours.)
+--   3. Re-entrancy inside on_shed: the maintainer ruled neither to
+--      prevent nor to add special support for it; read here as ordinary
+--      calls on a queue whose change is already complete, with ordinary
+--      refusals still applying and no promise on nesting, relative
+--      delivery order, or recursion.
+--   4. with blocks: entering always returns the held set; leaving always
+--      does what release does, and repeating release is harmless
+--      (covering manual release inside the block, nesting, and already
+--      ended sets).
+--   5. Retained HeldRecord after end: key, rank, payload, and final mark
+--      remain readable; ack and nack raise HeldSetEnded.
+--   6. Ended HeldSet and iteration: an ended held set is empty (len 0,
+--      falsy, empty iteration); a loop over an open held set does not
+--      include records pulled during that loop.
+--   7. Threads: nothing is promised; callers who share a queue use their
+--      own lock.

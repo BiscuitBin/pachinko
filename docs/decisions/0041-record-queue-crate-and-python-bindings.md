@@ -34,17 +34,27 @@ specifications and pixi-managed Python tooling.
 flowchart LR
     P["record-queue-py (PyO3)"] -->|"depends on"| R["record-queue (pure Rust)"]
     S["crates/record-queue/specs/"] -.->|"governs"| R
+    T["crates/record-queue-py/specs/"] -.->|"governs"| P
+    T -->|"imports"| S
 ```
 
 - **`crates/record-queue`**: pure `std` library crate inheriting workspace lints
   (`unsafe_code = "forbid"`). Held to `just effects`, `just public-api`, `just metrics`,
   `just test-doc-default`, and `just coverage`. Depends on no sibling crate. Releases are
-  deferred until the final crate name is settled and added to `.github/workflows/release.yml`,
-  and effect-trait ownership (such as a clock or a dedicated leaf effects crate) is tracked
-  in `.scratch/tickets/T91-record-queue-effect-traits.md` before queue code is written.
+  deferred until the final crate name is settled and added to `.github/workflows/release.yml`.
+- **No effect traits in `record-queue`** (decided on 2026-12-30, ticket T91): callers pass
+  plain values, such as the `arrival` that orders records, so the queue needs no clock and
+  no other effect. `libpachinko` keeps the effect traits
+  ([decision 0003](0003-effects-behind-traits.md)) and passes in what it reads from them. A
+  shared effects crate and traits local to `record-queue` were both rejected, because
+  nothing in the queue's specification would use them.
 - **`crates/record-queue/specs/`**: isolated Allium 3 specifications describing the
   single-pocket queue at its own level of abstraction, verified by `just check-specs`
   alongside `docs/specs/`.
+- **`crates/record-queue-py/specs/`** (added on 2026-12-30): a separate Allium 3
+  specification for what the Python interface adds, such as `with` blocks and the
+  `on_shed` callback. It imports the core module, never the reverse, so the core stays the
+  contract of the Rust crate alone.
 - **`crates/record-queue-py`**: thin PyO3 binding crate (`cdylib` and `rlib`) with a mixed
   Python package (`python/record_queue/`), PEP 484 stubs (`_native.pyi`), `py.typed`, and
   `pytest` tests. Mirrors workspace lints (checked for drift by `scripts/check_manifests.py`)
@@ -69,5 +79,5 @@ flowchart LR
 | `crates/record-queue-py/Cargo.toml` mirrors workspace lints, guarded against drift by `scripts/check_manifests.py` | Neutral |
 | Renaming the placeholder crates touches manifests, gate scripts, and CI together | Neutral |
 
-Revisit when the final crate name is chosen, when `T91` settles effect-trait ownership, or
-if the Python package is published on PyPI.
+Revisit when the final crate name is chosen, if `record-queue` ever needs an effect, or if
+the Python package is published on PyPI.

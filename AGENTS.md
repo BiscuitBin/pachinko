@@ -2,7 +2,7 @@
 
 This workspace holds `libpachinko`, `pachinko`, `record-queue`, and `record-queue-py` (all stubs).
 
-`docs/specs/pachinko.allium` and `crates/record-queue/specs/` decide behaviour and win over the code. Change behaviour there first, and leave any `open question` for the maintainer.
+`docs/specs/pachinko.allium`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/` decide behaviour and win over the code. Change behaviour there first, and leave any `open question` for the maintainer.
 
 Build, test and check only through `just`; `just --list` shows every recipe. Work is done when `just check` passes and `git status --short` is empty after the commit. Fix a failing gate at its cause; never lower a threshold or disable a check.
 

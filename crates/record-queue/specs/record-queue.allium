@@ -3,22 +3,945 @@
 -- RecordQueue — the single-pocket record queue (placeholder name)
 --
 -- Scope
---   The queue of records within a single pocket, described in isolation
---   at its own level of abstraction. Behavioural rules are pending
---   elicitation; this file reserves the module and proves the
---   specification gate covers crates/record-queue/specs/.
+--   One queue holds the records of one pocket and its held set, including
+--   the six ways a held record can end. A caller publishes ranked versions
+--   of keys together with a caller-supplied arrival counter; a higher
+--   rank supersedes in place, and a lower rank is stale and returned at
+--   once. A caller pulls the queued records with the smallest position
+--   (breaking ties by key) into an open held set, adds more records to
+--   that held set, marks held records as acked or nacked (with an
+--   optional opaque note), and ends the held set to settle every held
+--   record and receive its shed versions. Standalone callers may use the
+--   queue directly, and libpachinko can build each pocket in
+--   docs/specs/pachinko.allium on top of it without losing single-pocket
+--   behaviour. Settled scope and rulings from the maintainer on
+--   2026-12-30.
 --
 -- Includes
---   Pending elicitation.
+--   RecordQueue, HeldSet, Record; queue creation; publish, supersede,
+--   deferral behind a held version, and stale shedding; pull into a held
+--   set and pull more into an open held set; ack and nack (with an
+--   optional opaque note); ending a held set and reconciling each held
+--   record across the six end outcomes; returning shed versions (stale,
+--   superseded, and dead letters) to the caller without keeping history;
+--   reaching the open held set from the queue.
 --
 -- Excludes
---   - Multi-pocket scheduling, pocket order, and leases across pockets:
---     those belong to docs/specs/pachinko.allium.
---   - Transport, wire format, storage, and Python bindings:
---     implementation.
+--   - Multi-pocket scheduling, pocket order, pocket states (queued,
+--     leased, idle, parked), and the publish outcome created: those belong
+--     to docs/specs/pachinko.allium.
+--   - Leases, consumer identities, clocks, time, expiry, ticks, parking,
+--     and decay: this module uses no clock and no other effect.
+--   - Record-name validation: checking record names needs the pocket key
+--     and belongs to libpachinko; any String is a valid key here.
+--     Decided by the maintainer on 2026-12-30.
+--   - The Python layer (`record-queue-py`) and any conveniences built on
+--     top of this core.
+--   - Language types, storage layout, memory bounds, wire format, and
+--     performance: implementation.
 --
 -- Dependencies
---   None.
+--   None. Kept separate from docs/specs/pachinko.allium (decision 0041).
 --
 -- Vocabulary
---   Pending elicitation.
+--   Record queue: one queue holding the records of a single pocket,
+--     ordered by position smallest first, breaking ties by key (by Unicode
+--     code point).
+--   Record: the one slot a key has in a record queue, carrying the newest
+--     stored rank and payload. Never item, event, or message.
+--   Key: the caller-supplied string that identifies a record in a record
+--     queue. Any String is accepted; record-name rules belong to
+--     libpachinko. One record exists per key. Decided by the maintainer
+--     on 2026-12-30.
+--   Rank: the caller-supplied order between versions of one key; higher
+--     wins. A rank is a signed 64-bit integer; valid_rank(rank) is a black
+--     box: whether rank is between -9223372036854775808 and
+--     9223372036854775807 inclusive (-2^63 to 2^63 - 1). Decided by the
+--     maintainer on 2026-12-05 (carried over from docs/specs/pachinko.allium).
+--     A version is one publish of a key and its rank orders it; the rank
+--     itself is never called a version.
+--   Arrival: the caller-supplied integer counter given with each publish
+--     to identify the order of arrival (never called "position" to the
+--     caller and never "timestamp", because this module has no clock).
+--     Any integer is accepted — including one equal to or lower than an
+--     earlier publish's — with no refusal; callers are expected to supply
+--     a rising counter, and a lower arrival can place a record ahead of
+--     earlier-published ones.
+--     Arrival affects a record's position without guaranteeing it: the
+--     queue decides when to use it. libpachinko allots a record arrival
+--     from its deployment-wide rising counter on a new key or a first
+--     deferral (and also uses that shared counter for pocket positions),
+--     so an ignored record arrival spends no counter value and decision
+--     0023 and the positions in docs/specs/pachinko.allium still hold;
+--     the Python RecordQueue counts for itself and supplies the counter
+--     to the core. With strictly rising values (and libpachinko applying
+--     its own batch cap and record-name checks), single-pocket ordering
+--     and held-set reconciliation match docs/specs/pachinko.allium.
+--     (Behaviour and name decided by the maintainer on 2026-12-30.)
+--   Payload: a version's opaque content of any type. The queue never
+--     inspects or transforms a payload; payload and held_payload carry it
+--     whole across every rule. Typed String below because Allium 3 has no
+--     type parameters; the String stands for any opaque value. Decided by
+--     the maintainer on 2026-12-30. Never body or value.
+--   Note: an optional opaque value of any type carried by a nack. It
+--     comes back with the dead letter when the held set ends, and the
+--     queue never reads it. libpachinko can use it to carry nacked_at.
+--     Typed String? below because Allium 3 has no type parameters; the
+--     String stands for any opaque value. Decided by the maintainer on
+--     2026-12-30.
+--   Supersede: a higher rank replaces a record's rank and payload in
+--     place without changing its position. Never dedupe, upsert, or duel.
+--   Shed version: a version that left the queue without being acked —
+--     superseded, stale, or nacked (a dead letter). Returned to the caller
+--     by the action that shed it; the queue keeps no history of shed
+--     versions. Decided by the maintainer on 2026-12-30. Never dropped.
+--   Dead letter: a nacked held version, returned to the caller (with its
+--     optional note) when the held set ends. Never poison message.
+--   Position: the queue's own ordering integer on a record, internal to
+--     the queue and exposed on no surface. Records are ordered smallest
+--     position first, with ties settled by key (unique because
+--     OneRecordPerKey holds). A new key takes the arrival it was
+--     published with as its position, and a supersede keeps that position
+--     (ignoring its own arrival). The first newer version deferred behind
+--     a held version takes the arrival it was published with as its
+--     arrival position; a later version that supersedes it while it waits
+--     inherits that arrival position (ignoring its own arrival). The
+--     record takes that arrival position when the held set ends only if
+--     the held version was acked or nacked. Decided by the maintainer on
+--     2026-12-30. Keys compare by Unicode code point (which matches
+--     UTF-8 byte order for valid UTF-8 strings). Never timestamp.
+--   Queued, held: a record's states. A held record is unsettled, acked,
+--     or nacked: an ack or a nack marks it, and it stays held until the
+--     held set ends.
+--   Held set: the records handed out by pulling from a record queue, each
+--     at the rank and payload it was handed out with. A record joins the
+--     held set when pulled and leaves it only when the held set ends.
+--     Never transaction or lock.
+--   Deferred: said of a newer version that arrived while its key was
+--     held. It waits behind the held version in the same record and is
+--     not pullable in that held set. A higher rank supersedes it at once,
+--     returning the replaced deferred version; the deferred version still
+--     waiting when the held set ends is queued then.
+--   Outcome: one trigger that is processed, with every rule its chain
+--     reaches. A refused action is no outcome and changes nothing.
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+-- What a publish answers: the outcome that Published carries.
+-- The pocket-level outcome created belongs to docs/specs/pachinko.allium.
+enum PublishOutcome { new_key | superseded | stale }
+
+-- Why a version left the queue without being acked.
+enum ShedReason { superseded | stale | nacked }
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- One single-pocket record queue. It keeps no arrival counter of its
+-- own: callers supply an arrival integer with every publish, and the
+-- queue records it as position on a new key or as deferred_position on
+-- the first version deferred behind a held one.
+entity RecordQueue {
+    records: Record with queue = this
+    queued_records: records where status = queued
+    held_records: records where status = held
+    held_sets: HeldSet with queue = this
+    open_held_sets: held_sets where status = open
+
+    invariant AtMostOneOpenHeldSet {
+        open_held_sets.count <= 1
+    }
+
+    invariant HeldRecordsNeedOpenSet {
+        held_records.count > 0 implies open_held_sets.count = 1
+    }
+}
+
+-- A set of records currently held from one record queue. At most one held
+-- set is open per queue at a time. Ending a held set reconciles every
+-- record it holds and moves the held set to the terminal ended state, so
+-- any later operation on an ended held set cannot affect a later hold on
+-- the same queue.
+entity HeldSet {
+    queue: RecordQueue
+    status: open | ended
+
+    held_records: Record with status = held and held_set = this
+
+    transitions status {
+        open -> ended
+        terminal: ended
+    }
+
+    invariant OpenHasHeldRecords {
+        status = open implies held_records.count > 0
+    }
+
+    invariant EndedHasNoHeldRecords {
+        status = ended implies held_records.count = 0
+    }
+}
+
+-- One record per key per record queue. Queued records are ordered by
+-- position smallest first, breaking ties by key (by Unicode code point).
+-- A supersede changes rank and payload and leaves position alone. While
+-- a record is held, held_set names its open held set, held_rank and
+-- held_payload are the version handed out, and mark is what the caller
+-- has said of it. rank and payload move on when a newer version is
+-- deferred behind the held one. deferred_position is the arrival given
+-- with the first such version, which a version that supersedes it
+-- inherits, so deferred_position != null says a version is deferred.
+-- nack_note holds the optional opaque note given when the record was
+-- nacked.
+entity Record {
+    queue: RecordQueue
+    key: String
+    rank: Integer
+    payload: String
+    position: Integer
+    status: queued | held
+    held_set: HeldSet when status = held
+    held_rank: Integer when status = held
+    held_payload: String when status = held
+    mark: unsettled | acked | nacked when status = held
+    nack_note: String? when status = held
+    deferred_position: Integer? when status = held
+
+    transitions status {
+        queued -> held
+        held -> queued
+    }
+
+    invariant RecordRankInRange {
+        valid_rank(rank)
+    }
+
+    invariant HeldRankInRange {
+        status = held implies valid_rank(held_rank)
+    }
+
+    invariant HeldVersionNotNewer {
+        status = held implies held_rank <= rank
+    }
+
+    invariant HeldBelongsToQueue {
+        status = held implies held_set.queue = queue
+    }
+
+    invariant HeldBelongsToOpenSet {
+        status = held implies held_set.status = open
+    }
+
+    invariant OnlyNackedHasNackNote {
+        status = held and mark != nacked implies nack_note = null
+    }
+
+    invariant DeferredHasArrivalPosition {
+        status = held and held_rank < rank implies deferred_position != null
+    }
+
+    invariant OnlyDeferredHasArrivalPosition {
+        status = held and held_rank = rank implies deferred_position = null
+    }
+
+    -- With nothing deferred, the held version is the record's version,
+    -- and both copies agree.
+    invariant HeldCopiesAgree {
+        status = held and deferred_position = null implies held_payload = payload
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Create ---------------------------------------------------
+-- Creating a record queue starts it empty with no open held set. Any
+-- number of independent queues may exist. CreateQueue and
+-- QueueCreatedAnswer are one outcome, returning the new queue in
+-- Created.
+
+rule CreateQueue {
+    when: Create()
+    ensures: RecordQueue.created()
+}
+
+rule QueueCreatedAnswer {
+    when: queue: RecordQueue.created
+    ensures: Created(queue: queue)
+}
+
+-- Publish --------------------------------------------------
+-- Four rules share the trigger with disjoint guards. Every Publish rule
+-- requires valid_rank(rank). A publish with a rank outside the signed
+-- 64-bit range matches no rule and is refused as RankOutOfRange before
+-- EqualRank is checked, changing nothing. No rule covers rank = stored
+-- rank, so that publish is refused as EqualRank and changes nothing,
+-- whatever its payload (PublishRefusals). Decided by the maintainer on
+-- 2026-12-30 (and carried over from docs/specs/pachinko.allium).
+--
+-- The stored rank is record.rank whatever the record's state: queued, or
+-- held and unsettled, acked, or nacked. A key acked or nacked in an open
+-- held set keeps its record until that held set ends, so a publish of
+-- that key is judged against the kept record like any other: a higher
+-- rank is deferred behind the held version, an equal rank is refused as
+-- EqualRank, and a lower rank is stale. The stored rank is the newest
+-- version's, not the held one's: publishing at held_rank is refused as
+-- EqualRank when nothing is deferred and is stale when a newer version
+-- is deferred.
+--
+-- Every publish carries an integer arrival counter. Any integer is
+-- accepted — equal to or lower than earlier ones included — with no
+-- refusal. PublishNewKey stores arrival as the new record's position,
+-- and DeferBehindHeldVersion stores arrival as the deferred version's
+-- deferred_position. Supersede, DropStalePublish, and refused publishes
+-- do not use arrival. libpachinko allots a record arrival from its
+-- deployment-wide rising counter on a new key or a first deferral (and
+-- also uses that shared counter for pocket positions), so decision 0023
+-- and docs/specs/pachinko.allium still hold; the Python RecordQueue
+-- counts for itself. Decided by the maintainer on 2026-12-30.
+--
+-- When a publish sheds a version at once (Supersede or DropStalePublish),
+-- Published returns that shed version directly to the caller and the
+-- queue keeps no copy. DeferBehindHeldVersion returns shed: null because
+-- the held version stays in the held set until the hold ends.
+
+rule PublishNewKey {
+    when: Publish(queue, key, rank, arrival, payload)
+    requires: valid_rank(rank)
+    requires: not exists Record{queue: queue, key: key}
+    ensures: Record.created(
+        queue: queue,
+        key: key,
+        rank: rank,
+        payload: payload,
+        position: arrival,
+        status: queued
+    )
+    ensures: Published(
+        queue: queue,
+        key: key,
+        outcome: PublishOutcome.new_key,
+        shed: null
+    )
+}
+
+-- The loser is a version nobody holds: the record is queued, or it is
+-- held with a newer version already deferred behind the held one, and
+-- that deferred version is the loser. It is returned as shed at once. A
+-- deferred version's arrival position stays with the record, as a queued
+-- record's position does; this publish's arrival is not used.
+rule Supersede {
+    when: Publish(queue, key, rank, _, payload)
+    requires: valid_rank(rank)
+    let record = Record{queue: queue, key: key}
+    requires: exists record
+    requires: rank > record.rank
+    requires: record.status = queued or (record.status = held and record.deferred_position != null)
+    let old_rank = record.rank
+    let old_payload = record.payload
+    ensures: record.rank = rank
+    ensures: record.payload = payload
+    ensures: Published(
+        queue: queue,
+        key: key,
+        outcome: PublishOutcome.superseded,
+        shed: {
+            key: key,
+            rank: old_rank,
+            payload: old_payload,
+            reason: ShedReason.superseded,
+            note: null
+        }
+    )
+}
+
+-- The loser is the held version. It is not shed and nothing about it
+-- changes: it stays in the held set, at held_rank and held_payload,
+-- whatever its mark, until the held set ends, and the rules under
+-- "Hold end" decide then where it goes. The newer version is deferred
+-- behind it and takes this publish's arrival as its arrival position.
+rule DeferBehindHeldVersion {
+    when: Publish(queue, key, rank, arrival, payload)
+    requires: valid_rank(rank)
+    let record = Record{queue: queue, key: key}
+    requires: exists record
+    requires: rank > record.rank
+    requires: record.status = held
+    requires: record.deferred_position = null
+    ensures: record.rank = rank
+    ensures: record.payload = payload
+    ensures: record.deferred_position = arrival
+    ensures: Published(
+        queue: queue,
+        key: key,
+        outcome: PublishOutcome.superseded,
+        shed: null
+    )
+}
+
+rule DropStalePublish {
+    when: Publish(queue, key, rank, _, payload)
+    requires: valid_rank(rank)
+    let record = Record{queue: queue, key: key}
+    requires: exists record
+    requires: rank < record.rank
+    ensures: Published(
+        queue: queue,
+        key: key,
+        outcome: PublishOutcome.stale,
+        shed: {
+            key: key,
+            rank: rank,
+            payload: payload,
+            reason: ShedReason.stale,
+            note: null
+        }
+    )
+}
+
+-- Pull -----------------------------------------------------
+-- take_ordered(records, limit) is a black box: the records ordered by
+-- (position, key) — smallest position first, breaking ties by key (by
+-- Unicode code point). When limit is absent (null), it returns every
+-- record in records in that order. When limit is present and at least
+-- 1, it returns the first limit records (or all of them when limit
+-- exceeds their count). When limit is present and below 1, it returns
+-- no records. There is no largest batch size at this layer, and limit
+-- is optional; a caller such as libpachinko caps limit itself (for
+-- example with config.max_pull_batch). (Optional limit, no largest
+-- batch size, and tie-breaking by key decided by the maintainer on
+-- 2026-12-30.)
+--
+-- A pull emits Handed for each record of the batch and HoldRecord moves
+-- that record to held; the whole pull is one outcome, and the chain is
+-- how the per-record transition is written. Each entry in the records
+-- returned by Held or Batch presents the held view of that record
+-- (key, held_rank, held_payload, and mark, initially unsettled), so a
+-- later publish that defers a newer version behind it never changes the
+-- rank or payload the pull handed out.
+--
+-- Pulling on the queue opens a held set only when no held set is open
+-- and there is at least one record to hold. At most one held set is open
+-- at a time: if a held set is already open, no rule matches Pull and the
+-- action is refused as AlreadyHeld (even when limit is below 1 or no
+-- queued records remain); callers pull more records through PullMore on
+-- the open held set. When no held set is open and there is nothing to
+-- hold (either no queued records remain or limit is present and below
+-- 1), no held set opens and Pull answers NothingHeld, so the next Pull
+-- works. Decided by the maintainer on 2026-12-30.
+
+rule PullOpensHeldSet {
+    when: Pull(queue, limit?)
+    requires: queue.open_held_sets.count = 0
+    requires: limit = null or limit >= 1
+    requires: queue.queued_records.count > 0
+    let batch = take_ordered(queue.queued_records, limit)
+    ensures: HeldSet.created(queue: queue, status: open)
+    ensures:
+        for record in batch:
+            Handed(held_set: HeldSet{queue: queue, status: open}, record_key: record.key)
+    ensures: Held(
+        queue: queue,
+        held_set: HeldSet{queue: queue, status: open},
+        records: batch
+    )
+}
+
+rule PullFindsNothing {
+    when: Pull(queue, limit?)
+    requires: queue.open_held_sets.count = 0
+    requires: (limit != null and limit < 1) or queue.queued_records.count = 0
+    ensures: NothingHeld(queue: queue)
+}
+
+-- Pulling on an open held set adds queued records in (position, key)
+-- order to that held set — every remaining queued record when limit is
+-- absent, or up to limit when limit >= 1 — and returns only the newly
+-- held records. When no queued records remain or limit is present and
+-- below 1, it returns an empty batch and leaves the held set open
+-- (decided by the maintainer on 2026-12-30). A record already in the
+-- held set is never handed out again while the hold is open. Pulling on
+-- an ended held set matches no rule and is refused as HeldSetEnded.
+rule PullIntoHeldSet {
+    when: PullMore(held_set, limit?)
+    requires: held_set.status = open
+    let queue = held_set.queue
+    let batch = take_ordered(queue.queued_records, limit)
+    ensures:
+        for record in batch:
+            Handed(held_set: held_set, record_key: record.key)
+        Batch(held_set: held_set, records: batch)
+}
+
+rule HoldRecord {
+    when: Handed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = queued
+    ensures: record.status = held
+    ensures: record.held_set = held_set
+    ensures: record.held_rank = record.rank
+    ensures: record.held_payload = record.payload
+    ensures: record.mark = unsettled
+    ensures: record.nack_note = null
+    ensures: record.deferred_position = null
+}
+
+-- Ack and nack ---------------------------------------------
+-- An ack or a nack marks a held record and removes nothing. The record
+-- stays in the held set, at the rank and payload it was handed out with,
+-- until the held set ends, and the rules under "Hold end" act on the
+-- mark then.
+--
+-- The first mark stands: repeating an ack on an acked record or a nack
+-- on a nacked record succeeds and changes nothing; acking a nacked
+-- record or nacking an acked one matches no rule and is refused as
+-- MarkConflict. Acting on an ended held set is refused as HeldSetEnded,
+-- and acting on a key not in the held set is refused as RecordNotHeld
+-- (HeldSetActionRefusals).
+--
+-- A nack may carry an optional opaque note (note?). On the first nack,
+-- the note is kept on the record so it returns with the dead letter when
+-- the held set ends. A repeated nack ignores any new or absent note and
+-- keeps the first note unchanged so callers such as libpachinko retain
+-- the original nacked_at on retries. Decided by the maintainer on
+-- 2026-12-30.
+
+rule AckMarksRecord {
+    when: Ack(held_set, key)
+    requires: held_set.status = open
+    let record = Record{queue: held_set.queue, key: key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = unsettled
+    ensures: record.mark = acked
+    ensures: Marked(held_set: held_set, key: key)
+}
+
+rule AckRepeats {
+    when: Ack(held_set, key)
+    requires: held_set.status = open
+    let record = Record{queue: held_set.queue, key: key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = acked
+    ensures: Marked(held_set: held_set, key: key)
+}
+
+rule NackMarksRecord {
+    when: Nack(held_set, key, note?)
+    requires: held_set.status = open
+    let record = Record{queue: held_set.queue, key: key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = unsettled
+    ensures: record.mark = nacked
+    ensures: record.nack_note = note
+    ensures: Marked(held_set: held_set, key: key)
+}
+
+rule NackRepeats {
+    when: Nack(held_set, key, _?)
+    requires: held_set.status = open
+    let record = Record{queue: held_set.queue, key: key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = nacked
+    ensures: Marked(held_set: held_set, key: key)
+}
+
+-- Hold end -------------------------------------------------
+-- Ending a held set reconciles every record in it. This is the only time
+-- a held record is removed and the only time a held version is shed as
+-- superseded or as a dead letter. EndHeldSet and the rules that answer
+-- its Freed are one outcome, as a pull and its HoldRecord are, so the
+-- invariants hold after the whole of it. Six rules answer Freed with
+-- disjoint guards, one per row:
+--
+--   mark      | deferred? | held version       | left in the queue
+--   unsettled | no        | goes back          | same record, same position
+--   unsettled | yes       | superseded (shed)  | newer version at the held
+--             |           |                    |   version's position
+--   acked     | no        | consumed (nowhere) | nothing
+--   acked     | yes       | consumed (nowhere) | newer version at its
+--             |           |                    |   arrival position
+--   nacked    | no        | dead letter (shed) | nothing
+--   nacked    | yes       | dead letter (shed) | newer version at its
+--             |           |                    |   arrival position
+--
+-- EndHeldSet passes held_set.held_records through take_ordered with no
+-- limit so Freed runs in (position, key) order — smallest held position
+-- first, breaking ties by key (by Unicode code point) — and the shed
+-- versions (superseded and dead letters) are reported in that order
+-- (HeldRecordsOrderedByPosition).
+-- The queue keeps no history of the shed versions once the outcome
+-- returns them to the caller. Ending a held set is therefore one-shot:
+-- calling it again on an ended held set matches no rule and is refused
+-- as HeldSetEnded. Decided by the maintainer on 2026-12-30.
+
+rule EndHeldSet {
+    when: End(held_set)
+    requires: held_set.status = open
+    let held = take_ordered(held_set.held_records, null)
+    ensures: held_set.status = ended
+    ensures:
+        for record in held:
+            Freed(held_set: held_set, record_key: record.key)
+    ensures: Ended(held_set: held_set)
+}
+
+rule RequeueUnsettledRecord {
+    when: Freed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = unsettled
+    requires: record.deferred_position = null
+    ensures: record.status = queued
+    ensures: record.held_set = null
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nack_note = null
+    ensures: record.deferred_position = null
+}
+
+rule SupersedeUnsettledHeldVersion {
+    when: Freed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = unsettled
+    requires: record.deferred_position != null
+    let held_rank = record.held_rank
+    let held_payload = record.held_payload
+    ensures: VersionShed(
+        held_set: held_set,
+        key: record_key,
+        rank: held_rank,
+        payload: held_payload,
+        reason: ShedReason.superseded,
+        note: null
+    )
+    ensures: record.status = queued
+    ensures: record.held_set = null
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nack_note = null
+    ensures: record.deferred_position = null
+}
+
+rule ConsumeAckedRecord {
+    when: Freed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = acked
+    requires: record.deferred_position = null
+    ensures: not exists record
+}
+
+rule ConsumeAckedVersionQueueDeferred {
+    when: Freed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = acked
+    requires: record.deferred_position != null
+    let arrival_position = record.deferred_position
+    ensures: record.status = queued
+    ensures: record.position = arrival_position
+    ensures: record.held_set = null
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nack_note = null
+    ensures: record.deferred_position = null
+}
+
+rule DeadLetterNackedRecord {
+    when: Freed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = nacked
+    requires: record.deferred_position = null
+    let held_rank = record.held_rank
+    let held_payload = record.held_payload
+    let nack_note = record.nack_note
+    ensures: VersionShed(
+        held_set: held_set,
+        key: record_key,
+        rank: held_rank,
+        payload: held_payload,
+        reason: ShedReason.nacked,
+        note: nack_note
+    )
+    ensures: not exists record
+}
+
+rule DeadLetterNackedVersionQueueDeferred {
+    when: Freed(held_set, record_key)
+    let record = Record{queue: held_set.queue, key: record_key}
+    requires: exists record
+    requires: record.status = held
+    requires: record.held_set = held_set
+    requires: record.mark = nacked
+    requires: record.deferred_position != null
+    let held_rank = record.held_rank
+    let held_payload = record.held_payload
+    let nack_note = record.nack_note
+    let arrival_position = record.deferred_position
+    ensures: VersionShed(
+        held_set: held_set,
+        key: record_key,
+        rank: held_rank,
+        payload: held_payload,
+        reason: ShedReason.nacked,
+        note: nack_note
+    )
+    ensures: record.status = queued
+    ensures: record.position = arrival_position
+    ensures: record.held_set = null
+    ensures: record.held_rank = null
+    ensures: record.held_payload = null
+    ensures: record.mark = null
+    ensures: record.nack_note = null
+    ensures: record.deferred_position = null
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant OneRecordPerKey {
+    for a in Records:
+        for b in Records:
+            a != b and a.queue = b.queue implies a.key != b.key
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+-- Creating a new empty record queue.
+surface QueueCreation {
+    provides:
+        Create()
+
+    @guarantee CreateReturnsQueue
+        -- Each Create creates a new independent empty record queue and
+        -- returns it in Created, giving the caller QueueAccess to it.
+}
+
+-- Operations and inspection on a record queue.
+surface QueueAccess {
+    context queue: RecordQueue
+
+    exposes:
+        queue.records.count
+        for record in queue.records:
+            record.key
+
+    provides:
+        Publish(queue, key, rank, arrival, payload)
+        Pull(queue, limit?)
+
+    -- The caller can reach the open held set from the queue (zero or one
+    -- by AtMostOneOpenHeldSet). Decided by the maintainer on 2026-12-30.
+    related:
+        for held_set in queue.open_held_sets:
+            HeldSetAccess(held_set)
+
+    @guarantee PublishRefusals
+        -- A publish no rule accepts is refused and changes nothing. The
+        -- refusals are checked in this order and the first that applies
+        -- is the one the caller is told. RankOutOfRange: the publish's
+        -- rank is outside the signed 64-bit integer range
+        -- (valid_rank(rank) does not hold). EqualRank: the queue has a
+        -- record for the key and the publish's rank equals its stored
+        -- rank. Any integer arrival is accepted; there is no refusal for
+        -- arrival, and a refused publish does not use it. Decided by the
+        -- maintainer on 2026-12-30.
+
+    @guarantee PullRefusals
+        -- Pulling on the queue while a held set is already open is
+        -- refused as AlreadyHeld and changes nothing, even when limit is
+        -- present and below 1 or no queued records remain. Callers add
+        -- more records to an open held set through HeldSetAccess.
+        -- Decided by the maintainer on 2026-12-30.
+
+    @guarantee EveryShedVersionReturned
+        -- A version leaves the queue in one of three ways, and nothing
+        -- leaves silently. Acked, it is consumed and returned nowhere.
+        -- Nacked, it is returned as a dead letter (with its optional
+        -- opaque note) when the held set ends. Neither, and it loses a
+        -- supersede or arrives with a rank in range lower than stored,
+        -- it is returned as a shed version: at once when nobody holds
+        -- it, and when the held set ends when a held set does. One
+        -- publish of a key is shed at most once, and the queue keeps no
+        -- history of shed versions. Decided by the maintainer on
+        -- 2026-12-30.
+
+    @guarantee InitialPositionNewestPayload
+        -- A new key takes its position from the arrival given with the
+        -- publish that created it. Replacing a queued version or an
+        -- already-deferred version keeps the existing position or
+        -- arrival position and ignores the incoming arrival; only rank
+        -- and payload change, and held_payload is untouched. The first
+        -- newer version deferred behind a held version stores its
+        -- arrival as deferred_position whatever the held record's mark
+        -- is at that time. When the held set ends: if the held version
+        -- remained unsettled, the deferred version takes the held
+        -- version's position; if the held version was acked or nacked,
+        -- the deferred version is queued at that stored
+        -- deferred_position. A stale publish and a refused publish do
+        -- not use their arrival. A lower arrival can place a record
+        -- ahead of earlier-published records. Decided by the maintainer
+        -- on 2026-12-30.
+
+    @guarantee SmallestPositionFirst
+        -- A pull selects queued records ordered by (position, key) —
+        -- smallest position first, breaking ties by key — and hands out
+        -- each entry at its held view (key, held_rank, held_payload, and
+        -- mark). There is no largest batch size at this layer: omitting
+        -- limit takes every queued record, a positive limit takes at
+        -- most limit records, and a limit below 1 takes none. When no
+        -- held set is open, an accepted pull on the queue with nothing
+        -- to hold (no queued records or a limit below 1) opens no held
+        -- set and answers NothingHeld, so the next pull on the queue
+        -- works. On an open held set, a pull with a limit below 1 or no
+        -- queued records returns an empty batch and leaves the held set
+        -- open. With strictly rising arrivals, single-pocket ordering
+        -- matches docs/specs/pachinko.allium. Decided by the maintainer
+        -- on 2026-12-30. Keys compare by Unicode code point.
+
+    @guarantee NoEffects
+        -- Every operation is pure and deterministic over the queue's
+        -- state and arguments: no clock, no randomness, no I/O, and no
+        -- other effect.
+}
+
+-- Operations and inspection on a held set.
+surface HeldSetAccess {
+    context held_set: HeldSet
+
+    -- Each entry returned by Pull (in Held) and PullMore (in Batch)
+    -- carries the same held view as exposed here: key, held_rank,
+    -- held_payload, and mark, reflecting the version handed out rather
+    -- than any newer version later deferred behind it.
+    exposes:
+        for record in held_set.held_records:
+            record.key
+            record.held_rank
+            record.held_payload
+            record.mark
+
+    provides:
+        PullMore(held_set, limit?)
+        Ack(held_set, key)
+        Nack(held_set, key, note?)
+        End(held_set)
+
+    @guarantee HeldSetActionRefusals
+        -- An action on a held set that no rule accepts is refused and
+        -- changes nothing. The refusals are checked in this order and
+        -- the first that applies is the one the caller is told.
+        -- HeldSetEnded, of any action on a held set (including ending it
+        -- a second time): the held set has already ended. RecordNotHeld,
+        -- of an ack or a nack: the held set holds no record for the key.
+        -- MarkConflict, of an ack or a nack: the held set holds the
+        -- record for the key and it carries the opposite mark. Decided
+        -- by the maintainer on 2026-12-30.
+
+    @guarantee HeldRecordsOrderedByPosition
+        -- The held records exposed by a held set are listed in
+        -- (position, key) order — smallest held position first, breaking
+        -- ties by key (by Unicode code point). Ending the held set
+        -- reconciles them in the same order, so the shed versions
+        -- returned by End are ordered smallest held position first, then
+        -- by key, across all shed records.
+
+    @guarantee OneVisitPerKeyPerHold
+        -- A key handed out in a held set is not handed out again in that
+        -- held set. Its record stays held until the held set ends,
+        -- acked, nacked, or unsettled, so a newer version that arrives
+        -- meanwhile is deferred behind it and pulled only after the held
+        -- set ends.
+
+    @guarantee HeldSetStableUntilEnd
+        -- The held set does not change under the caller. A record handed
+        -- out stays in it, at the rank and payload it was handed out
+        -- with, until the held set ends: PullMore adds records, Ack and
+        -- Nack set a mark, and nothing else changes it. While the held
+        -- set is open, no held version is superseded or dead-lettered.
+        -- Ending the held set reconciles each held record against its
+        -- mark and against any newer version deferred behind it.
+
+    @guarantee MarksStand
+        -- An ack or a nack commits the record's mark when it is
+        -- processed, while settling the held record waits until the held
+        -- set ends. The first mark on a held record stands: repeating
+        -- the same mark succeeds and changes nothing; the opposite mark
+        -- is refused as MarkConflict. On a nack, the first note stands
+        -- (a repeat nack ignores any new or absent note), and that
+        -- opaque note is returned untouched with the dead letter when
+        -- the held set ends. Decided by the maintainer on 2026-12-30.
+
+    @guarantee NothingLostWhileHeld
+        -- A newer version published while a key is held, with a rank in
+        -- range, is never lost, whatever the held record's mark. The
+        -- highest rank to arrive is deferred behind the held version and
+        -- queued when the held set ends; any deferred version it
+        -- supersedes on the way is returned as shed at once. An ack or a
+        -- nack marks only the version handed out.
+
+    @guarantee EndReportsShedInOrder
+        -- Ending an open held set returns every VersionShed emitted by
+        -- its Freed rules in one sequence ordered by (position, key) —
+        -- smallest held position first, breaking ties by key (by Unicode
+        -- code point) — and keeps no copy in the queue. Each shed
+        -- version carries its key, held rank, held payload, reason
+        -- (nacked for a dead letter, superseded for an unsettled held
+        -- version with a deferred newer version), and optional note (for
+        -- nacked only; null for superseded). Callers that need dead
+        -- letters and superseded versions separately can split that
+        -- sequence by reason while preserving each group's order.
+}
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+-- The questions keep their numbers; the numbering never compacts.
+-- All five questions were closed by the maintainer on 2026-12-30:
+--   1. Callers supply an integer arrival counter on every publish (any
+--      integer accepted, no refusal; position stays internal and ties
+--      are broken by key; creating a new key and first deferral behind
+--      a held version store arrival, while replacing a queued or
+--      already-deferred version, stale publishes, and refused publishes
+--      ignore it).
+--   2. No largest batch size at this layer; limit is optional on Pull
+--      and PullMore (omitted takes every queued record; below 1 yields
+--      an empty answer rather than a refusal, with AlreadyHeld still
+--      checked on the queue).
+--   3. Ending a held set is one-shot (a second attempt is refused as
+--      HeldSetEnded, keeping no history), and an empty pull on the queue
+--      opens no held set (NothingHeld).
+--   4. One held set is open at a time (AlreadyHeld), any String is a
+--      valid key, and the held-set refusal order is HeldSetEnded, then
+--      RecordNotHeld, then MarkConflict.
+--   5. The first nack note stands on repeat nacks.

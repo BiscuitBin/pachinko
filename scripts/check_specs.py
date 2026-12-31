@@ -1,7 +1,7 @@
-"""Verify Allium specification waivers and config references under `docs/specs/`.
+"""Verify Allium specification waivers and config references in every `SPEC_DIRS` folder.
 
 Checks:
-- At least one `.allium` specification file exists under `docs/specs/`, and every
+- At least one `.allium` specification file exists in each folder, and every
   file can be read and modelled with `allium model`.
 - Every line mentioning `allium-ignore` is a well-formed whole-line directive
   (`-- allium-ignore code[, code]`) preceded by a comment explaining the reason.
@@ -365,6 +365,7 @@ def check_specs(
 SPEC_DIRS = (
     Path("docs") / "specs",
     Path("crates") / "record-queue" / "specs",
+    Path("crates") / "record-queue-py" / "specs",
 )
 
 
