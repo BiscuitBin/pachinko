@@ -235,7 +235,11 @@ impl Model {
             .filter(|record| record.held.is_none())
             .collect();
         batch.sort_unstable_by_key(|record| (record.position, record.key));
-        batch.truncate(limit.map_or(usize::MAX, |limit| usize::try_from(limit).unwrap_or(0)));
+        batch.truncate(match limit {
+            Some(limit) if limit < 1 => 0,
+            Some(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
+            None => usize::MAX,
+        });
         for record in &mut batch {
             record.held = Some(Held {
                 rank: record.rank,
