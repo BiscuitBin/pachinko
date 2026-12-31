@@ -177,6 +177,10 @@ pub enum Refusal {
     EqualRank,
     /// A held set is already open.
     AlreadyHeld,
+    /// Another queue opened the held set.
+    WrongQueue,
+    /// The held set has ended.
+    HeldSetEnded,
 }
 
 impl fmt::Display for Refusal {
@@ -184,6 +188,8 @@ impl fmt::Display for Refusal {
         f.write_str(match self {
             Self::EqualRank => "the rank equals the key's stored rank",
             Self::AlreadyHeld => "a held set is already open",
+            Self::WrongQueue => "the held set belongs to another queue",
+            Self::HeldSetEnded => "the held set has ended",
         })
     }
 }
@@ -204,6 +210,11 @@ mod tests {
             "the rank equals the key's stored rank"
         );
         assert_eq!(text(Refusal::AlreadyHeld), "a held set is already open");
+        assert_eq!(
+            text(Refusal::WrongQueue),
+            "the held set belongs to another queue"
+        );
+        assert_eq!(text(Refusal::HeldSetEnded), "the held set has ended");
     }
 
     fn shed() -> ShedVersion<u8, u8> {

@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// ```
 #[derive(Clone, Debug)]
 pub struct HeldSet {
-    token: Arc<()>,
+    pub(crate) token: Arc<()>,
     generation: u64,
 }
 
