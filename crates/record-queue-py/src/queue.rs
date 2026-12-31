@@ -289,6 +289,8 @@ mod tests {
                 let limit = py.eval(limit, None, None).expect("a limit");
                 let rows = queue.call_method1("pull", (limit,)).expect("no hold");
                 assert_eq!(rows.to_string(), expected);
+                let held = queue.borrow().queue.held_records().len();
+                assert_eq!(rows.len().expect("a list"), held);
             }
         });
     }

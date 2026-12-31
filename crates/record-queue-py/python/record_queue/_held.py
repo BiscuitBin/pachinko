@@ -31,7 +31,7 @@ class HeldRecord[T]:
 
 
 class HeldSet[T]:
-    """The records a pull handed out, in the order the queue received their keys.
+    """The records a pull handed out, oldest first.
 
     `len(held)` is the number of records, and a loop over it gives each `HeldRecord`.
     """
