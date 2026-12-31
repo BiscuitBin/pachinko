@@ -3,6 +3,7 @@
 import gc
 import sys
 import weakref
+from dataclasses import FrozenInstanceError
 from typing import Any
 
 import pytest
@@ -31,18 +32,9 @@ def test_publish_and_inspect_example() -> None:
 @pytest.mark.parametrize("rank", [2**63, -(2**63) - 1, 10**100])
 def test_a_rank_outside_64_bits_is_refused(rank: int) -> None:
     q: rq.RecordQueue[str] = rq.RecordQueue()
-    with pytest.raises(rq.RankOutOfRange) as refused:
+    with pytest.raises(rq.RankOutOfRange):
         q.publish("k1", rank=rank, payload="v1")
-    assert refused.value.args == ("k1",)
     assert len(q) == 0
-
-
-def test_an_equal_rank_is_refused() -> None:
-    q: rq.RecordQueue[str] = rq.RecordQueue()
-    q.publish("k1", rank=1, payload="v1")
-    with pytest.raises(rq.EqualRank) as refused:
-        q.publish("k1", rank=1, payload="again")
-    assert refused.value.args == ("k1",)
 
 
 def test_a_broken_key_is_refused_before_its_rank() -> None:
@@ -52,12 +44,38 @@ def test_a_broken_key_is_refused_before_its_rank() -> None:
     assert len(q) == 0
 
 
-@pytest.mark.parametrize(("key", "rank"), [(123, 1), (None, 1), (b"k1", 1), ("k1", "1")])
+class Index:
+    """Converts to an int, but is not one."""
+
+    def __index__(self) -> int:
+        return 1
+
+
+@pytest.mark.parametrize(
+    ("key", "rank"), [(123, 1), (None, 1), (b"k1", 1), ("k1", "1"), ("k1", Index())]
+)
 def test_a_wrong_argument_type_is_a_type_error(key: Any, rank: Any) -> None:
     q: rq.RecordQueue[str] = rq.RecordQueue()
     with pytest.raises(TypeError):
         q.publish(key, rank=rank, payload="v1")
     assert len(q) == 0
+
+
+def test_rank_and_payload_are_keyword_only() -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    with pytest.raises(TypeError):
+        q.publish("k1", 1, payload="v1")  # type: ignore
+    with pytest.raises(TypeError):
+        q.publish("k1", "v1", rank=1)  # type: ignore
+
+
+def test_answers_are_frozen() -> None:
+    shed = rq.Shed("k1", 1, "v1", rq.ShedReason.STALE, None)
+    with pytest.raises(FrozenInstanceError):
+        shed.rank = 2  # type: ignore
+    published = rq.Published(rq.Outcome.STALE, shed)
+    with pytest.raises(FrozenInstanceError):
+        published.shed = None  # type: ignore
 
 
 def test_two_queues_share_no_records() -> None:

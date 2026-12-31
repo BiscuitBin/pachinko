@@ -8,6 +8,8 @@ use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use record_queue::{PublishOutcome, PublishResult, RecordQueue, Refusal, ShedReason};
 
+const KEYS: [&str; 4] = ["", "a", "\u{e9}", "e\u{301}"];
+
 type Shed = (String, i64, usize, ShedReason, Option<()>);
 type Answer = Result<(PublishOutcome, Option<Shed>), Refusal>;
 
@@ -89,13 +91,27 @@ fn assert_matches_model(queue: &RecordQueue<usize>, records: &[Record]) {
     payloads.sort_unstable();
     expected_payloads.sort_unstable();
     assert_eq!(payloads, expected_payloads);
+    for key in ["never published", "k1"].iter().chain(&KEYS) {
+        let expected = records.iter().any(|record| record.key == *key);
+        assert_eq!(queue.contains_key(key), expected, "{key:?}");
+    }
     for record in records {
-        assert!(queue.contains_key(record.key));
-        // Only a publish at the stored rank is refused, so the refusal shows that rank.
-        let probe = queue
-            .clone()
-            .publish(record.key.to_owned(), record.rank, 0, 0);
-        assert_eq!(answer(probe), Err(Refusal::EqualRank));
+        // The highest rank sheds any lower stored version, and is refused by an equal one.
+        let key = record.key.to_owned();
+        let probe = answer(queue.clone().publish(key.clone(), i64::MAX, 0, 0));
+        let shed = (
+            key,
+            record.rank,
+            record.payload,
+            ShedReason::Superseded,
+            None,
+        );
+        let expected = if record.rank == i64::MAX {
+            Err(Refusal::EqualRank)
+        } else {
+            Ok((PublishOutcome::Superseded, Some(shed)))
+        };
+        assert_eq!(probe, expected);
     }
 }
 
@@ -103,7 +119,6 @@ fn assert_matches_model(queue: &RecordQueue<usize>, records: &[Record]) {
 fn a_new_queue_is_empty() {
     assert_matches_model(&RecordQueue::new(), &[]);
     assert_matches_model(&RecordQueue::default(), &[]);
-    assert!(!RecordQueue::<usize>::new().contains_key(""));
 }
 
 #[test]
@@ -159,7 +174,7 @@ proptest! {
     fn any_sequence_follows_the_publish_rules(
         steps in prop::collection::vec(
             (
-                prop::sample::select(vec!["", "a", "\u{e9}", "e\u{301}"]),
+                prop::sample::select(&KEYS),
                 prop::sample::select(vec![i64::MIN, -1, 0, 1, i64::MAX]),
                 any::<i64>(),
             ),

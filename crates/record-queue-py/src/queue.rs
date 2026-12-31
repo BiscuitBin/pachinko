@@ -3,9 +3,10 @@
 //! Outcomes and shed reasons cross to Python as string tags, and a refusal as a
 //! [`_NativeRefusal`] that carries one. The Python package turns each tag into its public type.
 
-use pyo3::exceptions::{PyException, PyOverflowError, PyRuntimeError};
+use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
+use pyo3::types::PyInt;
 use record_queue::{PublishOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
 
 pyo3::create_exception!(
@@ -85,13 +86,10 @@ impl NativeQueue {
 }
 
 fn rank_from_python(rank: &Bound<'_, PyAny>) -> PyResult<i64> {
-    rank.extract().map_err(|error: PyErr| {
-        if error.is_instance_of::<PyOverflowError>(rank.py()) {
-            _NativeRefusal::new_err("rank_out_of_range")
-        } else {
-            error
-        }
-    })
+    let rank = rank.cast::<PyInt>()?;
+    // An `int` fails to convert only when it does not fit.
+    rank.extract()
+        .map_err(|_| _NativeRefusal::new_err("rank_out_of_range"))
 }
 
 fn refusal_to_python(refusal: Refusal) -> PyErr {
@@ -122,69 +120,88 @@ fn shed_to_python(shed: ShedVersion<PyObj, PyObj>) -> PyResult<ShedRow> {
 
 #[cfg(test)]
 mod tests {
-    use pyo3::exceptions::{PyTypeError, PyUnicodeEncodeError};
     use pyo3::prelude::*;
-    use pyo3::types::PyString;
 
     use super::{NativeQueue, PyObj};
 
-    /// The arrival the next accepted publish takes, and the only stored payload.
-    fn state(queue: &Bound<'_, NativeQueue>) -> (i64, String) {
+    /// The arrival the next accepted publish takes, and the rank and payload stored for `k1`.
+    fn state(queue: &Bound<'_, NativeQueue>) -> (i64, Option<(i64, String)>) {
         let py = queue.py();
         let queue = queue.borrow();
-        let payloads: Vec<String> = queue
-            .queue
-            .payloads()
-            .map(|payload| payload.0.extract(py).expect("a str payload"))
-            .collect();
-        assert_eq!(payloads.len(), 1);
-        (queue.next_arrival, payloads.concat())
-    }
-
-    fn publish<'py>(
-        queue: &Bound<'py, NativeQueue>,
-        key: &Bound<'py, PyAny>,
-        rank: i128,
-        payload: &str,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        queue.call_method1("publish", (key, rank, payload))
+        // Superseding `k1` on a clone sheds the stored version.
+        let mut clone = queue.queue.clone();
+        let result = clone.publish("k1".to_owned(), i64::MAX, 0, PyObj(py.None()));
+        let shed = result.expect("a rank below the maximum").shed;
+        let payload = |payload: PyObj| payload.0.extract(py).expect("a str payload");
+        let stored = shed.map(|shed| (shed.rank, payload(shed.payload)));
+        (queue.next_arrival, stored)
     }
 
     #[test]
-    fn every_accepted_publish_spends_an_arrival_and_no_refusal_does() {
+    fn a_refusal_changes_nothing_and_spends_no_arrival() {
+        Python::attach(|py| {
+            let refusals: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>, String)> = py
+                .eval(
+                    c"[
+                        (1, 3, 'TypeError'),
+                        ('\\ud800', 2**63, 'UnicodeEncodeError'),
+                        ('k1', '3', 'TypeError'),
+                        ('k1', 2**63, '_NativeRefusal: rank_out_of_range'),
+                        ('k1', -2**63 - 1, '_NativeRefusal: rank_out_of_range'),
+                        ('k1', 2, '_NativeRefusal: equal_rank'),
+                    ]",
+                    None,
+                    None,
+                )
+                .and_then(|refusals| refusals.extract())
+                .expect("a list of refusals");
+            let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
+            let refuse = |(key, rank, expected): &(Bound<'_, PyAny>, Bound<'_, PyAny>, String)| {
+                let refused = queue.call_method1("publish", (key, rank, "x"));
+                let error = refused.expect_err(expected).to_string();
+                assert!(error.starts_with(expected), "{error}");
+            };
+
+            assert_eq!(state(&queue), (0, None));
+            // An empty queue has no stored rank to equal, so the last one waits.
+            for refusal in &refusals[..5] {
+                refuse(refusal);
+                assert_eq!(state(&queue), (0, None), "{refusal:?}");
+            }
+            let stored = (1, Some((2, "new".to_owned())));
+            queue
+                .call_method1("publish", ("k1", 2, "new"))
+                .expect("a new key");
+            for refusal in &refusals {
+                refuse(refusal);
+                assert_eq!(state(&queue), stored, "{refusal:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_accepted_publish_spends_an_arrival_and_answers_in_tags() {
         Python::attach(|py| {
             let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
-            let key = PyString::new(py, "k1").into_any();
-            let broken = py.eval(c"'\\ud800'", None, None).expect("a str");
-            let number = 1_i64.into_pyobject(py).expect("an int").into_any();
-            let too_high = i128::from(i64::MAX) + 1;
-
-            let new = publish(&queue, &key, 2, "new").expect("a new key");
-            assert_eq!(new.to_string(), "('new_key', None)");
-            assert_eq!(state(&queue), (1, "new".to_owned()));
-
-            let refused = publish(&queue, &number, 3, "x").expect_err("not a str");
-            assert!(refused.is_instance_of::<PyTypeError>(py));
-            let refused = publish(&queue, &broken, too_high, "x").expect_err("a lone surrogate");
-            assert!(refused.is_instance_of::<PyUnicodeEncodeError>(py));
-            let refused = publish(&queue, &key, too_high, "x").expect_err("too high");
-            assert_eq!(refused.to_string(), "_NativeRefusal: rank_out_of_range");
-            let refused = publish(&queue, &key, 2, "x").expect_err("an equal rank");
-            assert_eq!(refused.to_string(), "_NativeRefusal: equal_rank");
-            assert_eq!(state(&queue), (1, "new".to_owned()));
-
-            let lower = publish(&queue, &key, 1, "low").expect("a lower rank");
-            let row = "('stale', ('k1', 1, 'low', 'stale', None))";
-            assert_eq!(lower.to_string(), row);
-            assert_eq!(state(&queue), (2, "new".to_owned()));
-            let higher = publish(&queue, &key, 3, "high").expect("a higher rank");
-            let row = "('superseded', ('k1', 2, 'new', 'superseded', None))";
-            assert_eq!(higher.to_string(), row);
-            assert_eq!(state(&queue), (3, "high".to_owned()));
-
+            let steps = [
+                (2, "new", "('new_key', None)"),
+                (1, "low", "('stale', ('k1', 1, 'low', 'stale', None))"),
+                (
+                    3,
+                    "high",
+                    "('superseded', ('k1', 2, 'new', 'superseded', None))",
+                ),
+            ];
+            for ((rank, payload, expected), arrivals) in steps.into_iter().zip(1..) {
+                let answer = queue.call_method1("publish", ("k1", rank, payload));
+                assert_eq!(answer.expect("accepted").to_string(), expected);
+                assert_eq!(state(&queue).0, arrivals);
+            }
             assert_eq!(queue.len().expect("a length"), 1);
-            let holds = |key: &Bound<'_, PyAny>| queue.contains(key).expect("an answer");
-            assert_eq!([&key, &broken, &number].map(holds), [true, false, false]);
+            let keys = py.eval(c"['k1', 'k2', '\\ud800', 1]", None, None);
+            let keys: Vec<Bound<'_, PyAny>> = keys.expect("a list").extract().expect("keys");
+            let held = keys.iter().map(|key| queue.contains(key).expect("a bool"));
+            assert!(held.eq([true, false, false, false]));
         });
     }
 

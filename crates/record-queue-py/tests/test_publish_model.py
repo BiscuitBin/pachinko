@@ -1,7 +1,5 @@
 """Sequences of publishes, checked against the rules of the two specifications."""
 
-import gc
-
 import record_queue as rq
 from hypothesis import given
 from hypothesis import strategies as st
@@ -12,17 +10,19 @@ RANKS = [RANK_MIN - 1, RANK_MIN, -1, 0, 1, RANK_MAX, RANK_MAX + 1]
 
 
 def publish(queue: rq.RecordQueue[int], key: str, rank: int, payload: int) -> object:
-    """Publish, and return the answer or the type of the exception."""
+    """Publish, and return the answer, or a refusal's type and arguments."""
     try:
         return queue.publish(key, rank=rank, payload=payload)
-    except (rq.Refusal, UnicodeEncodeError) as error:
-        return type(error)
+    except UnicodeEncodeError:
+        return UnicodeEncodeError
+    except rq.Refusal as refusal:
+        return type(refusal), refusal.args
 
 
 def run(steps: list[tuple[str, int]]) -> list[str]:
     """Publish each `(key, rank)` with its index as the payload, and return the rules that fired.
 
-    Each answer, and the queue after it, must be what the rules say.
+    Each answer, the keys after it, and the versions stored at the end must be what the rules say.
     """
     queue: rq.RecordQueue[int] = rq.RecordQueue()
     records: dict[str, tuple[int, int]] = {}
@@ -48,9 +48,9 @@ def run(steps: list[tuple[str, int]]) -> list[str]:
             case "RefusePublishBrokenKey":
                 expected = UnicodeEncodeError
             case "RefusePublishRankOutOfRange":
-                expected = rq.RankOutOfRange
+                expected = rq.RankOutOfRange, (key,)
             case "RefusePublishEqualRank":
-                expected = rq.EqualRank
+                expected = rq.EqualRank, (key,)
             case "PublishNewKey":
                 records[key] = (rank, payload)
                 expected = rq.Published(rq.Outcome.NEW_KEY, None)
@@ -65,14 +65,13 @@ def run(steps: list[tuple[str, int]]) -> list[str]:
         assert answer == expected
         assert len(queue) == len(records)
         assert [key for key in KEYS if key in queue] == [key for key in KEYS if key in records]
-        # No public call shows a stored payload yet, but the garbage collector sees each one.
-        referents = gc.get_referents(queue._native)
-        payloads = sorted(referent for referent in referents if isinstance(referent, int))
-        assert payloads == sorted(payload for _, payload in records.values())
-        for known_key, (known_rank, _) in records.items():
-            # Only a publish at the stored rank is refused, so the refusal shows that rank.
-            assert publish(queue, known_key, known_rank, -1) is rq.EqualRank
         fired.append(rule)
+    # The highest rank sheds any lower stored version, and is refused by an equal one.
+    for key, (rank, payload) in records.items():
+        shed = rq.Shed(key, rank, payload, rq.ShedReason.SUPERSEDED, None)
+        superseded = rq.Published(rq.Outcome.SUPERSEDED, shed)
+        expected = (rq.EqualRank, (key,)) if rank == RANK_MAX else superseded
+        assert publish(queue, key, RANK_MAX, -1) == expected
     return fired
 
 

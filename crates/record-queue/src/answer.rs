@@ -121,8 +121,7 @@ impl Error for Refusal {}
 mod tests {
     use std::error::Error;
 
-    use super::Refusal;
-    use crate::RecordQueue;
+    use super::{PublishOutcome, PublishResult, Refusal, ShedReason, ShedVersion};
 
     #[test]
     fn a_refusal_is_an_error_that_says_why() {
@@ -130,14 +129,41 @@ mod tests {
         assert_eq!(error.to_string(), "the rank equals the key's stored rank");
     }
 
+    fn shed() -> ShedVersion<u8, u8> {
+        ShedVersion {
+            key: "k1".to_owned(),
+            rank: 1,
+            payload: 1,
+            reason: ShedReason::Stale,
+            note: None,
+        }
+    }
+
     #[test]
-    fn answers_are_equal_when_every_field_is() {
-        let shed_by = |rank| {
-            let mut queue: RecordQueue<&str> = RecordQueue::new();
-            queue.publish("k1".to_owned(), 1, 0, "v1")?;
-            queue.publish("k1".to_owned(), rank, 0, "v")
-        };
-        assert_eq!(shed_by(2), shed_by(3));
-        assert_ne!(shed_by(2), shed_by(0));
+    fn shed_versions_are_equal_only_when_every_field_is() {
+        assert_eq!(shed(), shed());
+        let key = "k2".to_owned();
+        assert_ne!(shed(), ShedVersion { key, ..shed() });
+        assert_ne!(shed(), ShedVersion { rank: 2, ..shed() });
+        assert_ne!(
+            shed(),
+            ShedVersion {
+                payload: 2,
+                ..shed()
+            }
+        );
+        let reason = ShedReason::Superseded;
+        assert_ne!(shed(), ShedVersion { reason, ..shed() });
+        let note = Some(1);
+        assert_ne!(shed(), ShedVersion { note, ..shed() });
+    }
+
+    #[test]
+    fn publish_results_are_equal_only_when_both_fields_are() {
+        let result = |outcome, shed| PublishResult { outcome, shed };
+        let stale = result(PublishOutcome::Stale, Some(shed()));
+        assert_eq!(stale, result(PublishOutcome::Stale, Some(shed())));
+        assert_ne!(stale, result(PublishOutcome::Superseded, Some(shed())));
+        assert_ne!(stale, result(PublishOutcome::Stale, None));
     }
 }
