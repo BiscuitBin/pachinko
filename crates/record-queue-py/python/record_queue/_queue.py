@@ -28,7 +28,7 @@ def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed
 
 
 class _Hold[T]:
-    """What a held set shares with its records. A kept record keeps this alive, but not the set."""
+    """What a held set shares with its records, so that they need not keep an ended set alive."""
 
     def __init__(self, queue: RecordQueue[T] | None) -> None:
         # The queue while the set is open.
@@ -145,15 +145,16 @@ class HeldSet[T]:
         """End the set, and return the versions this sheds.
 
         An acked version is consumed and a nacked one is shed. An unsettled one is queued again at
-        its old place, or shed if a newer version waits behind it. That newer version is queued: at
-        the old place behind an unsettled version, and where it arrived behind a marked one.
+        its old place, or shed if a newer version waits behind it. The newer version is queued: at
+        the old place behind an unsettled one, and behind a marked one where the first to wait
+        arrived.
         Releasing an ended set changes nothing and returns the same result again.
         """
         queue = self._hold.queue
         if queue is not None:
             # A finalizer can look at this set as soon as the native call returns, or when a record
             # is freed. So the set ends first, the native call stores the result in it, and
-            # `records` keeps each payload until then.
+            # `records` keeps each record and its payload until then.
             rows: list[tuple[str, int, T, str, object]] = []
             records, self._records, self._result = self._records, [], rows
             self._hold.queue = queue._held = None

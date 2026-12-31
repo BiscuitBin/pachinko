@@ -159,9 +159,9 @@ pub struct HeldView<P> {
 pub enum Mark {
     /// Nothing yet.
     Unsettled,
-    /// It is consumed when the held set ends.
+    /// Its held version is consumed when the held set ends.
     Acked,
-    /// It is shed when the held set ends.
+    /// Its held version is shed when the held set ends.
     Nacked,
 }
 

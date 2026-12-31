@@ -33,9 +33,9 @@ class Mark(Enum):
     UNSETTLED = "unsettled"
     """Nothing yet."""
     ACKED = "acked"
-    """It is consumed when the held set ends."""
+    """Its held version is consumed when the held set ends."""
     NACKED = "nacked"
-    """It is shed when the held set ends."""
+    """Its held version is shed when the held set ends."""
 
 
 @dataclass(frozen=True)
