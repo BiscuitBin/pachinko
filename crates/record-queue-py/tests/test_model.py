@@ -190,13 +190,13 @@ class Model:
         held = self.set(back)
         try:
             answer = held.handle.pull(limit)
-        except rq.HeldSetEnded as refusal:
-            answer = refusal.args
+        except rq.Refusal as refusal:
+            answer = type(refusal), refusal.args
         rule = only_rule(
             {"PyPullMore": held.result is None, "RefusePullMoreEnded": held.result is not None}
         )
         if rule == "RefusePullMoreEnded":
-            assert answer == ()
+            assert answer == (rq.HeldSetEnded, ())
             return rule
         assert isinstance(answer, list)
         assert [view(record) for record in answer] == self.hold(limit)
