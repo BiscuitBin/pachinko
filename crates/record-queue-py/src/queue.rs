@@ -76,6 +76,15 @@ impl NativeQueue {
         }
     }
 
+    /// Ends the open held set, and returns the versions it shed in the core's order.
+    fn end(&mut self) -> PyResult<Vec<ShedRow>> {
+        let Some(held_set) = self.queue.open_held_set() else {
+            return Err(PyRuntimeError::new_err("no held set is open"));
+        };
+        let shed = self.queue.end(&held_set).map_err(refusal_to_python)?;
+        shed.into_iter().map(shed_to_python).collect()
+    }
+
     fn __len__(&self) -> usize {
         self.queue.len()
     }
@@ -326,6 +335,32 @@ mod tests {
             assert_eq!(refused(queue.call_method1("pull", ("1",)), py), "TypeError");
             let open = refused(queue.call_method1("pull", (0,)), py);
             assert_eq!(open, "_NativeRefusal: already_held");
+        });
+    }
+
+    #[test]
+    fn an_end_answers_in_rows_by_position_and_queues_at_the_arrivals_spent() {
+        Python::attach(|py| {
+            let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
+            let end = || queue.call_method0("end");
+            assert_eq!(refused(end(), py), "RuntimeError");
+            queue.call_method1("pull", (2,)).expect("no hold");
+            // "b" and "c" are deferred. "Z" is new, and sorts before the keys that arrived first.
+            for (key, rank) in [("b", 2), ("c", 2), ("Z", 1)] {
+                let answer = queue.call_method1("publish", (key, rank, "y"));
+                answer.expect("accepted");
+            }
+            let rows = end().expect("an open hold").to_string();
+            assert_eq!(
+                rows,
+                "[('c', 1, 'x', 'superseded', None), ('b', 1, 'x', 'superseded', None)]"
+            );
+            assert_eq!(refused(end(), py), "RuntimeError");
+            let rows = queue.call_method1("pull", (py.None(),)).expect("no hold");
+            assert_eq!(
+                rows.to_string(),
+                "[('c', 2, 'y'), ('b', 2, 'y'), ('a', 1, 'x'), ('Z', 1, 'y')]"
+            );
         });
     }
 

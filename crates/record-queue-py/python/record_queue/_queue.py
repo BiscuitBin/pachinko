@@ -3,13 +3,17 @@
 from record_queue._exceptions import AlreadyHeld, EqualRank, RankOutOfRange
 from record_queue._held import HeldRecord, HeldSet
 from record_queue._native import _NativeQueue, _NativeRefusal
-from record_queue._types import Outcome, Published, Shed, ShedReason
+from record_queue._types import Ended, Outcome, Published, Shed, ShedReason
 
 _REFUSALS = {
     "already_held": AlreadyHeld,
     "equal_rank": EqualRank,
     "rank_out_of_range": RankOutOfRange,
 }
+
+
+def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed[T]:
+    return Shed(key, rank, payload, ShedReason(reason), note)
 
 
 class RecordQueue[T]:
@@ -37,9 +41,7 @@ class RecordQueue[T]:
             raise _REFUSALS[refusal.args[0]](key) from None
         if row is None:
             return Published(Outcome(outcome), None)
-        shed_key, shed_rank, shed_payload, reason, note = row
-        shed = Shed(shed_key, shed_rank, shed_payload, ShedReason(reason), note)
-        return Published(Outcome(outcome), shed)
+        return Published(Outcome(outcome), _shed(*row))
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
         """Hold up to `limit` queued records, or all of them, oldest first.
@@ -51,10 +53,16 @@ class RecordQueue[T]:
             rows = self._native.pull(limit)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]] from None
-        held = HeldSet([HeldRecord(*row) for row in rows])
+        held = HeldSet(self, [HeldRecord(*row) for row in rows])
         if held:
             self._held = held
         return held
+
+    def _end(self) -> Ended[T]:
+        """End the open held set, which there must be."""
+        rows = self._native.end()
+        self._held = None
+        return Ended((), tuple(_shed(*row) for row in rows))
 
     @property
     def held(self) -> HeldSet[T] | None:

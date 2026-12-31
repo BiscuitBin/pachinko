@@ -45,6 +45,16 @@ class Shed[T]:
 
 
 @dataclass(frozen=True)
+class Ended[T]:
+    """The versions a held set shed when it ended, oldest record first."""
+
+    dead_letters: tuple[Shed[T], ...]
+    """The nacked versions."""
+    superseded: tuple[Shed[T], ...]
+    """The unsettled versions that a newer one was waiting behind."""
+
+
+@dataclass(frozen=True)
 class Published[T]:
     """The answer to an accepted publish."""
 
