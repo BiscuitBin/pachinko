@@ -100,7 +100,6 @@ enum ShedReason { superseded | stale | nacked }
 enum Mark { unsettled | acked | nacked }
 
 enum Refusal {
-    rank_out_of_range |
     equal_rank |
     already_held |
     held_set_ended |
@@ -263,6 +262,9 @@ rule QueueCreatedAnswer {
 -- the record's state or mark), not held_rank. Supersede,
 -- DropStalePublish, and refusals ignore arrival so callers such as
 -- libpachinko spend no counter value when arrival is unused.
+-- valid_rank is the input domain, so no rule here refuses a rank outside
+-- it: the Rust crate enforces it by taking an i64, and a wrapper that
+-- accepts wider ranks refuses them before Publish.
 
 rule PublishNewKey {
     when: Publish(queue, key, rank, arrival, payload)
@@ -348,12 +350,6 @@ rule DropStalePublish {
             note: null
         }
     )
-}
-
-rule RefusePublishRankOutOfRange {
-    when: Publish(queue, key, rank, _, _)
-    requires: not queue.valid_rank(rank)
-    ensures: Refused(queue: queue, key: key, reason: Refusal.rank_out_of_range)
 }
 
 rule RefusePublishEqualRank {
