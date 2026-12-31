@@ -40,7 +40,7 @@ keeps its position and waits behind every new pocket. Two texts in
 place at the front" and "pullable again at once".
 
 **Ruled, listing.** An operator will list both shed queues read-only, with no replay,
-consuming, or revival; listing changes no state. `SupersededRecord.reason` and
+consuming, or revival; listing changes no state. `Discard.reason` and
 `DeadLetter.nacked_by` stay because the listing shows them. The listing will never present
 `shed_at` order as version order. To put a shed payload back, publish it again; its rank
 is judged against the stored rank like any other.

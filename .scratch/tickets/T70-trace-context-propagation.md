@@ -76,7 +76,7 @@ Every point below is settled by
 5. **Specification and Quint form.** In `docs/specs/pachinko.allium`, a version's opaque
    content is defined as its payload bytes plus the optional trace context sent with them,
    so `payload` and `held_payload` carry both as one unit across every rule, including
-   `SupersededRecord` and `DeadLetter`. No Quint change is made because
+   `Discard` and `DeadLetter`. No Quint change is made because
    `quint/pachinko.qnt`'s `Payload` already stands for the whole opaque version content;
    `just quint-needed` decides whether local `just verify-quint` is owed.
 6. **No spans, no OpenTelemetry dependency, no new effect trait, no early reclaim.**
@@ -124,8 +124,8 @@ Scenarios to pin across the appropriate layers:
    another by `POST /records`, and compares both in the pull reply and in the lease read.
 2. **Queued supersede (library, double, HTTP for pull; library and double for shed):** a
    higher-ranked publish replaces a queued version's `trace_context`, and the losing
-   version moves to `SupersededRecord` retaining both `traceparent` and `tracestate`
-   verbatim until `SupersededRecordDecays`.
+   version moves to `Discard` retaining both `traceparent` and `tracestate`
+   verbatim until `DiscardDecays`.
 3. **Deferral behind a held version (`DeferBehindHeldVersion`) and promotion (library,
    double, HTTP):** version A is held with `O_A` and version B arrives deferred with
    `O_B`. Marking A acked, marking A nacked, or leaving A unsettled does not end the
@@ -136,7 +136,7 @@ Scenarios to pin across the appropriate layers:
 4. **Superseding an already-deferred version while A stays held (`K14`; library, double,
    HTTP):** while version A stays held with `O_A` and B is deferred with `O_B`, version C
    arrives at a higher rank with `O_C` (and separately with no context). Version A keeps
-   `O_A`, B is shed at once to `SupersededRecord` retaining `O_B` (library and double), C
+   `O_A`, B is shed at once to `Discard` retaining `O_B` (library and double), C
    becomes the deferred version, and after the lease ends the next pull returns C with
    `O_C` (or none), never `O_B` or `O_A`.
 5. **Untraced winner over a traced version (`K14`; library, double, HTTP):** a winning
@@ -149,11 +149,11 @@ Scenarios to pin across the appropriate layers:
 6. **Stale arrival (`DropStalePublish`; library, double, HTTP for stored copy; library and
    double for shed):** run both against a queued record and with A held and B deferred (a
    publish at A's rank is stale). Neither stored copy changes, and the stale arrival is
-   shed to `SupersededRecord` (`reason = stale`) retaining its own `traceparent` and
+   shed to `Discard` (`reason = stale`) retaining its own `traceparent` and
    `tracestate` until decay.
 7. **Equal-rank refusal (library, double, HTTP):** run both against a queued record and
    with A held and B deferred (a publish at B's rank is `equal_rank`). Neither stored copy
-   changes and the incoming `trace_context` is discarded (409 `equal_rank` on single
+   changes and the incoming `trace_context` is not kept (409 `equal_rank` on single
    `PUT`, `equal_rank` row outcome on `POST /records`).
 8. **Redelivery on release, lapse and pocket revival (`RequeueUnsettledRecord`; library,
    double, HTTP):** when an unsettled held version has no deferred successor, release and
@@ -169,8 +169,8 @@ Scenarios to pin across the appropriate layers:
    successor) retains both `traceparent` and `tracestate` verbatim until
    `DeadLetterDecays`.
 10. **Shed entry retention across all shed causes (`K12`; library and double):**
-    `SupersededRecord` retains both `traceparent` and `tracestate` verbatim until
-    `SupersededRecordDecays` for queued supersede, deferred supersede, unsettled-held
+    `Discard` retains both `traceparent` and `tracestate` verbatim until
+    `DiscardDecays` for queued supersede, deferred supersede, unsettled-held
     supersede (release and lapse) and stale arrival.
 11. **Lease read (`GET /consumers/{consumer_id}/lease`) and lost-pull caveat (HTTP):**
     with `--max-pull-batch 1`, pulling multiple records across `PullClaimsFrontPocket` and
@@ -199,14 +199,14 @@ Scenarios to pin across the appropriate layers:
 - **`K10` (deterministic tests):** all tests use fixed deterministic strings with zero
   dependency on environment variables or OpenTelemetry SDK crates.
 - **`K12` (shed and dead-letter retention):** explicit library and double tests prove
-  `SupersededRecord` and `DeadLetter` keep both fields verbatim until decay.
+  `Discard` and `DeadLetter` keep both fields verbatim until decay.
 - **`K14` (supersede and untraced-winner edge cases):** explicit tests cover deferred
   supersede (C replacing B while A is held, through promotion) and all three
   untraced-winner paths.
 - **`K15` (pure `Version` struct, no context-dropping defaults):** `crates/libpachinko`
   groups a version's data (`rank`, `payload`, `trace_context`) in a pure `Version` struct
   so `PocketRecords` stays under Clippy's 5-argument limit without default methods that
-  silently discard context, and `PocketRecords::supersede` returns the full losing
+  silently lose context, and `PocketRecords::supersede` returns the full losing
   `Version` (context included).
 - **`K16` (doctests on every new public item):** every new or changed public type, field
   and method in `crates/libpachinko` carries an asserting doctest passing `just test` and
@@ -266,7 +266,7 @@ reopens Decision `0033`):
    cannot bypass the bounds either; because it is a property of the value type,
    `docs/specs/pachinko.allium` still gains no refusal. Confirm the `Version` struct
    grouping `rank`, `payload` and `trace_context` and the updated fields on `Publication`,
-   `HeldRecord`, `MarkedRecord`, `RecordView`, `EndedVersion`, `SupersededRecord` and
+   `HeldRecord`, `MarkedRecord`, `RecordView`, `EndedVersion`, `Discard` and
    `DeadLetter`.
 3. **`400 bad_request` wire messages and `configuration.md` note:** confirm the wire error
    text for each `thiserror` bounds variant (including 1-based `row N:` in batches) and

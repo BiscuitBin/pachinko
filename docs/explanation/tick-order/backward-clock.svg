@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 138" width="760" height="138" role="img" aria-labelledby="title desc">
 <title id="title">Shed entries after a backward clock step</title>
-<desc id="desc">Release A at 30, then release B with the clock set to 20. Both implementations hold effective time at 30, so both entries in each queue are stamped 30 and due at 50; tick at 40 is empty and tick at 50 removes two per category.</desc>
+<desc id="desc">Release A at 30, then release B with the clock set to 20. Both implementations hold effective time at 30, so both entries in each shed queue are stamped 30 and due at 50; tick at 40 is empty and tick at 50 removes two per category.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }

@@ -29,7 +29,7 @@ text.muted { fill: var(--muted); }
 <rect x="120" y="66" width="149" height="60" rx="6" class="box ok"/>
 <text x="194.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="194.5" dy="0">A and stale due</tspan><tspan x="194.5" dy="15.6">B due at 30</tspan></text>
 <rect x="277" y="66" width="149" height="60" rx="6" class="box ok"/>
-<text x="351.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">A lapsed at 20</tspan><tspan x="351.5" dy="15.6">One superseded decay</tspan></text>
+<text x="351.5" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="351.5" dy="0">A lapsed at 20</tspan><tspan x="351.5" dy="15.6">One discard decay</tspan></text>
 <rect x="434" y="66" width="149" height="60" rx="6" class="box ok"/>
 <text x="508.5" y="96" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="508.5" dy="0">A queued, B leased</tspan></text>
 <rect x="591" y="66" width="149" height="60" rx="6" class="box ok"/>

@@ -8,7 +8,7 @@ Pachinko is a work queue over HTTP/JSON. Publishers put records into named pocke
 as one pocket for each tenant. Each consumer works on one pocket at a time, under an
 exclusive lease, and a newer version of a record replaces the one still waiting.
 
-![A queue holds pockets, records, an active lease, superseded records and dead letters.](docs/project/terminology/queue.svg)
+![One queue. Each pocket has a record queue, and one pocket is leased. Beside the pockets, the deployment keeps two shed queues: the discard queue and the dead-letter queue.](docs/project/terminology/queue.svg)
 
 ## Ranks and leases
 

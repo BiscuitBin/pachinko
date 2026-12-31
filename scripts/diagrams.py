@@ -136,7 +136,7 @@ def svg(width, height, title, desc, body):
 def defect():
     """Diagram A: two defects of settling a record at once, before decision 0020."""
     b = [text(130, 14, "One version shed twice", bold=True)]
-    b += lanes([("publisher", 40), ("consumer c1", 84), ("record k", 128), ("superseded queue", 176),
+    b += lanes([("publisher", 40), ("consumer c1", 84), ("record k", 128), ("discard queue", 176),
                 ("dead letters", 220)], 0, 750)
     b.append(arrow([(200, 90), (200, 118)]))
     b.append(text(208, 104, "pull", size=12))
@@ -174,7 +174,7 @@ def defect():
         760, top + 210,
         "The defect before decision 0020",
         "Two timelines under the rules before decision 0020. One version shed twice: consumer c1 pulls k at "
-        "rank 1; a publish of rank 2 makes Supersede shed rank 1, which c1 still holds, into the superseded "
+        "rank 1; a publish of rank 2 makes Supersede shed rank 1, which c1 still holds, into the discard "
         "queue; c1's nack then makes rank 1 a dead letter too. One lease handed k twice: under lease L, c1 pulls k at "
         "rank 1 and acks it, which removes the record; a publish of rank 2 creates a new, queued record; "
         "c1 pulls again under L and is handed k a second time.",
@@ -231,7 +231,7 @@ LEASE_END = [
         "unsettled",
         ("held version → nowhere", "record → queued, same position", "RequeueUnsettledRecord", "info"),
         (
-            "held version → superseded queue",
+            "held version → discard queue",
             "newer version → queued at\nthe held version's position",
             "SupersedeUnsettledHeldVersion",
             "warn",
@@ -305,7 +305,7 @@ def positions():
             "",
             [(11, "k r1, held", "info", 90, False), b12, c13, (14, "k r2 deferred", "none", cw + 30, True)],
         ),
-        ("lease end, k r1 unsettled", "k r1 → superseded queue", [(11, "k r2", "warn", 90, False), b12, c13]),
+        ("lease end, k r1 unsettled", "k r1 → discard queue", [(11, "k r2", "warn", 90, False), b12, c13]),
         ("lease end, k r1 acked or nacked", "k r1 consumed, or a dead letter", [b12, c13, (14, "k r2", "warn", cw, False)]),
     ]
     for r, (label, note, cells) in enumerate(rows):
@@ -322,7 +322,7 @@ def positions():
         "Where a key's newer version is queued when the lease ends",
         "A pocket's records by position. The lease holds k at rank 1 at position 11; b and c are queued at "
         "12 and 13; k at rank 2 then arrives, is deferred and is given arrival position 14. If k rank 1 is "
-        "unsettled when the lease ends, it goes to the superseded queue and k rank 2 is queued at 11, its "
+        "unsettled when the lease ends, it goes to the discard queue and k rank 2 is queued at 11, its "
         "place. If k rank 1 was acked or nacked, it is consumed or becomes a dead letter, and k rank 2 is "
         "queued at 14, where it arrived, behind b and c.",
         b,
@@ -672,25 +672,25 @@ TICK_FLOWS = {
     "python-tick.svg": (
         "One Python tick",
         "Read one effective time max(now, latest) and commit TickMovesTimeOn. Check and commit "
-        "each due lapse by expiry then grant order, then each due superseded record by expiry "
+        "each due lapse by expiry then grant order, then each due discard by expiry "
         "then creation order, then each due dead letter by expiry then creation order.",
         [
             ("Read effective time\nmax(now, latest);\nTickMovesTimeOn", "info"),
             ("Check and commit\ndue lapses\nExpiry, then grant", "ok"),
-            ("Check and commit\ndue superseded records\nExpiry, then creation", "warn"),
+            ("Check and commit\ndue discards\nExpiry, then creation", "warn"),
             ("Check and commit\ndue dead letters\nExpiry, then creation", "bad"),
         ],
     ),
     "rust-tick.svg": (
         "One Rust tick",
         "Read one effective time max(now, latest) and advance latest (TickMovesTimeOn). Lapse "
-        "the due prefix by expiry then grant order. Remove due superseded prefix then due "
-        "dead-letter prefix, each by expiry then arrival.",
+        "the due prefix by expiry then grant order. Remove due discard prefix then due "
+        "dead-letter prefix, each by expiry then creation order.",
         [
             ("Read effective time\nmax(now, latest);\nTickMovesTimeOn", "info"),
             ("Lapse the due prefix\nExpiry, then grant", "ok"),
-            ("Remove due\nsuperseded prefix\nExpiry, then arrival", "warn"),
-            ("Remove due\ndead-letter prefix\nExpiry, then arrival", "bad"),
+            ("Remove due\ndiscard prefix\nExpiry, then creation", "warn"),
+            ("Remove due\ndead-letter prefix\nExpiry, then creation", "bad"),
         ],
     ),
 }
@@ -767,7 +767,7 @@ TICK_TIMELINES = {
     "backward-clock.svg": (
         "Shed entries after a backward clock step",
         "Release A at 30, then release B with the clock set to 20. Both implementations hold "
-        "effective time at 30, so both entries in each queue are stamped 30 and due at 50; "
+        "effective time at 30, so both entries in each shed queue are stamped 30 and due at 50; "
         "tick at 40 is empty and tick at 50 removes two per category.",
         ("Release A at 30", "Release B at raw 20", "Tick at 40", "Tick at 50"),
         [
@@ -779,10 +779,10 @@ TICK_TIMELINES = {
     ),
     "cross-queue.svg": (
         "Category priority can run against deadlines",
-        "At 53 Python removes the superseded entry due at 53 then the dead letters "
-        "due at 13 in order y then a. At 52 Rust removes the superseded entries due "
+        "At 53 Python removes the discard due at 53 then the dead letters "
+        "due at 13 in order y then a. At 52 Rust removes the discards due "
         "at 51 and 52 before the dead letters due at 11 and 12.",
-        ("Tick", "Superseded first", "Then dead letters"),
+        ("Tick", "Discards first", "Then dead letters"),
         [
             ("Python", "info", ("Tick at 53", "s due at 53", "y, then a\nBoth due at 13")),
             ("Rust", "ok", ("Tick at 52", "A due at 51\nB due at 52", "A due at 11\nB due at 12")),
@@ -800,7 +800,7 @@ TICK_TIMELINES = {
                 "Both\n(backward clock)", "ok",
                 (
                     "A and stale due\nB due at 30",
-                    "A lapsed at 20\nOne superseded decay",
+                    "A lapsed at 20\nOne discard decay",
                     "A queued, B leased",
                     "B lapsed at 30\nOne dead-letter decay",
                 ),
@@ -863,7 +863,7 @@ def handbook_queue():
     # Main pocket order container (uses house frame() helper)
     b.append(frame(16, 116, 602, 208))
     b.append(text(104, 134, "Pocket order, front first", size=13, bold=True))
-    b.append(text(606, 134, "records oldest first", size=12, muted=True, anchor="end"))
+    b.append(text(606, 134, "each pocket has a record queue, oldest first", size=12, muted=True, anchor="end"))
 
     # Pocket tenant-a (leased)
     b.append(box(28, 150, 254, 162, fill="none"))
@@ -899,18 +899,59 @@ def handbook_queue():
 
     # Bottom stores (full width for visual balance)
     b.append('<rect x="16" y="338" width="798" height="60" rx="10" class="box none"/>')
-    b.append(box(28, 349, 192, 38, "superseded records", fill="warn", size=13, bold=True))
-    b.append(box(234, 349, 152, 38, "dead letters", fill="bad", size=13, bold=True))
-    b.append(text(404, 368, "kept until they expire", size=12, muted=True))
+    b.append(text(28, 368, "Shed queues", size=13, bold=True))
+    b.append(box(124, 349, 152, 38, "discard queue", fill="warn", size=13, bold=True))
+    b.append(box(290, 349, 152, 38, "dead-letter queue", fill="bad", size=13, bold=True))
+    b.append(text(460, 368, "kept until they decay or space is needed", size=12, muted=True))
 
     desc = (
         "One queue in pocket order, front first: tenant-a leased by consumer c1, then queued "
-        "tenant-b and tenant-c. Publishers send key, rank and payload. Each pocket holds one record "
-        "per key, oldest first; in tenant-a, k1 rank 2 is held with rank 3 deferred until the lease "
+        "tenant-b and tenant-c. Publishers send key, rank and payload. Each pocket has a record queue of "
+        "one record per key, oldest first; in tenant-a, k1 rank 2 is held with rank 3 deferred until the lease "
         "ends, and k2 rank 1 is held and acked. Outside sit idle and parked pockets. Below sit "
-        "superseded records and dead letters, kept until they expire."
+        "the two shed queues, the discard queue and the dead-letter queue, whose entries are kept "
+        "until they decay or their space is needed."
     )
     return svg(830, 412, "One queue: pockets, records and leases", desc, b)
+
+
+def handbook_shed():
+    """Where a version ends up: consumed, or in one of the two shed queues."""
+    b = [text(16, 22, "Where a version ends up", size=15, bold=True)]
+
+    def titled(x, y, w, title, note, fill):
+        b.append(box(x, y, w, 48, fill=fill))
+        b.append(text(x + w / 2, y + 16, title, anchor="middle", bold=True))
+        b.append(text(x + w / 2, y + 34, note, size=12, muted=True, anchor="middle"))
+
+    b.append('<rect x="584" y="112" width="230" height="180" rx="10" class="box none dash"/>')
+    b.append(text(600, 128, "Shed queues", bold=True))
+    titled(28, 140, 130, "Accepted publish", "one version", "plain")
+    titled(310, 140, 170, "Record queue", "one per pocket", "info")
+    titled(600, 44, 198, "Consumed", "kept nowhere", "ok")
+    titled(600, 144, 198, "Dead-letter queue", "dead letters", "bad")
+    titled(600, 212, 198, "Discard queue", "discards", "warn")
+    b.append(text(699, 276, "until decay, or space is needed", size=12, muted=True, anchor="middle"))
+
+    b.append(arrow([(158, 164), (310, 164)]))
+    b.append(text(234, 152, "new key, higher rank", size=12, anchor="middle"))
+    b.append(arrow([(395, 140), (395, 68), (600, 68)]))
+    b.append(text(405, 56, "acked", size=12))
+    b.append(arrow([(480, 164), (600, 164)]))
+    b.append(text(532, 152, "nacked", size=12, anchor="middle"))
+    b.append(arrow([(395, 188), (395, 226), (600, 226)]))
+    b.append(text(405, 214, "superseded", size=12))
+    b.append(arrow([(93, 188), (93, 248), (600, 248)], dash=True))
+    b.append(text(103, 236, "lower rank: stale", size=12))
+
+    desc = (
+        "An accepted publish of a new key or a higher rank joins its pocket's record queue. From there an acked "
+        "version is consumed and kept nowhere, a nacked one becomes a dead letter in the dead-letter "
+        "queue, and a superseded one becomes a discard in the discard queue. An accepted publish with a "
+        "lower rank is stale: it never joins the record queue and goes straight to the discard queue. "
+        "Entries in the two shed queues are kept until they decay or their space is needed."
+    )
+    return svg(830, 306, "Where a version ends up", desc, b)
 
 
 def handbook_record_life():
@@ -993,7 +1034,7 @@ def handbook_one_tick():
     steps = (
         (16, 112, "1. Read the\nclock once", "plain", None),
         (146, 166, "2. Lapse\ndue leases", "info", "earliest expires_at,\nthen grant order"),
-        (330, 182, "3. Remove due\nsuperseded records", "warn", "earliest expires_at,\nthen creation order"),
+        (330, 182, "3. Remove due\ndiscards", "warn", "earliest expires_at,\nthen creation order"),
         (530, 166, "4. Remove due\ndead letters", "bad", "earliest expires_at,\nthen creation order"),
         (714, 100, "5. Report", "plain", None),
     )
@@ -1011,17 +1052,17 @@ def handbook_one_tick():
     b.append(text(16, 188, "At time 60:", size=12, bold=True))
     b.append(box(102, 172, 134, 32, "lease A · due 10", fill="info", size=12))
     b.append(arrow([(236, 188), (252, 188)]))
-    b.append(box(252, 172, 154, 32, "superseded · due 53", fill="warn", size=12))
+    b.append(box(252, 172, 154, 32, "discard · due 53", fill="warn", size=12))
     b.append(arrow([(406, 188), (422, 188)]))
     b.append(box(422, 172, 160, 32, "dead letter · due 13", fill="bad", size=12))
     b.append(text(600, 188, "category comes before deadline", size=12, muted=True))
 
     desc = (
         "One tick runs five steps in order: read the clock once, lapse due leases, remove due "
-        "superseded records, remove due dead letters, and report. Leases run by earliest "
-        "expires_at then grant order; superseded records and dead letters each run by earliest "
+        "discards, remove due dead letters, and report. Leases run by earliest "
+        "expires_at then grant order; discards and dead letters each run by earliest "
         "expires_at then creation order. Example at time 60: lease A due at 10 runs first, then "
-        "the superseded record due at 53, then the dead letter due at 13, because category comes "
+        "the discard due at 53, then the dead letter due at 13, because category comes "
         "before deadline."
     )
     return svg(830, 224, "What one tick does, in order", desc, b)
@@ -1127,6 +1168,7 @@ DECISION_DIAGRAMS = {
 HANDBOOK_DIAGRAMS = {
     DOCS / "project" / "terminology" / "queue.svg": handbook_queue,
     DOCS / "project" / "terminology" / "record-life.svg": handbook_record_life,
+    DOCS / "project" / "terminology" / "shed.svg": handbook_shed,
     DOCS / "explanation" / "tick-order" / "one-tick.svg": handbook_one_tick,
     DOCS / "reference" / "http-api" / "shutdown.svg": handbook_shutdown,
 }

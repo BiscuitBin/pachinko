@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 306" width="830" height="306" role="img" aria-labelledby="title desc">
+<title id="title">Where a version ends up</title>
+<desc id="desc">An accepted publish of a new key or a higher rank joins its pocket's record queue. From there an acked version is consumed and kept nowhere, a nacked one becomes a dead letter in the dead-letter queue, and a superseded one becomes a discard in the discard queue. An accepted publish with a lower rank is stale: it never joins the record queue and goes straight to the discard queue. Entries in the two shed queues are kept until they decay or their space is needed.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+</style>
+<rect width="830" height="306" rx="8" class="bg"/>
+<text x="16" y="22" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="16" dy="0">Where a version ends up</tspan></text>
+<rect x="584" y="112" width="230" height="180" rx="10" class="box none dash"/>
+<text x="600" y="128" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="600" dy="0">Shed queues</tspan></text>
+<rect x="28" y="140" width="130" height="48" rx="6" class="box plain"/>
+<text x="93" y="156" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="93" dy="0">Accepted publish</tspan></text>
+<text x="93" y="174" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="93" dy="0">one version</tspan></text>
+<rect x="310" y="140" width="170" height="48" rx="6" class="box info"/>
+<text x="395" y="156" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="395" dy="0">Record queue</tspan></text>
+<text x="395" y="174" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="395" dy="0">one per pocket</tspan></text>
+<rect x="600" y="44" width="198" height="48" rx="6" class="box ok"/>
+<text x="699" y="60" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="699" dy="0">Consumed</tspan></text>
+<text x="699" y="78" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="699" dy="0">kept nowhere</tspan></text>
+<rect x="600" y="144" width="198" height="48" rx="6" class="box bad"/>
+<text x="699" y="160" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="699" dy="0">Dead-letter queue</tspan></text>
+<text x="699" y="178" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="699" dy="0">dead letters</tspan></text>
+<rect x="600" y="212" width="198" height="48" rx="6" class="box warn"/>
+<text x="699" y="228" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="699" dy="0">Discard queue</tspan></text>
+<text x="699" y="246" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="699" dy="0">discards</tspan></text>
+<text x="699" y="276" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="699" dy="0">until decay, or space is needed</tspan></text>
+<path d="M158 164 L310 164" class="edge"/>
+<polygon points="310,164 302.0,159.5 302.0,168.5" class="head"/>
+<text x="234" y="152" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="234" dy="0">new key, higher rank</tspan></text>
+<path d="M395 140 L395 68 L600 68" class="edge"/>
+<polygon points="600,68 592.0,63.5 592.0,72.5" class="head"/>
+<text x="405" y="56" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="405" dy="0">acked</tspan></text>
+<path d="M480 164 L600 164" class="edge"/>
+<polygon points="600,164 592.0,159.5 592.0,168.5" class="head"/>
+<text x="532" y="152" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="532" dy="0">nacked</tspan></text>
+<path d="M395 188 L395 226 L600 226" class="edge"/>
+<polygon points="600,226 592.0,221.5 592.0,230.5" class="head"/>
+<text x="405" y="214" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="405" dy="0">superseded</tspan></text>
+<path d="M93 188 L93 248 L600 248" class="edge dash"/>
+<polygon points="600,248 592.0,243.5 592.0,252.5" class="head"/>
+<text x="103" y="236" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="103" dy="0">lower rank: stale</tspan></text>
+</svg>

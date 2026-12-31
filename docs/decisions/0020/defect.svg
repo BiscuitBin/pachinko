@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 490" width="760" height="490" role="img" aria-labelledby="title desc">
 <title id="title">The defect before decision 0020</title>
-<desc id="desc">Two timelines under the rules before decision 0020. One version shed twice: consumer c1 pulls k at rank 1; a publish of rank 2 makes Supersede shed rank 1, which c1 still holds, into the superseded queue; c1's nack then makes rank 1 a dead letter too. One lease handed k twice: under lease L, c1 pulls k at rank 1 and acks it, which removes the record; a publish of rank 2 creates a new, queued record; c1 pulls again under L and is handed k a second time.</desc>
+<desc id="desc">Two timelines under the rules before decision 0020. One version shed twice: consumer c1 pulls k at rank 1; a publish of rank 2 makes Supersede shed rank 1, which c1 still holds, into the discard queue; c1's nack then makes rank 1 a dead letter too. One lease handed k twice: under lease L, c1 pulls k at rank 1 and acks it, which removes the record; a publish of rank 2 creates a new, queued record; c1 pulls again under L and is handed k a second time.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -27,7 +27,7 @@ text.muted { fill: var(--muted); }
 <line x1="130" y1="84" x2="750" y2="84" class="lane"/>
 <text x="10" y="128" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="10" dy="0">record k</tspan></text>
 <line x1="130" y1="128" x2="750" y2="128" class="lane"/>
-<text x="10" y="176" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="10" dy="0">superseded queue</tspan></text>
+<text x="10" y="176" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="10" dy="0">discard queue</tspan></text>
 <line x1="130" y1="176" x2="750" y2="176" class="lane"/>
 <text x="10" y="220" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="10" dy="0">dead letters</tspan></text>
 <line x1="130" y1="220" x2="750" y2="220" class="lane"/>

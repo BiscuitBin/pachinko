@@ -8,8 +8,14 @@ requires: []
 
 # Work with the specifications
 
-[Specifications](../explanation/specifications.md) explains why behaviour lives under
-`docs/specs/`. A new module copies the root's header sections, and the root imports it.
+[Specifications](../explanation/specifications.md) explains why behaviour lives in
+specifications. They sit in `docs/specs/`, `crates/record-queue/specs/` and
+`crates/record-queue-py/specs/`. A new module copies the root's header sections.
+
+A module imports another with `use` when its rules use it, and names it in a comment when
+the two share only words. An import resolves only when both folders are checked in one run.
+The `check-specs` recipe and `SPEC_GROUPS` in
+[`scripts/check_specs.py`](../../scripts/check_specs.py) say which folders go together.
 
 When the maintainer decides an `open question`, state the ruling in the specification and
 delete the question in the same commit. If the ruling adds behaviour, keep the question
