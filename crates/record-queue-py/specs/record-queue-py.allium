@@ -845,8 +845,8 @@ surface PyQueueAccess {
         Pull(py_queue, limit?)
         Contains(py_queue, key)
 
-    -- Reaches the same open PyHeldSet returned by Pull (or None) so a
-    -- lost hold can be recovered and released.
+    -- queue.held reaches the same open PyHeldSet returned by Pull (or
+    -- None) so a lost hold can be recovered and released.
     related:
         for held_set in py_queue.open_holds:
             PyHeldSetAccess(held_set)
@@ -907,9 +907,9 @@ surface PyQueueAccess {
         -- A stop note records that on_shed had failed (no note when failed
         -- is empty); held.ended still lists every version of an ended hold.
         -- OnShedFailed(RecordQueueError) is neither a Refusal nor an
-        -- ExceptionGroup; it exposes failures as (shed, error) pairs from
-        -- failed in delivery order and carries one note per failure naming
-        -- the version (key and rank) and its error.
+        -- ExceptionGroup. Its failures attribute holds the (shed, error)
+        -- pairs from failed in delivery order, and it carries one note per
+        -- failure naming the version (key and rank) and its error.
 }
 
 surface PyHeldSetAccess {
