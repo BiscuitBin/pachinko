@@ -116,9 +116,7 @@ class Model:
         self.with_callback = on_shed
         self._plan: tuple[str, ...] = ()
         self._releasing: rq.HeldSet[int] | None = None
-        self._delivered: list[rq.Shed[int]] = []
-        self._raised: list[BaseException] = []
-        self._snapshots: list[tuple[object, ...]] = []
+        self._calls: list[tuple[rq.Shed[int], tuple[object, ...], BaseException | None]] = []
         self.queue: rq.RecordQueue[int] = rq.RecordQueue(
             on_shed=self._callback if on_shed else None
         )
@@ -130,33 +128,29 @@ class Model:
         self.delivery: list[str] = []
         """The delivery rules that fired, in order."""
 
-    def _begin_delivery(self, plan: tuple[str, ...], releasing: rq.HeldSet[int] | None) -> None:
-        self._plan = plan
-        self._releasing = releasing
-        self._delivered = []
-        self._raised = []
-        self._snapshots = []
-
     def _callback(self, shed: rq.Shed[int]) -> None:
-        index = len(self._delivered)
-        self._delivered.append(shed)
-        snap: list[object] = [
+        index = len(self._calls)
+        snap: tuple[object, ...] = (
             len(self.queue),
             [key for key in KEYS if key in self.queue],
             self.queue.held,
-        ]
-        if self._releasing is not None:
-            snap.extend([len(self._releasing), bool(self._releasing), self._releasing.ended])
-        self._snapshots.append(tuple(snap))
+            *(
+                (len(self._releasing), bool(self._releasing), self._releasing.ended)
+                if self._releasing is not None
+                else ()
+            ),
+        )
         ending = self._plan[index] if index < len(self._plan) else "returned"
-        if ending == "raised_error":
-            error: BaseException = ValueError(f"fail {index}")
-            self._raised.append(error)
+        error: BaseException | None = (
+            ValueError(f"fail {index}")
+            if ending == "raised_error"
+            else Stop(f"stop {index}")
+            if ending == "raised_stop"
+            else None
+        )
+        self._calls.append((shed, snap, error))
+        if error is not None:
             raise error
-        if ending == "raised_stop":
-            stop: BaseException = Stop(f"stop {index}")
-            self._raised.append(stop)
-            raise stop
 
     def _check_delivery(
         self,
@@ -168,12 +162,10 @@ class Model:
     ) -> None:
         """Walk the `Delivery` rules from their `requires` clauses and check the outcome."""
         waiting = list(shed_list)
-        failed: list[tuple[rq.Shed[int], Exception]] = []
+        failed: list[tuple[int, rq.Shed[int]]] = []
         status = "delivering"
-        stop_error: BaseException | None = None
+        stop_index: int | None = None
         expected_delivered: list[rq.Shed[int]] = []
-        raised = iter(self._raised)
-        assert waiting and (held is None or held.result is not None)
         while status == "delivering":
             index = len(expected_delivered)
             ending = plan[index] if index < len(plan) else "returned"
@@ -194,18 +186,12 @@ class Model:
                         status = "finished"
                 case "CallbackStepRaisesError":
                     waiting = waiting[1:]
-                    error = next(raised)
-                    assert isinstance(error, Exception)
-                    failed.append((current, error))
+                    failed.append((index, current))
                     if not waiting:
                         status = "finished"
                 case "CallbackStepRaisesStop":
-                    stop_error = next(raised)
-                    assert not isinstance(stop_error, Exception)
+                    stop_index = index
                     status = "stopped"
-            assert (status != "delivering" or bool(waiting)) and (
-                status != "finished" or not waiting
-            )
         done_rule = only_rule(
             {
                 "DeliveryClean": status == "finished" and not failed,
@@ -214,29 +200,30 @@ class Model:
             }
         )
         self.delivery.append(done_rule)
-        assert self._delivered == expected_delivered
         open_set = self.open_set()
-        expected_snap: list[object] = [
+        expected_snap: tuple[object, ...] = (
             len(self.records),
             [key for key in KEYS if key in self.records],
             open_set and open_set.handle,
+            *((0, False, held.result) if held is not None else ()),
+        )
+        assert [(shed, snap) for shed, snap, _ in self._calls] == [
+            (shed, expected_snap) for shed in expected_delivered
         ]
-        if held is not None:
-            expected_snap.extend([0, False, held.result])
-        assert self._snapshots == [tuple(expected_snap)] * len(expected_delivered)
         match done_rule:
             case "DeliveryClean":
                 assert answer == expected
             case "DeliveryFailedNoBlockError":
+                pairs = tuple((shed, self._calls[i][2]) for i, shed in failed)
                 assert isinstance(answer, rq.OnShedFailed)
-                assert answer.failures == tuple(failed)
+                assert answer.failures == pairs
                 assert answer.__cause__ is None and answer.__context__ is None
                 assert answer.__notes__ == [
-                    f"{shed.key!r}@{shed.rank}: ValueError: {error}" for shed, error in failed
+                    f"{shed.key!r}@{shed.rank}: ValueError: {error}" for shed, error in pairs
                 ]
             case "DeliveryStoppedNoBlockError":
-                assert answer is stop_error and isinstance(answer, Stop)
-                assert answer.__cause__ is None
+                assert stop_index is not None and answer is self._calls[stop_index][2]
+                assert isinstance(answer, Stop) and answer.__cause__ is None
                 if failed:
                     count = len(failed)
                     assert answer.__notes__ == [
@@ -257,7 +244,7 @@ class Model:
 
     def publish(self, key: str, rank: int, payload: int, ending: str = "returned") -> str:
         """Publish, check the answer, and return the rule that fired."""
-        self._begin_delivery((ending,), None)
+        self._plan, self._releasing, self._calls = (ending,), None, []
         try:
             answer: object = self.queue.publish(key, rank=rank, payload=payload)
         except UnicodeEncodeError:
@@ -288,13 +275,13 @@ class Model:
         shed: rq.Shed[int] | None = None
         match rule, record:
             case "RefusePublishBrokenKey", _:
-                assert answer is UnicodeEncodeError and not self._delivered
+                assert answer is UnicodeEncodeError and not self._calls
                 return rule
             case "RefusePublishRankOutOfRange", _:
-                assert answer == (rq.RankOutOfRange, (key,)) and not self._delivered
+                assert answer == (rq.RankOutOfRange, (key,)) and not self._calls
                 return rule
             case "RefusePublishEqualRank", _:
-                assert answer == (rq.EqualRank, (key,)) and not self._delivered
+                assert answer == (rq.EqualRank, (key,)) and not self._calls
                 return rule
             case "PublishNewKey", _:
                 self.records[key] = Record(rank, payload, position=self.next_arrival)
@@ -320,7 +307,7 @@ class Model:
         )
         self.delivery.append(start_rule)
         if start_rule == "OnPublishWithoutCallback":
-            assert not self._delivered and answer == expected
+            assert not self._calls and answer == expected
         else:
             assert shed is not None
             self._check_delivery(answer, expected, [shed], (ending,), None)
@@ -426,7 +413,7 @@ class Model:
     def release(self, back: int, endings: tuple[str, ...] = ()) -> str:
         """Release a held set, check the answer, and return the rule that fired."""
         held = self.set(back)
-        self._begin_delivery(endings, held.handle)
+        self._plan, self._releasing, self._calls = endings, held.handle, []
         try:
             answer: object = held.handle.release()
         except (rq.OnShedFailed, Stop) as delivery_error:
@@ -438,7 +425,7 @@ class Model:
             }
         )
         if rule == "ReleaseEndedHeldSet":
-            assert not self._delivered and answer == held.result
+            assert not self._calls and answer == held.result
             return rule
         held.result, shed_list = self.free()
         start_rule = only_rule(
@@ -449,7 +436,7 @@ class Model:
         )
         self.delivery.append(start_rule)
         if start_rule == "OnCoreEndedWithoutCallback":
-            assert not self._delivered and answer == held.result
+            assert not self._calls and answer == held.result
         else:
             self._check_delivery(answer, held.result, shed_list, endings, held)
         return rule
@@ -645,15 +632,13 @@ def test_every_delivery_rule_fires() -> None:
     steps: list[tuple[Step, str, list[str]]] = [
         # Empty pull release delivers nothing.
         (Release(0), "ReleaseEndedHeldSet", []),
-        # Publish routes: new key, queued supersede, refusals, fail on supersede, fail on stale,
-        # stop on supersede.
+        # Publish routes: new key, queued supersede, refusals, fail on supersede/stale, stop.
         (Publish("e\u0301", 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
         (
             Publish("e\u0301", 1, "returned"),
             "Supersede",
             ["OnPublishStartsDelivery", "CallbackStepReturns", "DeliveryClean"],
         ),
-        (Publish("e\u0301", 1, "raised_error"), "RefusePublishEqualRank", []),
         (Publish("e\u0301", RANK_MAX + 1, "raised_error"), "RefusePublishRankOutOfRange", []),
         (Publish("\ud800", 0, "raised_error"), "RefusePublishBrokenKey", []),
         (
@@ -661,16 +646,16 @@ def test_every_delivery_rule_fires() -> None:
             "Supersede",
             ["OnPublishStartsDelivery", "CallbackStepRaisesError", "DeliveryFailedNoBlockError"],
         ),
-        (Publish("e\u0301", 2), "RefusePublishEqualRank", []),
+        (Publish("e\u0301", 2, "raised_error"), "RefusePublishEqualRank", []),
         (
             Publish("e\u0301", 1, "raised_error"),
             "DropStalePublish",
             ["OnPublishStartsDelivery", "CallbackStepRaisesError", "DeliveryFailedNoBlockError"],
         ),
         (
-            Publish("e\u0301", 1, "raised_error"),
+            Publish("e\u0301", 1, "returned"),
             "DropStalePublish",
-            ["OnPublishStartsDelivery", "CallbackStepRaisesError", "DeliveryFailedNoBlockError"],
+            ["OnPublishStartsDelivery", "CallbackStepReturns", "DeliveryClean"],
         ),
         (
             Publish("e\u0301", 3, "raised_stop"),
@@ -678,11 +663,10 @@ def test_every_delivery_rule_fires() -> None:
             ["OnPublishStartsDelivery", "CallbackStepRaisesStop", "DeliveryStoppedNoBlockError"],
         ),
         (Publish("e\u0301", 3), "RefusePublishEqualRank", []),
-        # Hold three keys in non-key order; first deferral sheds nothing, deferred supersede sheds.
+        # Hold three keys in non-key order; empty-shed release, first deferral, deferred supersede.
         (Publish("a", 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
         (Publish("", 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
         (Pull(None), "PullOpensHeldSet", []),
-        # Release with nothing shed calls no callback.
         (Release(0, ("raised_error",)), "ReleaseOpenHeldSet", ["OnCoreEndedWithoutCallback"]),
         (Pull(None), "PullOpensHeldSet", []),
         (Publish("e\u0301", 4), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
@@ -693,7 +677,6 @@ def test_every_delivery_rule_fires() -> None:
         ),
         (Publish("a", 1), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
         (Publish("", 1), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        # Clean 3-version release + repeat release.
         (
             Release(0, ("returned", "returned", "returned")),
             "ReleaseOpenHeldSet",
@@ -706,14 +689,12 @@ def test_every_delivery_rule_fires() -> None:
             ],
         ),
         (Release(0, ("raised_error",)), "ReleaseEndedHeldSet", []),
-        # 3-version release: #1 Exception, #2 returns, #3 Exception + repeat release.
-        (Pull(None), "PullOpensHeldSet", []),
-        (Publish("e\u0301", 6), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("a", 2), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("", 2), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
+    ]
+    # Multi-version releases: mixed Exception, first stop, Exception then stop (1 and 2 prior).
+    for rank, endings, rules in (
         (
-            Release(0, ("raised_error", "returned", "raised_error")),
-            "ReleaseOpenHeldSet",
+            6,
+            ("raised_error", "returned", "raised_error"),
             [
                 "OnCoreEndedStartsDelivery",
                 "CallbackStepRaisesError",
@@ -722,30 +703,14 @@ def test_every_delivery_rule_fires() -> None:
                 "DeliveryFailedNoBlockError",
             ],
         ),
-        (Release(0, ("raised_error",)), "ReleaseEndedHeldSet", []),
-        # 3-version release: #1 stop skips #2 and #3 with no stop note + repeat release.
-        (Pull(None), "PullOpensHeldSet", []),
-        (Publish("e\u0301", 7), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("a", 3), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("", 3), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
         (
-            Release(0, ("raised_stop", "returned", "returned")),
-            "ReleaseOpenHeldSet",
-            [
-                "OnCoreEndedStartsDelivery",
-                "CallbackStepRaisesStop",
-                "DeliveryStoppedNoBlockError",
-            ],
+            7,
+            ("raised_stop", "returned", "returned"),
+            ["OnCoreEndedStartsDelivery", "CallbackStepRaisesStop", "DeliveryStoppedNoBlockError"],
         ),
-        (Release(0, ("raised_stop",)), "ReleaseEndedHeldSet", []),
-        # 3-version release: #1 Exception, #2 stop skips #3 with stop note + repeat release.
-        (Pull(None), "PullOpensHeldSet", []),
-        (Publish("e\u0301", 8), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("a", 4), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("", 4), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
         (
-            Release(0, ("raised_error", "raised_stop", "returned")),
-            "ReleaseOpenHeldSet",
+            8,
+            ("raised_error", "raised_stop", "returned"),
             [
                 "OnCoreEndedStartsDelivery",
                 "CallbackStepRaisesError",
@@ -753,15 +718,9 @@ def test_every_delivery_rule_fires() -> None:
                 "DeliveryStoppedNoBlockError",
             ],
         ),
-        (Release(0, ("raised_stop",)), "ReleaseEndedHeldSet", []),
-        # 3-version release: #1 Exception, #2 Exception, #3 stop (plural stop note).
-        (Pull(None), "PullOpensHeldSet", []),
-        (Publish("e\u0301", 9), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("a", 5), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-        (Publish("", 5), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
         (
-            Release(0, ("raised_error", "raised_error", "raised_stop")),
-            "ReleaseOpenHeldSet",
+            9,
+            ("raised_error", "raised_error", "raised_stop"),
             [
                 "OnCoreEndedStartsDelivery",
                 "CallbackStepRaisesError",
@@ -770,7 +729,18 @@ def test_every_delivery_rule_fires() -> None:
                 "DeliveryStoppedNoBlockError",
             ],
         ),
-    ]
+    ):
+        steps.extend(
+            [
+                (Pull(None), "PullOpensHeldSet", []),
+                *(
+                    (Publish(key, rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"])
+                    for key in ("e\u0301", "a", "")
+                ),
+                (Release(0, endings), "ReleaseOpenHeldSet", rules),
+                (Release(0, endings[:1]), "ReleaseEndedHeldSet", []),
+            ]
+        )
     fired, _, delivery = run([step for step, _, _ in steps], on_shed=True)
     assert fired == [rule for _, rule, _ in steps]
     assert delivery == [rule for _, _, rules in steps for rule in rules]

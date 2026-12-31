@@ -1,6 +1,6 @@
 """The record queue, its held sets and the records in them."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 
 from record_queue._exceptions import (
     AlreadyHeld,
@@ -28,7 +28,7 @@ def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed
     return Shed(key, rank, payload, ShedReason(reason), note)
 
 
-def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Sequence[Shed[T]]) -> None:
+def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> None:
     failures: list[tuple[Shed[T], Exception]] = []
     for version in shed:
         try:
@@ -172,21 +172,21 @@ class HeldSet[T]:
         Raises `OnShedFailed` if one or more `on_shed` calls raise an `Exception`.
         """
         queue = self._hold.queue
-        if queue is not None:
-            # A finalizer can look at this set as soon as the native call returns, or when a record
-            # is freed. So the set ends first, the native call stores the result in it, and
-            # `records` keeps each record and its payload until then.
-            rows: list[tuple[str, int, T, str, object]] = []
-            records, self._records, self._result = self._records, [], rows
-            self._hold.queue = queue._held = None
-            queue._native.end(rows)
-            del records
-            on_shed = queue._on_shed
-            ended = self.ended
-            if on_shed is not None:
-                _deliver(on_shed, [_shed(*row) for row in rows])
-            return ended
-        return self.ended
+        if queue is None:
+            return self.ended
+        # A finalizer can look at this set as soon as the native call returns, or when a record
+        # is freed. So the set ends first, the native call stores the result in it, and
+        # `records` keeps each record and its payload until then.
+        rows: list[tuple[str, int, T, str, object]] = []
+        records, self._records, self._result = self._records, [], rows
+        self._hold.queue = queue._held = None
+        queue._native.end(rows)
+        del records
+        on_shed = queue._on_shed
+        ended = self.ended
+        if on_shed is not None:
+            _deliver(on_shed, [_shed(*row) for row in rows])
+        return ended
 
     @property
     def ended(self) -> Ended[T]:
@@ -249,10 +249,9 @@ class RecordQueue[T]:
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]](key) from None
         shed = _shed(*row) if row is not None else None
-        result = Published(Outcome(outcome), shed)
         if shed is not None and self._on_shed is not None:
             _deliver(self._on_shed, (shed,))
-        return result
+        return Published(Outcome(outcome), shed)
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
         """Hold up to `limit` queued records, or all of them, oldest first.
