@@ -24,11 +24,12 @@ surface clause. They are a base suggestion list and no gate reads them
 
 The planner emits nothing for these, so write tests by hand:
 
-- Every `@guarantee`: refusal names and order, list order, tick order, tick report.
+- Refusal reasons and order (which refusal wins), and every `@guarantee`: list order,
+  tick order, tick report.
 - Deadlines: the three rules a tick drives.
 - What a rule must leave unchanged.
 - Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `oldest`,
-  `min_by`, `max`.
+  `min_by`, `max`, `filter`.
 - Boundary values and the order of two outcomes.
 - Trace context, the wire ([HTTP API](http-api.md)) and the command line.
 
