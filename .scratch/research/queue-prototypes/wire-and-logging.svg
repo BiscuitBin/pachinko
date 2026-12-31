@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 554" width="760" height="554" role="img" aria-labelledby="title desc">
+<title id="title">Quiet HTTP led single publishes. The map store led Flight batches.</title>
+<desc id="desc">Two stacked linear horizontal bar charts from the 31 October 2026 loopback comparison (Apple M5 Pro, 1,000 pockets, 64-byte payloads, median of 5 repeats except pipelined Flight acks median of 3). Top chart shows single-record publish and 16-record consume throughput at 64 clients from 0 to 180,000 records per second: quiet HTTP variant reached 157.7k vs shipped HTTP 99.2k (-37%), map-backed Flight variant 77.9k, and shipped Arrow Flight 76.1k. Sequential consume (1 pull, 16 acks in sequence, 1 release) reached 98.0k on quiet HTTP, 79.2k on shipped HTTP (-19%), and 67.3k on map-backed Flight. Overlapping the 16 acks on map-backed Flight reached 166.7k, but all three 64-client runs exhausted the one-million-record preload. Bottom chart shows batched Flight publish at 8 clients from 0 to 2.2 million rows per second: at 1,024 rows per request, the map-backed Flight variant reached 2.10 million rows/s and stock Arrow-backed Flight reached 139,000 (at 256 rows: 1.57 million vs 121,000).</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #747d86; --grid: #89939d; --http: #0969da; --logtax: #cf222e; --fmem: #1a7f37; --farrow: #bf8700; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #7d8791; --grid: #65707c; --http: #4493f8; --logtax: #f85149; --fmem: #3fb950; --farrow: #d29922; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.rule { stroke: var(--line); stroke-width: 1; }
+.grid { stroke: var(--grid); stroke-width: 1; stroke-dasharray: 2 3; }
+.bar-http { fill: var(--http); }
+.bar-logtax { fill: var(--logtax); }
+.bar-fmem { fill: var(--fmem); }
+.bar-farrow { fill: var(--farrow); }
+</style>
+<rect width="760" height="554" rx="8" class="bg"/>
+<text x="16" y="24" font-size="15" font-weight="600">Quiet HTTP led single publishes. The map store led Flight batches.</text>
+<text x="16" y="44" font-size="12" class="muted">31 October 2026 loopback tests (1,000 pockets, 64-byte payloads, median of 5; pipelined n=3)</text>
+
+<text x="16" y="72" font-size="13" font-weight="600">Single-record publish and 16-record consume at 64 clients (records per second)</text>
+<line x1="234" y1="84" x2="234" y2="176" class="rule"/>
+<line x1="360.7" y1="84" x2="360.7" y2="176" class="grid"/>
+<line x1="487.3" y1="84" x2="487.3" y2="176" class="grid"/>
+<line x1="614" y1="84" x2="614" y2="176" class="grid"/>
+
+<text x="226" y="102" font-size="12" text-anchor="end">Publish: HTTP (PR 39, quiet)</text>
+<rect x="234" y="90" width="333.0" height="14" rx="2" class="bar-http"/>
+<rect x="571" y="90" width="52" height="15" class="bg"/>
+<text x="574" y="101" font-size="12" font-weight="600">157.7k</text>
+
+<text x="226" y="124" font-size="12" text-anchor="end">Publish: HTTP (PR 39, shipped)</text>
+<rect x="234" y="112" width="209.3" height="14" rx="2" class="bar-logtax"/>
+<rect x="447" y="112" width="90" height="15" class="bg"/>
+<text x="450" y="123" font-size="12">99.2k (−37%)</text>
+
+<text x="226" y="146" font-size="12" text-anchor="end">Publish: Flight (PR 38, map)</text>
+<rect x="234" y="134" width="164.5" height="14" rx="2" class="bar-fmem"/>
+<rect x="403" y="134" width="44" height="15" class="bg"/>
+<text x="406" y="145" font-size="12">77.9k</text>
+
+<text x="226" y="168" font-size="12" text-anchor="end">Publish: Flight (PR 38, Arrow)</text>
+<rect x="234" y="156" width="160.6" height="14" rx="2" class="bar-farrow"/>
+<rect x="399" y="156" width="44" height="15" class="bg"/>
+<text x="402" y="167" font-size="12">76.1k</text>
+
+<text x="16" y="196" font-size="12" class="muted">Sequential consume: 1 pull → 16 acks in sequence → 1 release</text>
+<text x="16" y="214" font-size="12" class="muted">Pipelined consume: 1 pull → 16 overlapping acks → 1 release</text>
+
+<line x1="234" y1="226" x2="234" y2="330" class="rule"/>
+<line x1="360.7" y1="226" x2="360.7" y2="330" class="grid"/>
+<line x1="487.3" y1="226" x2="487.3" y2="330" class="grid"/>
+<line x1="614" y1="226" x2="614" y2="330" class="grid"/>
+
+<text x="226" y="244" font-size="12" text-anchor="end">Consume: HTTP (PR 39, quiet)</text>
+<rect x="234" y="232" width="207.0" height="14" rx="2" class="bar-http"/>
+<rect x="445" y="232" width="44" height="15" class="bg"/>
+<text x="448" y="243" font-size="12">98.0k</text>
+
+<text x="226" y="266" font-size="12" text-anchor="end">Consume: HTTP (PR 39, shipped)</text>
+<rect x="234" y="254" width="167.2" height="14" rx="2" class="bar-logtax"/>
+<rect x="405" y="254" width="90" height="15" class="bg"/>
+<text x="408" y="265" font-size="12">79.2k (−19%)</text>
+
+<text x="226" y="288" font-size="12" text-anchor="end">Consume: Flight (PR 38, map)</text>
+<rect x="234" y="276" width="142.0" height="14" rx="2" class="bar-fmem"/>
+<rect x="380" y="276" width="44" height="15" class="bg"/>
+<text x="383" y="287" font-size="12">67.3k</text>
+
+<text x="226" y="310" font-size="12" text-anchor="end">Consume: Flight (map, pipelined)</text>
+<rect x="234" y="298" width="352.0" height="14" rx="2" class="bar-fmem"/>
+<rect x="590" y="297" width="166" height="16" class="bg"/>
+<text x="593" y="309" font-size="12" font-weight="600">166.7k (preload ran out)</text>
+
+<line x1="234" y1="330" x2="614" y2="330" class="rule"/>
+<text x="234" y="348" font-size="12" text-anchor="middle" class="muted">0</text>
+<text x="360.7" y="348" font-size="12" text-anchor="middle" class="muted">60k</text>
+<text x="487.3" y="348" font-size="12" text-anchor="middle" class="muted">120k</text>
+<text x="614" y="348" font-size="12" text-anchor="middle" class="muted">180k records/s</text>
+
+<line x1="16" y1="366" x2="744" y2="366" class="rule"/>
+
+<text x="16" y="392" font-size="13" font-weight="600">Batched Flight publish at 8 clients (rows per second)</text>
+<line x1="234" y1="406" x2="234" y2="508" class="rule"/>
+<line x1="320.4" y1="406" x2="320.4" y2="508" class="grid"/>
+<line x1="406.7" y1="406" x2="406.7" y2="508" class="grid"/>
+<line x1="493.1" y1="406" x2="493.1" y2="508" class="grid"/>
+<line x1="579.5" y1="406" x2="579.5" y2="508" class="grid"/>
+
+<text x="226" y="426" font-size="12" text-anchor="end">Flight (PR 38, map), 1,024 rows</text>
+<rect x="234" y="414" width="362.8" height="14" rx="2" class="bar-fmem"/>
+<rect x="601" y="414" width="90" height="15" class="bg"/>
+<text x="604" y="425" font-size="12" font-weight="600">2.10M rows/s</text>
+
+<text x="226" y="448" font-size="12" text-anchor="end">Flight (PR 38, map), 256 rows</text>
+<rect x="234" y="436" width="270.4" height="14" rx="2" class="bar-fmem"/>
+<rect x="508" y="436" width="88" height="15" class="bg"/>
+<text x="511" y="447" font-size="12">1.57M rows/s</text>
+
+<text x="226" y="470" font-size="12" text-anchor="end">Flight (PR 38, Arrow), 1,024 rows</text>
+<rect x="234" y="458" width="24.1" height="14" rx="2" class="bar-farrow"/>
+<rect x="262" y="458" width="80" height="15" class="bg"/>
+<text x="265" y="469" font-size="12">139k rows/s</text>
+
+<text x="226" y="492" font-size="12" text-anchor="end">Flight (PR 38, Arrow), 256 rows</text>
+<rect x="234" y="480" width="21.0" height="14" rx="2" class="bar-farrow"/>
+<rect x="259" y="480" width="80" height="15" class="bg"/>
+<text x="262" y="491" font-size="12">121k rows/s</text>
+
+<line x1="234" y1="508" x2="614" y2="508" class="rule"/>
+<text x="234" y="526" font-size="12" text-anchor="middle" class="muted">0</text>
+<text x="320.4" y="526" font-size="12" text-anchor="middle" class="muted">500k</text>
+<text x="406.7" y="526" font-size="12" text-anchor="middle" class="muted">1.0M</text>
+<text x="493.1" y="526" font-size="12" text-anchor="middle" class="muted">1.5M</text>
+<text x="579.5" y="526" font-size="12" text-anchor="middle" class="muted">2.0M rows/s</text>
+</svg>

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 294" width="760" height="294" role="img" aria-labelledby="title desc">
+<title id="title">The compact log used less heap for live records and emptied pockets</title>
+<desc id="desc">Two side-by-side linear horizontal bar charts from the 2 November 2026 counting-allocator probe (Apple M5 Pro, 3 identical runs per store, requested heap bytes). Left chart shows heap per live record across 10,000 records including the 16-byte payload on an axis from 0 to 300 bytes: map store uses 283.0 B, Arrow store uses 76.3 B, and compact log uses 61.4 B. Right chart shows heap per emptied pocket above an empty-queue baseline across 10,000 pockets published, pulled, acknowledged, and released: Arrow store retains 1,760 B, map store retains 1,733 B, and compact log drops to 137 B.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #747d86; --grid: #89939d; --mem: #0969da; --arrow: #bf8700; --log: #1a7f37; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #7d8791; --grid: #65707c; --mem: #4493f8; --arrow: #d29922; --log: #3fb950; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.rule { stroke: var(--line); stroke-width: 1; }
+.grid { stroke: var(--grid); stroke-width: 1; stroke-dasharray: 2 3; }
+.bar-mem { fill: var(--mem); }
+.bar-arrow { fill: var(--arrow); }
+.bar-log { fill: var(--log); }
+</style>
+<rect width="760" height="294" rx="8" class="bg"/>
+<text x="16" y="24" font-size="15" font-weight="600">The compact log used less heap for live records and emptied pockets</text>
+<text x="16" y="44" font-size="12" class="muted">Requested heap bytes, 2 November 2026 allocator probe (Apple M5 Pro, 3 identical runs)</text>
+
+<text x="16" y="70" font-size="12" font-weight="600">Heap per live record (10,000 records,</text>
+<text x="16" y="86" font-size="12" font-weight="600">including its 16-byte payload)</text>
+<line x1="112" y1="100" x2="112" y2="226" class="rule"/>
+<line x1="199.5" y1="100" x2="199.5" y2="226" class="grid"/>
+<line x1="287" y1="100" x2="287" y2="226" class="grid"/>
+
+<text x="104" y="126" font-size="12" text-anchor="end">Map store</text>
+<rect x="112" y="112" width="165.1" height="20" rx="3" class="bar-mem"/>
+<rect x="281" y="113" width="56" height="16" class="bg"/>
+<text x="284" y="126" font-size="12" font-weight="600">283.0 B</text>
+
+<text x="104" y="166" font-size="12" text-anchor="end">Arrow store</text>
+<rect x="112" y="152" width="44.5" height="20" rx="3" class="bar-arrow"/>
+<rect x="161" y="153" width="48" height="16" class="bg"/>
+<text x="164" y="166" font-size="12" font-weight="600">76.3 B</text>
+
+<text x="104" y="206" font-size="12" text-anchor="end">Compact log</text>
+<rect x="112" y="192" width="35.8" height="20" rx="3" class="bar-log"/>
+<rect x="152" y="193" width="48" height="16" class="bg"/>
+<text x="155" y="206" font-size="12" font-weight="600">61.4 B</text>
+
+<line x1="112" y1="226" x2="287" y2="226" class="rule"/>
+<text x="112" y="244" font-size="12" text-anchor="middle" class="muted">0</text>
+<text x="199.5" y="244" font-size="12" text-anchor="middle" class="muted">150</text>
+<text x="287" y="244" font-size="12" text-anchor="middle" class="muted">300 B</text>
+
+<line x1="358" y1="62" x2="358" y2="254" class="rule"/>
+
+<text x="374" y="70" font-size="12" font-weight="600">Heap per emptied pocket (above the</text>
+<text x="374" y="86" font-size="12" font-weight="600">empty-queue baseline, 10,000 pockets)</text>
+<line x1="472" y1="100" x2="472" y2="226" class="rule"/>
+<line x1="557" y1="100" x2="557" y2="226" class="grid"/>
+<line x1="642" y1="100" x2="642" y2="226" class="grid"/>
+
+<text x="464" y="126" font-size="12" text-anchor="end">Arrow store</text>
+<rect x="472" y="112" width="149.6" height="20" rx="3" class="bar-arrow"/>
+<rect x="626" y="113" width="56" height="16" class="bg"/>
+<text x="629" y="126" font-size="12" font-weight="600">1,760 B</text>
+
+<text x="464" y="166" font-size="12" text-anchor="end">Map store</text>
+<rect x="472" y="152" width="147.3" height="20" rx="3" class="bar-mem"/>
+<rect x="624" y="153" width="56" height="16" class="bg"/>
+<text x="627" y="166" font-size="12" font-weight="600">1,733 B</text>
+
+<text x="464" y="206" font-size="12" text-anchor="end">Compact log</text>
+<rect x="472" y="192" width="11.7" height="20" rx="2" class="bar-log"/>
+<rect x="488" y="193" width="46" height="16" class="bg"/>
+<text x="491" y="206" font-size="12" font-weight="600">137 B</text>
+
+<line x1="472" y1="226" x2="642" y2="226" class="rule"/>
+<text x="472" y="244" font-size="12" text-anchor="middle" class="muted">0</text>
+<text x="557" y="244" font-size="12" text-anchor="middle" class="muted">1,000</text>
+<text x="642" y="244" font-size="12" text-anchor="middle" class="muted">2,000 B</text>
+
+<text x="16" y="276" font-size="12" class="muted">With 1 KiB payloads (10,000 records): map 1,291 B, Arrow 1,084 B, compact log 1,069 B per record.</text>
+</svg>
