@@ -61,7 +61,7 @@ class HeldSet[T]:
         self._queue_or_ended: RecordQueue[T] | Ended[T] = queue if rows else Ended((), ())
 
     def pull(self, limit: int | None = None) -> list[HeldRecord[T]]:
-        """Hold up to `limit` more queued records, or all of them, and return only those.
+        """Hold up to `limit` more queued records, or all of them, oldest first; return only those.
 
         If that is no record, the list is empty and the set stays open. Raises `HeldSetEnded` if
         the set has ended.
