@@ -165,7 +165,11 @@ class HeldSet[T]:
         its old place, or shed if a newer version waits behind it. The newer version is queued: at
         the old place behind an unsettled one, and behind a marked one where the first to wait
         arrived.
-        Releasing an ended set changes nothing and returns the same result again.
+        The queue change commits and `ended` is cached before `on_shed` runs, so do not retry after
+        `OnShedFailed` or a stop. Releasing an ended set changes nothing and returns the same result
+        without calling `on_shed` again.
+
+        Raises `OnShedFailed` if one or more `on_shed` calls raise an `Exception`.
         """
         queue = self._hold.queue
         if queue is not None:
@@ -177,6 +181,11 @@ class HeldSet[T]:
             self._hold.queue = queue._held = None
             queue._native.end(rows)
             del records
+            on_shed = queue._on_shed
+            ended = self.ended
+            if on_shed is not None:
+                _deliver(on_shed, [_shed(*row) for row in rows])
+            return ended
         return self.ended
 
     @property
