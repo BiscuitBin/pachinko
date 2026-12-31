@@ -60,6 +60,7 @@ class WithExit:
     back: int
     block: str = "returned"
     endings: tuple[str, ...] = ()
+    release_inside: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,7 +221,7 @@ class Model:
             case "DeliveryCleanReraisesBlock":
                 assert_unchanged(answer, block_error)
             case "DeliveryFailedNoBlockError" | "DeliveryFailedOverBlockError":
-                assert isinstance(answer, rq.OnShedFailed) and answer.failures == failed
+                assert type(answer) is rq.OnShedFailed and answer.failures == failed
                 assert answer.__cause__ is block_error and answer.__context__ is block_error
                 assert answer.__suppress_context__ is (block_error is not None)
                 assert answer.__notes__ == [
@@ -425,7 +426,9 @@ class Model:
         self._check_delivery("OnCoreEnded", answer, held.result, shed_list, endings)
         return rule
 
-    def with_exit(self, back: int, block: str, endings: tuple[str, ...]) -> str:
+    def with_exit(
+        self, back: int, block: str, endings: tuple[str, ...], release_inside: bool = False
+    ) -> str:
         """Enter and exit a `with` block over a held set, and return the exit rule that fired."""
         held = self.set(back)
         block_error: BaseException | None = (
@@ -436,12 +439,43 @@ class Model:
             else None
         )
         entered: list[rq.HeldSet[int]] = []
+        released: list[rq.Ended[int]] = []
+        raised_inside: list[BaseException] = []
 
         def enter_and_exit() -> None:
             with held.handle as entered_set:
                 entered.append(entered_set)
+                if release_inside:
+                    try:
+                        released.append(held.handle.release())
+                    except BaseException as err:
+                        raised_inside.append(err)
+                        raise
                 if block_error is not None:
                     raise block_error
+
+        if release_inside:
+            assert held.result is None
+            held.result, shed_list = self.free()
+            answer = self._answer(enter_and_exit, endings)
+            assert len(entered) == 1 and entered[0] is held.handle
+            if raised_inside:
+                self._check_delivery("OnCoreEnded", answer, held.result, shed_list, endings)
+                assert len(raised_inside) == 1 and answer is raised_inside[0]
+                return "ExitWithBlockAlreadyEndedError"
+            assert released == [held.result]
+            self._check_delivery("OnCoreEnded", released[0], held.result, shed_list, endings)
+            rule = only_rule(
+                {
+                    "ExitWithBlockAlreadyEndedClean": block == "returned",
+                    "ExitWithBlockAlreadyEndedError": block != "returned",
+                }
+            )
+            if rule == "ExitWithBlockAlreadyEndedClean":
+                assert answer is None
+            else:
+                assert_unchanged(answer, block_error)
+            return rule
 
         is_open = held.result is None
         rule = only_rule(
@@ -556,8 +590,8 @@ def run(steps: list[Step], *, on_shed: bool = False) -> tuple[list[str], list[st
                 fired.append(model.pull_more(back, limit))
             case Release(back, endings):
                 fired.append(model.release(back, endings))
-            case WithExit(back, block, endings):
-                fired.append(model.with_exit(back, block, endings))
+            case WithExit(back, block, endings, release_inside):
+                fired.append(model.with_exit(back, block, endings, release_inside))
             case Ack(back, key):
                 fired.append(model.mark("Ack", back, key))
             case Nack(back, key, noted):
@@ -790,8 +824,8 @@ def test_every_with_block_rule_fires() -> None:
         ),
         (
             "raised_stop",
-            ("raised_error", "returned", "raised_error"),
-            [failed, returned, failed, "DeliveryFailedUnderBlockStop"],
+            ("raised_error", "returned", "returned"),
+            [failed, returned, returned, "DeliveryFailedUnderBlockStop"],
         ),
         ("returned", ("raised_stop",), [stopped, "DeliveryStoppedNoBlockError"]),
         (
@@ -827,6 +861,41 @@ def test_every_with_block_rule_fires() -> None:
                 (Publish("", rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
                 (WithExit(0, block, endings), "ExitWithBlockOpen", [start, *rules]),
                 (WithExit(0, block), ended_rule, []),
+            ]
+        )
+    # Release inside the block for all three block endings, plus a failing inner release.
+    inner_cases: list[tuple[str, tuple[str, ...], list[str], str]] = [
+        (
+            "returned",
+            ("returned",),
+            [start, returned, "DeliveryClean"],
+            "ExitWithBlockAlreadyEndedClean",
+        ),
+        (
+            "raised_error",
+            ("returned",),
+            [start, returned, "DeliveryClean"],
+            "ExitWithBlockAlreadyEndedError",
+        ),
+        (
+            "raised_stop",
+            ("returned",),
+            [start, returned, "DeliveryClean"],
+            "ExitWithBlockAlreadyEndedError",
+        ),
+        (
+            "returned",
+            ("raised_error",),
+            [start, failed, "DeliveryFailedNoBlockError"],
+            "ExitWithBlockAlreadyEndedError",
+        ),
+    ]
+    for rank, (block, endings, rules, exit_rule) in enumerate(inner_cases, start=len(cases) + 1):
+        cb_steps.extend(
+            [
+                (Pull(1), "PullOpensHeldSet", []),
+                (Publish(first, rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
+                (WithExit(0, block, endings, release_inside=True), exit_rule, rules),
             ]
         )
     fired, _, delivery = run([step for step, _, _ in cb_steps], on_shed=True)

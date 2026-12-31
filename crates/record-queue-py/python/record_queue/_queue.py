@@ -241,6 +241,9 @@ class HeldSet[T]:
             if isinstance(exc, Exception):
                 raise error from exc
             _note_stop(exc, len(error.failures))
+        finally:
+            # If `on_shed` re-raises `exc`, its traceback points back to this frame.
+            del exc
 
 
 class RecordQueue[T]:

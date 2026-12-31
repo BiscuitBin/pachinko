@@ -5,6 +5,7 @@ import weakref
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from typing import Literal
 
 import pytest
 import record_queue as rq
@@ -37,10 +38,16 @@ def scripted(
     return on_shed
 
 
-def assert_unchanged(caught: BaseException, expected: BaseException | None) -> None:
+def assert_unchanged(
+    caught: BaseException,
+    expected: BaseException | None,
+    *,
+    cause: BaseException | None = None,
+) -> None:
     assert expected is not None and caught is expected
-    assert caught.__cause__ is None and caught.__context__ is None
-    assert not caught.__suppress_context__ and not hasattr(caught, "__notes__")
+    assert caught.__cause__ is cause and caught.__context__ is None
+    assert caught.__suppress_context__ is (cause is not None)
+    assert not hasattr(caught, "__notes__")
 
 
 def three_mixed(
@@ -160,12 +167,15 @@ def test_outcome_matrix_all_callbacks_return(block_kind: type[BaseException] | N
     seen: list[rq.Shed[str]] = []
     q, held, shed, ended = three_mixed(scripted(seen, [None, None, None]))
     block = block_kind("block") if block_kind is not None else None
+    cause = KeyError("cause") if block_kind is LookupError else None
+    if block is not None and cause is not None:
+        block.__cause__ = cause
     try:
         with held:
             if block is not None:
                 raise block
     except BaseException as caught:
-        assert_unchanged(caught, block)
+        assert_unchanged(caught, block, cause=cause)
     else:
         assert block is None
 
@@ -181,25 +191,29 @@ def test_outcome_matrix_callback_errors_without_block_stop(
     err1, err3 = ValueError("one"), RuntimeError("three")
     q, held, shed, ended = three_mixed(scripted(seen, [err1, None, err3]))
     block = block_kind("block") if block_kind is not None else None
+    cause = KeyError("cause") if block is not None else None
+    if block is not None and cause is not None:
+        block.__cause__ = cause
     with pytest.raises(rq.OnShedFailed) as exc_info, held:
         if block is not None:
             raise block
 
     raised = exc_info.value
+    assert type(raised) is rq.OnShedFailed
     assert raised.failures == ((shed[0], err1), (shed[2], err3))
     assert raised.__notes__ == ["'c'@1: ValueError: one", "'b'@1: RuntimeError: three"]
     assert raised.__cause__ is block
     assert raised.__context__ is block
     assert raised.__suppress_context__ is (block is not None)
     if block is not None:
-        assert_unchanged(block, block)
+        assert_unchanged(block, block, cause=cause)
     assert tuple(seen) == shed
     assert q.held is None and held.ended == ended
 
 
 @pytest.mark.parametrize(
     ("block_kind", "notes"),
-    [(Stop, ["on_shed failed for 2 shed version(s)"]), (FrozenStop, [])],
+    [(Stop, ["earlier", "on_shed failed for 2 shed version(s)"]), (FrozenStop, [])],
 )
 def test_outcome_matrix_callback_errors_under_block_stop(
     block_kind: type[BaseException], notes: list[str]
@@ -208,6 +222,8 @@ def test_outcome_matrix_callback_errors_under_block_stop(
     err1, err3 = ValueError("one"), RuntimeError("three")
     q, held, shed, ended = three_mixed(scripted(seen, [err1, None, err3]))
     block = block_kind()
+    if block_kind is Stop:
+        block.add_note("earlier")
     with pytest.raises(block_kind) as exc_info, held:
         raise block
 
@@ -222,21 +238,24 @@ def test_outcome_matrix_callback_errors_under_block_stop(
 
 @pytest.mark.parametrize("block_kind", [None, LookupError, Stop])
 @pytest.mark.parametrize(
-    ("cb_kinds", "notes"),
+    ("cb_kinds", "earlier_note", "notes"),
     [
-        ([Stop], []),
-        ([ValueError, Stop], ["on_shed failed for 1 shed version(s)"]),
-        ([ValueError, FrozenStop], []),
+        ([Stop], False, []),
+        ([ValueError, Stop], True, ["earlier", "on_shed failed for 1 shed version(s)"]),
+        ([ValueError, FrozenStop], False, []),
     ],
 )
 def test_outcome_matrix_callback_stop_skips_tail(
     block_kind: type[BaseException] | None,
     cb_kinds: list[type[BaseException]],
+    earlier_note: bool,
     notes: list[str],
 ) -> None:
     seen: list[rq.Shed[str]] = []
     errors = [kind() for kind in cb_kinds]
     cb_stop = errors[-1]
+    if earlier_note:
+        cb_stop.add_note("earlier")
     q, held, shed, ended = three_mixed(scripted(seen, errors))
     block = block_kind("block") if block_kind is not None else None
     with pytest.raises(type(cb_stop)) as exc_info, held:
@@ -257,7 +276,7 @@ def test_outcome_matrix_callback_stop_skips_tail(
 
 def _run_with_payloads(
     block_kind: type[BaseException] | None,
-    cb_kinds: tuple[type[BaseException] | None, ...],
+    cb_kinds: tuple[type[BaseException] | Literal["reraise"] | None, ...],
 ) -> tuple[
     rq.RecordQueue[Payload | None],
     tuple[weakref.ReferenceType[Payload], weakref.ReferenceType[Payload]],
@@ -268,6 +287,8 @@ def _run_with_payloads(
 
     def on_shed(_: rq.Shed[Payload | None]) -> None:
         kind = next(kinds, None)
+        if kind == "reraise":
+            raise
         if kind is not None:
             raise kind()
 
@@ -296,6 +317,22 @@ def _run_with_payloads(
 def test_no_exit_outcome_leaks_payloads_in_a_reference_cycle(
     block_kind: type[BaseException] | None,
     cb_kinds: tuple[type[BaseException] | None, ...],
+) -> None:
+    gc.collect()
+    gc.disable()
+    try:
+        q, refs = _run_with_payloads(block_kind, cb_kinds)
+        assert [ref() for ref in refs] == [None, None]
+        assert len(q) == 2
+    finally:
+        gc.enable()
+
+
+@pytest.mark.parametrize("block_kind", [LookupError, Stop])
+@pytest.mark.parametrize("cb_kinds", [("reraise", None), (ValueError, "reraise")])
+def test_callback_reraising_block_exception_does_not_leak_payloads(
+    block_kind: type[BaseException],
+    cb_kinds: tuple[type[BaseException] | Literal["reraise"] | None, ...],
 ) -> None:
     gc.collect()
     gc.disable()
