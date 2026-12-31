@@ -9,7 +9,8 @@ requires: []
 # Work with the specifications
 
 [Specifications](../explanation/specifications.md) explains why behaviour lives under
-`docs/specs/`. A new module copies the root's header sections, and the root imports it.
+`docs/specs/`. A new module copies the root's header sections. The root imports it
+if the root's rules use it, or names it in a comment if they share only words.
 
 When the maintainer decides an `open question`, state the ruling in the specification and
 delete the question in the same commit. If the ruling adds behaviour, keep the question

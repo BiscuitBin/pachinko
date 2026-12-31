@@ -27,10 +27,48 @@
 --   None (decision 0041).
 --
 -- Vocabulary
---   Domain words (pocket, record, supersede, dead letter, payload)
---   follow docs/project/terminology.md.
+--   This module defines the words it shares with
+--   docs/specs/pachinko.allium, which refers here and adds what
+--   pockets, leases and time bring. Decided by the maintainer on
+--   2026-12-30.
+--   Record queue: one pocket's records, in order, with at most one open
+--     held set. "Queue" alone means a record queue here and in
+--     record-queue-py, and the deployment's one queue everywhere else.
+--   Record: the one slot a key has in a record queue, carrying the
+--     latest rank and payload. Never message.
+--   Version: one accepted publish of a key. Its rank orders it; the rank
+--     itself is never called a version.
+--   Rank: the publisher-supplied order between the versions of one key;
+--     higher wins.
+--   Payload: a version's opaque content, never read by the queue.
+--   Position: where a record stands in its record queue, smallest first;
+--     records at one position go in key order. It is set from an arrival
+--     and is internal: no caller of a record queue sees it.
+--     A supersede keeps it. Never timestamp.
+--   Queued, held: a record's states. A held record was handed out by a
+--     pull and stays held until its held set ends.
+--   Mark: what has been said of a held record: unsettled, acked or
+--     nacked. The first ack or nack stands.
+--   Supersede: a higher rank replaces a record's rank and payload in
+--     place. Never duel.
+--   Stale: said of a version that arrived with a rank below the stored
+--     one. A refused publish makes no version, so it is never stale.
+--   Deferred: said of a newer version that arrived while its key was
+--     held. It waits behind the held version in the same record and cannot
+--     be pulled. A higher rank supersedes it at once; the one still
+--     waiting when the held set ends is queued then.
+--   Shed: said of a version that leaves without being acked. Its reason
+--     is superseded, stale or nacked. A record queue hands each one back
+--     to its direct caller and keeps none; docs/specs/pachinko.allium
+--     says how a deployment keeps them. Never dropped (the rule name
+--     DropStalePublish stands). Decided by the maintainer on 2026-12-30.
+--   Discard: a version shed as superseded or stale. A noun only: the act
+--     is to shed, and a discard is not thereby thrown away. Never
+--     superseded record. Decided by the maintainer on 2026-12-30.
+--   Dead letter: a version shed as nacked, when its held set ends.
 --   Held set: the records handed out by pulling from a record queue,
---     kept until the held set ends (never transaction or lock).
+--     each at the rank and payload it was handed out with, and kept until
+--     the held set ends (never transaction or lock).
 --   Arrival: caller-supplied integer counter given with each publish
 --     (never named "position" to the caller, and never "timestamp"
 --     because this module has no clock). Any integer is accepted with no

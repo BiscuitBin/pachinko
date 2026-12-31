@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 412" width="830" height="412" role="img" aria-labelledby="title desc">
 <title id="title">One queue: pockets, records and leases</title>
-<desc id="desc">One queue in pocket order, front first: tenant-a leased by consumer c1, then queued tenant-b and tenant-c. Publishers send key, rank and payload. Each pocket holds one record per key, oldest first; in tenant-a, k1 rank 2 is held with rank 3 deferred until the lease ends, and k2 rank 1 is held and acked. Outside sit idle and parked pockets. Below sit superseded records and dead letters, kept until they expire.</desc>
+<desc id="desc">One queue in pocket order, front first: tenant-a leased by consumer c1, then queued tenant-b and tenant-c. Publishers send key, rank and payload. Each pocket has a record queue of one record per key, oldest first; in tenant-a, k1 rank 2 is held with rank 3 deferred until the lease ends, and k2 rank 1 is held and acked. Outside sit idle and parked pockets. Below sit the two shed queues, the discard queue and the dead-letter queue, whose entries are kept until they decay or their space is needed.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -34,7 +34,7 @@ text.muted { fill: var(--muted); }
 <text x="507" y="98" font-size="12" text-anchor="start" dominant-baseline="middle"><tspan x="507" dy="0">publish: key, rank, payload</tspan></text>
 <rect x="16" y="116" width="602" height="208" rx="10" class="frame"/>
 <text x="104" y="134" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="104" dy="0">Pocket order, front first</tspan></text>
-<text x="606" y="134" font-size="12" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="606" dy="0">records oldest first</tspan></text>
+<text x="606" y="134" font-size="12" text-anchor="end" dominant-baseline="middle" class="muted"><tspan x="606" dy="0">each pocket has a record queue, oldest first</tspan></text>
 <rect x="28" y="150" width="254" height="162" rx="6" class="box none"/>
 <rect x="28" y="150" width="254" height="28" rx="6" class="box info"/>
 <text x="155" y="164" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="155" dy="0">tenant-a · leased</tspan></text>
@@ -68,9 +68,10 @@ text.muted { fill: var(--muted); }
 <text x="723" y="250" font-size="12" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="723" dy="0">tenant-e · parked</tspan></text>
 <text x="723" y="270.2" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="723" dy="0">set aside after</tspan><tspan x="723" dy="15.6">repeated lapses</tspan></text>
 <rect x="16" y="338" width="798" height="60" rx="10" class="box none"/>
-<rect x="28" y="349" width="192" height="38" rx="6" class="box warn"/>
-<text x="124" y="368" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="124" dy="0">superseded records</tspan></text>
-<rect x="234" y="349" width="152" height="38" rx="6" class="box bad"/>
-<text x="310" y="368" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="310" dy="0">dead letters</tspan></text>
-<text x="404" y="368" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="404" dy="0">kept until they expire</tspan></text>
+<text x="28" y="368" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600"><tspan x="28" dy="0">Shed queues</tspan></text>
+<rect x="124" y="349" width="152" height="38" rx="6" class="box warn"/>
+<text x="200" y="368" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="200" dy="0">discard queue</tspan></text>
+<rect x="290" y="349" width="152" height="38" rx="6" class="box bad"/>
+<text x="366" y="368" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="366" dy="0">dead-letter queue</tspan></text>
+<text x="460" y="368" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted"><tspan x="460" dy="0">kept until they decay or space is needed</tspan></text>
 </svg>

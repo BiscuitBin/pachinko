@@ -21,12 +21,12 @@ The service binds loopback by default
 
 | Exposed | Required in front |
 | --- | --- |
-| No authentication, TLS or rate limit; any reachable caller can publish, pull or use any consumer id | Proxy or firewall for authentication, TLS and rate limits |
+| No authentication, TLS or rate limit; any reachable client can publish, pull or use any consumer id | Proxy or firewall for authentication, TLS and rate limits |
 | Clients sending one consumer id share its lease undetected ([decision 0027](../decisions/0027-no-joining.md)); lease ids are not secrets ([decision 0025](../decisions/0025-caller-contract.md)) | Distinct consumer ids and network isolation |
-| Payloads and trace context are unchecked caller claims ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) | Consumers treating both as untrusted |
+| Payloads and trace context are unchecked client claims ([decision 0033](../decisions/0033-distributed-tracing-context-propagation.md)) | Consumers treating both as untrusted |
 
-Superseded and nacked payloads stay in memory for 12 hours by default, or until the queue
-must reclaim their space.
+The payloads of discards and dead letters stay in memory for 12 hours by default, or until
+the queue must reclaim their space.
 
 ### Request-shape limits
 

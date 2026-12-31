@@ -43,11 +43,11 @@ flowchart LR
   `just test-doc-default`, and `just coverage`. Depends on no sibling crate. Releases are
   deferred until the final crate name is settled and added to `.github/workflows/release.yml`.
 - **No effect traits in `record-queue`** (decided on 2026-12-30, ticket T91): callers pass
-  plain values, such as the `arrival` that orders records, so the queue needs no clock and
-  no other effect. `libpachinko` keeps the effect traits
+  plain values, such as the `arrival` that orders records, so the record queue needs no
+  clock and no other effect. `libpachinko` keeps the effect traits
   ([decision 0003](0003-effects-behind-traits.md)) and passes in what it reads from them. A
   shared effects crate and traits local to `record-queue` were both rejected, because
-  nothing in the queue's specification would use them.
+  nothing in the record queue's specification would use them.
 - **`crates/record-queue/specs/`**: isolated Allium 3 specifications describing the
   single-pocket queue at its own level of abstraction, verified by `just check-specs`
   alongside `docs/specs/`.

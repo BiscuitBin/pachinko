@@ -31,7 +31,7 @@ An `open question` marks a product decision absent from the specification. Leave
 unanswered in code; a change that uncovers a new gap adds an `open question`.
 
 Two questions remain open in [`pachinko.allium`](../specs/pachinko.allium): question 2 on
-reading the superseded and dead-letter queues, and question 6 on new pockets going first.
+reading the discard and dead-letter queues, and question 6 on new pockets going first.
 The maintainer has ruled on both in
 [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), with details
 still undecided, and each line stays until its code lands.
@@ -41,5 +41,7 @@ still undecided, and each line stays until its code lands.
 A specification leaves out programming language, framework, storage, transport and
 layout. [Decisions](../decisions/README.md) and [Quality gates](../reference/quality-gates.md)
 govern how this repository builds the code.
-Behaviour outside the root module's scope belongs in a new module that it imports; see
+Behaviour outside the root module's scope belongs in a new module. The root imports a
+module whose rules it uses. It may also refer to one for its words alone, as it does to
+[`record-queue.allium`](../../crates/record-queue/specs/record-queue.allium); see
 [Work with the specifications](../how-to/work-with-the-specs.md).

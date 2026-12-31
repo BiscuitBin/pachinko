@@ -11,10 +11,10 @@
 --   and its reconciliation when the lease ends were decided on 2026-11-13.
 --
 -- Includes
---   Queue, Consumer, Pocket, Record, Lease, SupersededRecord,
+--   Queue, Consumer, Pocket, Record, Lease, Discard,
 --   DeadLetter; deployment start and configuration bounds; publish and
 --   supersede; claim, pull, ack, nack, renew, release and lease expiry;
---   parking after consecutive expiries; decay of superseded records and
+--   parking after consecutive expiries; decay of discards and
 --   dead letters; the clock, the queue's time, which never decreases,
 --   and the tick that applies the lapses and the decays in a stated
 --   order and reports them.
@@ -34,47 +34,49 @@
 --   - Worker pools and priority classes (standard against high-memory
 --     workers, spot against reserved): each pool or class runs as its own
 --     deployment; a pocket carries neither.
---   - Reading the superseded and dead-letter queues: open question.
+--   - Reading the discard and dead-letter queues: open question.
 --
 -- Dependencies
---   None.
+--   No import. Vocabulary refers to
+--   crates/record-queue/specs/record-queue.allium for the words the two
+--   modules share.
 --
 -- Vocabulary
---   Pocket: one entry of the queue, named by a pocket key; owns its records.
---     valid_pocket_key(pocket_key) is a black box defined by reference as
---     valid_record_name(pocket_key, "x"). PocketKeyValid rests on the
---     assumption that whenever valid_record_name(pocket_key, record_key) holds,
---     valid_record_name(pocket_key, "x") also holds, which the grammar below
---     gives because "x" is one non-empty byte with no '/', NUL, CR, LF or dot
---     segment (so any valid record_key is at least as long). Decided by the
---     maintainer on 2026-12-15 (by-reference form, decision 0030; grammar on
---     2026-12-10).
---   Record: the one slot a record key has in a pocket, carrying the latest
---     rank and payload. valid_record_name(pocket_key, record_key) is a
---     black box: whether both keys have a UTF-8 encoding, pocket_key is
---     one or more non-empty '/' segments, record_key is one non-empty
---     segment containing no '/', pocket_key + '/' + record_key is at most
---     1,024 UTF-8 bytes, neither contains NUL, CR or LF, no segment of
---     either is '.' or '..', and nothing is normalised (it is false when
---     either key has no UTF-8 encoding). Percent-encoding on the wire is
---     outside this module. Decided by the maintainer on 2026-12-10
---     (grammar) and 2026-12-15 (UTF-8 encodability, decision 0030). Never
---     message.
---   Rank: the publisher-supplied order between the versions of one key;
---     higher wins. A rank is a signed 64-bit integer; valid_rank(rank) is
+--   crates/record-queue/specs/record-queue.allium defines record queue,
+--   record, version, rank, payload, position, queued and held (of a
+--   record), mark, supersede, stale, deferred, shed, discard, dead letter
+--   and held set. An entry below for one of those words adds only what
+--   this module brings to it. Decided by the maintainer on 2026-12-30.
+--   Pocket: one entry of the queue, named by a pocket key; owns its
+--     records. valid_pocket_key(pocket_key) is a black box defined by
+--     reference as valid_record_name(pocket_key, "x"). PocketKeyValid
+--     rests on the assumption that whenever valid_record_name(pocket_key,
+--     record_key) holds, valid_record_name(pocket_key, "x") also holds,
+--     which the grammar below gives because "x" is one non-empty byte
+--     with no '/', NUL, CR, LF or dot segment (so any valid record_key is
+--     at least as long). Decided by the maintainer on 2026-12-15
+--     (by-reference form, decision 0030; grammar on 2026-12-10).
+--   Record: valid_record_name(pocket_key, record_key) is a black box:
+--     whether both keys have a UTF-8 encoding, pocket_key is one or more
+--     non-empty '/' segments, record_key is one non-empty segment
+--     containing no '/', pocket_key + '/' + record_key is at most 1,024
+--     UTF-8 bytes, neither contains NUL, CR or LF, no segment of either
+--     is '.' or '..', and nothing is normalised (it is false when either
+--     key has no UTF-8 encoding). Percent-encoding on the wire is outside
+--     this module. Decided by the maintainer on 2026-12-10 (grammar) and
+--     2026-12-15 (UTF-8 encodability, decision 0030).
+--   Rank: a signed 64-bit integer; valid_rank(rank) is
 --     a black box: whether rank is between -9223372036854775808 and
 --     9223372036854775807 inclusive (-2^63 to 2^63 - 1). A rank's form on
 --     the wire is outside this module and may differ from this bound.
---     Decided by the maintainer on 2026-12-05. A version is one publish
---     of a key and its rank orders it; the rank itself is never called a
---     version.
---   Supersede: a higher rank replaces a record's rank and payload in place.
---     Never duel.
---   Superseded record: a version no consumer acked or nacked that lost a
---     supersede, or arrived with a lower rank than stored (stale), kept
---     visible until it decays. Never dropped.
---   Dead letter: a nacked version, created when the lease it was nacked
---     under ends and kept visible until it decays.
+--     Decided by the maintainer on 2026-12-05.
+--   Shed entry: a discard or a dead letter as this module keeps it,
+--     visible until it decays or its space is reclaimed (see
+--     NeverRefusedForCapacity). A dead letter is created when the lease
+--     it was nacked under ends.
+--   Shed queues: the discard queue, which keeps the discards, and the
+--     dead-letter queue, which keeps the dead letters. No rule pulls from
+--     either. Decided by the maintainer on 2026-12-30.
 --   Lease: a consumer's exclusive, renewable claim on one pocket. A batch
 --     names the lease it was pulled under; ack, nack, renew and release
 --     carry the lease's id and act only while that lease is active.
@@ -82,47 +84,41 @@
 --     named by the consumer id it sends with each of them. Nothing
 --     registers an id. Never holder, subscriber or worker.
 --   Publisher: the party that publishes. Never producer.
---   Payload: a version's opaque content: the payload bytes plus the
---     optional trace context sent with them. Pachinko never interprets
---     either; payload and held_payload carry both as one unit across
---     every rule, including on Record, SupersededRecord and DeadLetter.
---     A version published without a trace context carries none and never
---     inherits the trace context of a replaced or held version. The wire
---     form, bounds and ignored HTTP headers of trace context sit outside
---     this module (decision 0033). Typed String below because Allium 3
---     has no byte type; the String stands for the whole content. Decided
---     by the maintainer on 2026-12-18 (decision 0033).
+--   Payload: the payload bytes plus the optional trace context sent with
+--     them. Pachinko never interprets either; payload and held_payload
+--     carry both as one unit across every rule, including on Record,
+--     Discard and DeadLetter. A version published without a trace context
+--     carries none and never inherits the trace context of a replaced or
+--     held version. The wire form, bounds and ignored HTTP headers of
+--     trace context sit outside this module (decision 0033). Typed String
+--     below because Allium 3 has no byte type; the String stands for the
+--     whole content. Decided by the maintainer on 2026-12-18 (decision
+--     0033).
 --   Batch: what a pull that claims or holds a lease hands back, the lease,
 --     the pocket key, the lease's expires_at and zero or more records.
 --   Queue: the deployment's one queue, which owns the pocket order and
---     hands out positions.
---   Position: where a pocket stands in the pocket order and a record in its
---     pocket: the queue's counter when it entered or re-entered, smallest
---     first. A pocket carries a position only while queued or leased; an
---     idle or parked pocket has none. A supersede keeps a record's position;
---     a release with records left or a revival gives a pocket a fresh one.
---     The first version deferred behind a
---     held one is given the counter's value when it arrives, its arrival
---     position; a version that supersedes it while it waits inherits that
---     position. The record takes it when the lease ends only if the held
---     version was acked or nacked. Never timestamp.
+--     hands out positions. "Queue" alone means this one; each pocket's
+--     record queue and the two shed queues are always named in full.
+--     Decided by the maintainer on 2026-12-30.
+--   Position: a pocket has one too, where it stands in the pocket order,
+--     smallest first. Pockets and records take theirs from the queue's
+--     one counter when they enter or re-enter. A pocket carries a
+--     position only while queued or leased; an idle or parked pocket has
+--     none. A release with records left or a revival gives a pocket a
+--     fresh one. The first version deferred behind a held one is given
+--     the counter's value when it arrives, its arrival position; a
+--     version that supersedes it while it waits inherits that position.
+--     The record takes it when the lease ends only if the held version
+--     was acked or nacked.
 --   Queued, leased, idle, parked: a pocket's states. Idle has no records;
 --     parked was set aside after consecutive lease expiries.
---   Queued, held: a record's states. A held record is unsettled, acked or
---     nacked: an ack or a nack marks it, and it stays held until its lease
---     ends.
---   Held set: the records handed out under a lease, each at the rank and
---     payload it was handed out with. A record joins it when it is pulled
---     and leaves it only when the lease ends, by release or by lapse.
---   Deferred: said of a newer version that arrived while its key was held.
---     It waits behind the held version in the same record and is not
---     pullable under that lease. A higher rank supersedes it at once, like
---     any version nobody holds; the one still waiting when the lease ends
---     is queued then.
+--   Held set: each lease has one, and it ends when the lease does, by
+--     release or by lapse. A record joins it when it is pulled and leaves
+--     it only then.
 --   Never primary queue or secondary queue: say the pocket order and the
 --     pocket's records.
---   Due: said of an active lease, a superseded record or a dead letter
---     whose expires_at is at or before a tick's time.
+--   Due: said of an active lease or a shed entry whose expires_at is at
+--     or before a tick's time.
 --   Tick: the only way time acts on the queue. At one time it applies
 --     every lapse due, then every decay due.
 --   Outcome: one trigger that is processed, with every rule its chain
@@ -310,7 +306,7 @@ entity Record {
 -- key's versions: a held version is shed at its lease's end, after
 -- versions published later were shed, and a stale publish is shed as it
 -- arrives. rank orders a key's versions.
-entity SupersededRecord {
+entity Discard {
     pocket: Pocket
     key: String
     rank: Integer
@@ -319,11 +315,11 @@ entity SupersededRecord {
     shed_at: Timestamp
     expires_at: Timestamp
 
-    invariant SupersededRecordNameValid {
+    invariant DiscardRecordNameValid {
         valid_record_name(pocket.key, key)
     }
 
-    invariant SupersededRankInRange {
+    invariant DiscardRankInRange {
         valid_rank(rank)
     }
 
@@ -405,7 +401,7 @@ config {
     lease_ttl: Duration = 5.minutes
     max_consecutive_expiries: Integer = 3
     max_pull_batch: Integer = 100
-    superseded_ttl: Duration = 12.hours
+    discard_ttl: Duration = 12.hours
     dead_letter_ttl: Duration = 12.hours
 }
 
@@ -418,7 +414,7 @@ config {
 -- configuration bounds hold: ExpiryLimitPositive
 -- (max_consecutive_expiries >= 1), PullBatchPositive
 -- (max_pull_batch >= 1), LeaseTtlNonNegative (lease_ttl >= 0.seconds),
--- SupersededTtlNonNegative (superseded_ttl >= 0.seconds) and
+-- DiscardTtlNonNegative (discard_ttl >= 0.seconds) and
 -- DeadLetterTtlNonNegative (dead_letter_ttl >= 0.seconds). A start
 -- whose config breaks any bound is refused as ConfigRefused and creates
 -- no Queue (see StartRefusals). A start that succeeds answers nothing.
@@ -443,7 +439,7 @@ rule StartDeployment {
     requires: config.max_consecutive_expiries >= 1
     requires: config.max_pull_batch >= 1
     requires: config.lease_ttl >= 0.seconds
-    requires: config.superseded_ttl >= 0.seconds
+    requires: config.discard_ttl >= 0.seconds
     requires: config.dead_letter_ttl >= 0.seconds
     ensures: Queue.created(
         next_position: 0,
@@ -489,7 +485,7 @@ rule StartDeployment {
 -- decays an entry. A tick has one time, the greater of its reading
 -- and queue.latest, and "due" is judged against it. It applies
 -- LeaseLapses to every active lease due at that time, and then
--- SupersededRecordDecays and DeadLetterDecays to every entry due at
+-- DiscardDecays and DeadLetterDecays to every entry due at
 -- it, read from the state the lapses left. When the tick ends nothing
 -- is due at its time. A lapse ends its own lease, makes no other lease
 -- due and can make only shed entries due, those whose TTL is 0, and
@@ -518,7 +514,7 @@ rule StartDeployment {
 -- granted_at ties. Each lapse is a lease end of its own, so the shed
 -- entries of an earlier lapse are created before those of a later
 -- one, and those of one lapse as the Lease end comment says. The
--- decays take the due superseded records first and then the due dead
+-- decays take the due discards first and then the due dead
 -- letters, each kind earliest expires_at first, and entries that
 -- share an expires_at in the order they were created. Allium 3 has no
 -- ordered form for the firing of a temporal rule, so the order is
@@ -526,7 +522,7 @@ rule StartDeployment {
 -- NeverRefusedForCapacity.
 --
 -- A tick reports the leases it lapsed, in the order it lapsed them,
--- the number of superseded records it removed and the number of dead
+-- the number of discards it removed and the number of dead
 -- letters it removed, and nothing else (TickReportsLeasesAndCounts).
 -- A pull's rule emits its answer; a tick's report spans the tick's
 -- outcomes and no one rule does, so no rule can emit it and it is
@@ -653,14 +649,14 @@ rule Supersede {
     requires: record.status = queued or (record.status = held and record.deferred_position != null)
     let old_rank = record.rank
     let old_payload = record.payload
-    ensures: SupersededRecord.created(
+    ensures: Discard.created(
         pocket: pocket,
         key: record_key,
         rank: old_rank,
         payload: old_payload,
         reason: superseded,
         shed_at: at,
-        expires_at: at + config.superseded_ttl
+        expires_at: at + config.discard_ttl
     )
     ensures: record.rank = rank
     ensures: record.payload = payload
@@ -713,14 +709,14 @@ rule DropStalePublish {
     let record = Record{pocket: pocket, key: record_key}
     requires: exists record
     requires: rank < record.rank
-    ensures: SupersededRecord.created(
+    ensures: Discard.created(
         pocket: pocket,
         key: record_key,
         rank: rank,
         payload: payload,
         reason: stale,
         shed_at: at,
-        expires_at: at + config.superseded_ttl
+        expires_at: at + config.discard_ttl
     )
     ensures: Published(
         pocket_key: pocket_key,
@@ -1212,14 +1208,14 @@ rule LeaseExpiryIdlesEmptyPocket {
 -- A lease ends by release or by lapse, and either way it emits Freed for
 -- each record of its held set. That is the only time a held record is
 -- removed and the only time the version a consumer holds becomes a
--- SupersededRecord or a DeadLetter. The rule that ends a lease and the
+-- Discard or a DeadLetter. The rule that ends a lease and the
 -- rules that answer its Freed are one outcome, as a pull and its
 -- HoldRecord are, so the invariants hold after the whole of it. Six rules
 -- answer Freed with disjoint guards, one per row:
 --
 --   held version | newer deferred | held version goes to | record afterwards
 --   unsettled    | no             | nowhere              | queued, same position
---   unsettled    | yes            | superseded queue     | newer version queued at
+--   unsettled    | yes            | discard queue        | newer version queued at
 --                |                |                      |   the held version's position
 --   acked        | no             | nowhere: consumed    | removed
 --   acked        | yes            | nowhere: consumed    | newer version queued at
@@ -1236,11 +1232,11 @@ rule LeaseExpiryIdlesEmptyPocket {
 -- lease.ended_at, and the three rules that create an entry stamp it from
 -- that, not from their own now: a dead letter keeps the time its nack
 -- was processed as nacked_at and decays dead_letter_ttl after the
--- lease's end, and a superseded record made here has shed_at at the
+-- lease's end, and a discard made here has shed_at at the
 -- lease's end. Decided by the maintainer on 2026-11-13.
 --
 -- One lease end sends Freed for its held records smallest position
--- first, so the SupersededRecords and the DeadLetters that end creates
+-- first, so the Discards and the DeadLetters that end creates
 -- are created in that order (HeldRecordsOldestFirst). Allium 3 has no
 -- ordered form for the loop that sends them, so the order is stated
 -- here. Decided by the maintainer on 2026-11-24. The lapses of one tick
@@ -1273,14 +1269,14 @@ rule SupersedeUnsettledHeldVersion {
     requires: record.deferred_position != null
     let held_rank = record.held_rank
     let held_payload = record.held_payload
-    ensures: SupersededRecord.created(
+    ensures: Discard.created(
         pocket: pocket,
         key: record_key,
         rank: held_rank,
         payload: held_payload,
         reason: superseded,
         shed_at: ended_at,
-        expires_at: ended_at + config.superseded_ttl
+        expires_at: ended_at + config.discard_ttl
     )
     ensures: record.status = queued
     ensures: record.held_rank = null
@@ -1372,7 +1368,7 @@ rule DeadLetterNackedVersionQueueDeferred {
 
 -- Decay ----------------------------------------------------
 -- An entry decays only in a tick, after the tick's lapses (see Clock).
--- The tick applies SupersededRecordDecays to every superseded record
+-- The tick applies DiscardDecays to every discard
 -- due and then DeadLetterDecays to every dead letter due, each
 -- earliest expires_at first and then in the order the entries were
 -- created.
@@ -1384,8 +1380,8 @@ rule TickMovesTimeOn {
     ensures: queue.latest = at
 }
 
-rule SupersededRecordDecays {
-    when: shed: SupersededRecord.expires_at <= max(now, shed.pocket.queue.latest)
+rule DiscardDecays {
+    when: shed: Discard.expires_at <= max(now, shed.pocket.queue.latest)
     let queue = shed.pocket.queue
     let at = max(now, queue.latest)
     ensures: not exists shed
@@ -1437,8 +1433,8 @@ invariant LeaseTtlNonNegative {
     Queues.count > 0 implies config.lease_ttl >= 0.seconds
 }
 
-invariant SupersededTtlNonNegative {
-    Queues.count > 0 implies config.superseded_ttl >= 0.seconds
+invariant DiscardTtlNonNegative {
+    Queues.count > 0 implies config.discard_ttl >= 0.seconds
 }
 
 invariant DeadLetterTtlNonNegative {
@@ -1572,7 +1568,7 @@ invariant EndedNotAfterLatest {
 
 invariant ShedNotAfterLatest {
     for q in Queues:
-        for s in SupersededRecords:
+        for s in Discards:
             s.shed_at <= q.latest
 }
 
@@ -1606,7 +1602,7 @@ surface Deployment {
         -- refusal lists every bound the config breaks, in the order
         -- the module declares them: ExpiryLimitPositive,
         -- PullBatchPositive, LeaseTtlNonNegative,
-        -- SupersededTtlNonNegative and DeadLetterTtlNonNegative. A
+        -- DiscardTtlNonNegative and DeadLetterTtlNonNegative. A
         -- start that succeeds creates the Queue and answers nothing.
 }
 
@@ -1621,10 +1617,10 @@ surface Publishing {
 
     @guarantee NeverRefusedForCapacity
         -- A publish is never rejected because the deployment is full.
-        -- When space must be reclaimed, SupersededRecords and DeadLetters
-        -- are removed before their expires_at: SupersededRecords first,
+        -- When space must be reclaimed, Discards and DeadLetters
+        -- are removed before their expires_at: Discards first,
         -- oldest shed_at first, and DeadLetters only when no
-        -- SupersededRecord is left, oldest nacked_at first. A Record is
+        -- Discard is left, oldest nacked_at first. A Record is
         -- never removed for capacity, and the number of Records is not
         -- bounded. Decided by the maintainer on 2026-11-24, closing open
         -- question 3.
@@ -1651,11 +1647,11 @@ surface Publishing {
         -- Nacked, it becomes a DeadLetter when its lease ends. Neither,
         -- and it loses a supersede or arrives with a valid record name
         -- (valid_record_name) and a rank in range (valid_rank) lower than
-        -- stored, it becomes a SupersededRecord: at once when no consumer
+        -- stored, it becomes a Discard: at once when no consumer
         -- holds it, and when the lease ends when a consumer does. So a
-        -- SupersededRecord is a version no consumer acked or nacked, and
+        -- Discard is a version no consumer acked or nacked, and
         -- one publish of a key ends in at most one of the two shed queues.
-        -- Each SupersededRecord and DeadLetter keeps the version's whole
+        -- Each Discard and DeadLetter keeps the version's whole
         -- payload, its trace context included, for as long as the entry
         -- exists (decision 0033).
 
@@ -1771,7 +1767,7 @@ surface Consuming {
     @guarantee HeldRecordsOldestFirst
         -- The held records exposed for a lease are listed in order of
         -- position, smallest first. A lease's end takes them in the same
-        -- order, so the SupersededRecords and the DeadLetters one end
+        -- order, so the Discards and the DeadLetters one end
         -- creates are created smallest held position first.
 
     @guarantee OneVisitPerKeyPerLease
@@ -1788,7 +1784,7 @@ surface Consuming {
         -- lease ends: a pull adds records, an ack or a nack under that
         -- lease sets a mark, and nothing else changes it. While the lease
         -- is active the version handed out is not dropped, not made a
-        -- SupersededRecord and not made a DeadLetter. The lease's end, by
+        -- Discard and not made a DeadLetter. The lease's end, by
         -- release or by lapse, reconciles each held record against its
         -- mark and against a newer version deferred behind it.
 
@@ -1808,7 +1804,7 @@ surface Consuming {
         -- (valid_record_name), is never lost, whatever the held record's
         -- mark. The highest rank to arrive is deferred behind the held
         -- version and queued when the lease ends; a deferred version it
-        -- supersedes on the way becomes a SupersededRecord at once. An
+        -- supersedes on the way becomes a Discard at once. An
         -- ack or a nack marks only the version handed out.
 
     @guarantee ExpiryRecoversWithinTtl
@@ -1854,23 +1850,23 @@ surface Timekeeping {
         -- A tick lapses its due leases earliest expires_at first, and
         -- leases that share an expires_at in the order they were
         -- granted, the lease granted first lapsing first. The
-        -- SupersededRecords and the DeadLetters its lapses create are
+        -- Discards and the DeadLetters its lapses create are
         -- created lapse by lapse in that order, and within one lapse
         -- as HeldRecordsOldestFirst says. Its decays remove the due
-        -- SupersededRecords first and then the due DeadLetters, each
+        -- Discards first and then the due DeadLetters, each
         -- earliest expires_at first, and entries that share an
         -- expires_at in the order they were created. Decided by the
         -- maintainer on 2026-12-08.
 
     @guarantee TickReportsLeasesAndCounts
         -- A tick reports the leases it lapsed, in the order it lapsed
-        -- them, the number of SupersededRecords it removed and the
+        -- them, the number of Discards it removed and the
         -- number of DeadLetters it removed, and nothing else. Decided
         -- by the maintainer on 2026-12-08.
 
     timeout:
         LeaseLapses
-        SupersededRecordDecays
+        DiscardDecays
         DeadLetterDecays
 }
 
@@ -1899,12 +1895,12 @@ surface Timekeeping {
 -- publish: nothing else revives one (see the comment above
 -- ReviveIdlePocket). On 2026-11-24 the maintainer closed questions 3 and
 -- 4. Question 3, capacity beyond shedding the decaying queues:
--- superseded records go first and dead letters after them, oldest first,
+-- discards go first and dead letters after them, oldest first,
 -- no Record is removed or bounded and no publish is refused (see
 -- NeverRefusedForCapacity). Question 4, routing by worker pool or
 -- priority: pools and classes run as separate deployments (see
 -- Excludes); its "newly onboarded tenants first" is the subject of
 -- question 6. So the two lines below are questions 2 and 6.
 
-open question "Who reads the superseded and dead-letter queues, and what can they do: an operator listing, a replay action back into the pocket, or a consumable stream under the lease model? The answer also fixes what an entry must carry; reason and nacked_by are kept on that assumption."
+open question "Who reads the discard and dead-letter queues, and what can they do: an operator listing, a replay action back into the pocket, or a consumable stream under the lease model? The answer also fixes what an entry must carry; reason and nacked_by are kept on that assumption."
 open question "Should a newly created pocket be able to jump to the front of the queue, opt-in, for fast first service?"

@@ -117,7 +117,7 @@ publish routes.
 | `tracestate` | Optional; explicit `null` is `400` | 0 to 512 | Same, plus tab (`0x09`) |
 
 - The service never parses W3C syntax and returns values byte for byte. It omits absent
-  `tracestate` instead of `null`, so callers can republish returned objects unchanged.
+  `tracestate` instead of `null`, so clients can republish returned objects unchanged.
 - Shape fails at check 2; bounds fail at check 7. No flag changes these limits.
   `trace_context` counts toward `--max-body-bytes`, and does not count toward
   `--max-payload-bytes`.
@@ -224,7 +224,7 @@ container is not killed before shutdown finishes. In a container, bind `0.0.0.0`
 
 ## Not exposed
 
-- No route reads superseded records or dead letters. See
+- No route reads discards or dead letters. See
   [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) for the ruled
   read-only listing and its open points; it is not built.
 - No route lists pockets or records

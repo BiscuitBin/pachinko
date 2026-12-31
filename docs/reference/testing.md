@@ -92,7 +92,7 @@ code to see a new test fail before trusting a passing run.
   key now has a newer rank.
 - A repeated ack or nack extends the lease and changes nothing else. A nack keeps its
   first time.
-- Two callers that send one consumer id share one lease, and a release by either ends it
+- Two clients that send one consumer id share one lease, and a release by either ends it
   for both. An id never seen before holds no lease.
 - A pull or a renew does not reset the count of consecutive lapses.
 - With an expiry limit of 1, the first lapse parks the pocket even when every record was
@@ -123,8 +123,8 @@ code to see a new test fail before trusting a passing run.
 
 - Leases lapse by `expires_at`, then in grant order, even when renewed in the opposite
   order. The report lists them in that order.
-- Decays follow all lapses: superseded records, then dead letters, each by `expires_at`,
-  then creation order. The report gives two counts only.
+- Decays follow all lapses: discards, then dead letters, each by `expires_at`, then
+  creation order. The report gives two counts only.
 
 #### Wire
 
@@ -135,8 +135,8 @@ code to see a new test fail before trusting a passing run.
   the lease checks.
 - One bad rank or record name refuses the whole batch. An equal rank refuses only its
   row.
-- Trace context stays with its version through supersede, deferral, lease end, parking,
-  shed entry and dead letter. A new version without one inherits none.
+- Trace context stays with its version through supersede, deferral, lease end and parking,
+  and in both kinds of shed entry. A new version without one inherits none.
 
 ## Mutation testing
 

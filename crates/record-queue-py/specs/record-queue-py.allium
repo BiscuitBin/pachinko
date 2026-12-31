@@ -48,7 +48,7 @@
 --   crates/record-queue/specs/record-queue.allium (imported as core).
 --
 -- Vocabulary
---   Domain words follow docs/project/terminology.md and core.
+--   Domain words follow core's Vocabulary.
 --   on_shed: optional per-queue callable taking one core/ShedVersion
 --     (named Shed in Python) and returning None (typed String? below for
 --     an opaque callable), invoked after the queue change and wrapper

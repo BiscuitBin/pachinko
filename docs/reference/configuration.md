@@ -22,7 +22,7 @@ variable, `RUST_LOG` included.
 | `--lease-ttl-ms` | `300000` | `0` | Lease life after claim, pull, ack, nack or renew |
 | `--max-consecutive-expiries` | `3` | `1` | Lapses that park a pocket, with no ack, nack, release or revival between them |
 | `--max-pull-batch` | `100` | `1` | Most records one pull hands out |
-| `--superseded-ttl-ms` | `43200000` | `0` | Superseded or stale version lifetime |
+| `--discard-ttl-ms` | `43200000` | `0` | Discard lifetime after it is shed |
 | `--dead-letter-ttl-ms` | `43200000` | `0` | Dead letter lifetime after its lease ends |
 | `--max-batch-rows` | `1000` | `1` | Rows in one `POST /records` |
 | `--max-payload-bytes` | `1048576` | `1` | One decoded payload |
