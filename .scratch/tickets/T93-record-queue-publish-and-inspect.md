@@ -1,7 +1,7 @@
 ---
 id: T93
 title: "Create record queues, publish versions, and inspect membership"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t93-record-queue-publish-and-inspect
@@ -247,9 +247,114 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-- **Baseline:**
+Quoted outputs are from commit `3e336a9`, the last change to code, tests and docs, unless
+a line names another commit. The commit after it changes only this ticket.
+
+- **Baseline:** `just check` at `f102173`, before any edit: "All checks passed and the
+  worktree is unchanged."
 - **Implementation summary:**
-- **Obligation reconciliation (`record-queue` and `record-queue-py`):**
-- **Verification output:**
+  - Specifications: the core no longer has `rank_out_of_range` and keeps `valid_rank` as the
+    input domain of its publish rules. The Python specification refuses an out-of-range rank,
+    after the key check and before the core. `docs/specs/pachinko.allium` is unchanged.
+  - `record-queue`: `RecordQueue<P, N>` stores one record for each key in a `BTreeMap`, with
+    `publish`, `len`, `is_empty`, `contains_key`, `keys` and `payloads`. It ships no
+    dependency.
+  - `record-queue-py`: `_native` counts arrivals, returns string tags, and raises one private
+    exception that carries a tag. The Python package owns the public classes, enums and
+    exceptions. A refusal carries only the key.
+  - A rank must be an `int`. Other types that convert to one, such as NumPy's `int64`, raise
+    `TypeError`.
+  - Each language has a model that works out the one rule that applies at each step from the
+    `requires` clauses. It runs on fixed-seed generated sequences and on written ones.
+  - `proptest` is 1.12.0 with `std` only. `hypothesis` is 6.177.4, because 6.178.0 did not
+    resolve for linux-64. `proptest` came in with the core crate, not in step 3, because the
+    unused-dependency hook rejects it until a test uses it.
+- **Obligation reconciliation (`record-queue` and `record-queue-py`):** planned after the
+  specification change, and counted by an exact match of `source_construct` to the names in
+  "Specification constructs". `NoEffects`, `ContainerInspection`, `PythonTypeNames` and
+  `is_utf8_string` have no planned obligation.
+  - `record-queue`: 38 obligations, 26 covered, 12 uncovered.
+  - `record-queue-py`: 38 obligations, 17 covered, 21 uncovered.
+  - Two of the reasons below are not among those this ticket allows: "part needs" a later
+    ticket, and "no caller sees `opening`". The team chose them, not the maintainer. Counting
+    those obligations as covered would claim more than the tests prove.
+
+| `record-queue`, uncovered | Reason |
+| --- | --- |
+| `rule-failure` for `PublishNewKey.1`, `Supersede.1`, `DropStalePublish.1`, `RefusePublishEqualRank.1` | Guard restates `RecordRankInRange`; `i64` makes the failure impossible to write |
+| `surface-actor` for `QueueCreation`, `QueueAccess` | Surface names no actor |
+| `entity-fields.RecordQueue` | Part needs `T94` (held records and sets); `records` is tested |
+| `entity-fields.Record` | Part needs `T94` and `T97` (held fields); key, rank, payload and position are tested |
+| `projection.RecordQueue.queued_records` | Part needs `T94`: nothing can be held yet, so nothing is filtered out |
+| `rule-failure.Supersede.4` | Needs `T94` (a held record with nothing deferred) |
+| `surface-exposure.QueueAccess` | Part needs `T94` (`HeldView`); count, keys and `PublishResult` are tested |
+| `surface-provides.QueueAccess` | Part needs `T94` (`Pull`); `Publish` is tested |
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `rule-failure` for `PyContains.1`, `PyPublish.1`, `RefusePublishBrokenKey.1`, `RefusePublishRankOutOfRange.1`, `OpenQueue.1`, `BindCoreQueue.1`, `BindCoreQueue.2`, `OnPublishWithoutCallback.1`, `OnPublishWithoutCallback.2` | `opening` ends inside `OpenQueue`, so no caller sees it |
+| `when-presence.PyQueue.inner`, `transition-rejected.PyQueue.status`, `transition-terminal.PyQueue.status` | The same |
+| `invariant.PyQueue.OpeningHasNoHolds` | Needs `T94` (holds), and no caller sees `opening` |
+| `surface-actor` for `PyQueueCreation`, `PyQueueAccess` | Surface names no actor |
+| `rule-success.PyPublish` | Part needs `T94` (the arrival passed to the core); key, rank and payload are tested |
+| `rule-failure.OnPublishWithoutCallback.3`, `rule-entity-creation.OpenQueue.1`, `surface-provides.PyQueueCreation` | Part needs `T98` (`on_shed`); `next_arrival` and opening without a callback are tested |
+| `entity-fields.PyQueue` | Part needs `T94` (holds) and `T98` (`on_shed`); `inner` and `next_arrival` are tested |
+| `surface-provides.PyQueueAccess` | Part needs `T94` (`Pull`); `Publish` and `Contains` are tested |
+
+- **Verification output:** at `3e336a9`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check-specs` | 0 | "all waivers and config references verified" |
+| `just test` | 0 | "18 tests run: 18 passed, 0 skipped", and 16 doc tests passed |
+| `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just py-lint` | 0 | "All checks passed!" |
+| `just py-typecheck` | 0 | "All checks passed!" |
+| `just py-test` | 0 | "21 passed" |
+| `just py-test -k version` | 0 | "1 passed, 20 deselected" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 96.14%, floor 90% |
+
+  `thiserror-error-enum`, run by `prek` in a copy of `3e336a9` with a temporary hand-written
+  `Error` impl: exit 1 for the file in `crates/record-queue-py/src/`, exit 0 for the same file
+  in `crates/record-queue/src/`. The file was never in the worktree.
+
+  `just mutants` for both crates is a report, not a gate: exit 2, 71 mutants, 26 caught, 42
+  unviable, 3 missed. The tool does not run `pytest`, which fails on each of the three:
+  `__traverse__` and `__clear__` as no-ops (planted at `f3ec824`), and `__len__` fixed to 1
+  (planted at `3aeb89e`).
+
 - **Review record:**
+  - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
+    requests, which replaces the pickup rule in §11. The maintainer also ruled that each
+    ticket gets three adversarial rounds by both reviewers, which replaces the single
+    checkpoint and the two-round limit in §14, and that the reviewers are Codex plus
+    whichever of Neon and Opus did not build.
+  - Builder: Claude Code, Claude Opus 5.6. Reviewers: Codex CLI with Sol (`gpt-6.2-sol`, high),
+    and Antigravity CLI with Gemini Neon (high). Triage: a separate Claude Opus 5.6 session
+    that neither wrote nor reviewed the change.
+  - Round 1, correctness, at `451ec26` (`ai_tmp/review/T93-1/verdicts.md`): 14 findings, 12
+    valid, 2 rejected. One changed behaviour: an object with `__index__` was accepted as a
+    rank, and could be misreported as `RankOutOfRange`. The others were weak tests and one
+    overclaimed obligation. Rejected, with both reviewers agreeing: arrival overflow, which
+    needs 2^63 accepted publishes; and asserting a result that other tests already check.
+    Fixed in `3aeb89e`, and the finders replanted their faults to confirm it.
+  - Round 2, architecture and simplicity, at `3aeb89e` (`ai_tmp/review/T93-2/verdicts.md`): 7
+    findings, 5 valid, 1 partly valid, 1 rejected. No production code changed. Rejected: a
+    shared helper for bridge tags and rows, which has one caller until `T94` or `T95`. The
+    typed test helper in the partly valid finding was refused as extra machinery. Fixed in
+    `6e6e04a`.
+  - Round 3, every line justifies its existence, at `6e6e04a`
+    (`ai_tmp/review/T93-3/verdicts.md`): ledgers of 428 rows (Sol) and 109 rows (Neon), each
+    covering all 27 files that are not lock files. The result was 4 cuts, 8 changed rows and 1
+    added test. The team kept the equality tests in `answer.rs`, which both reviewers had
+    proposed replacing with an `Eq` trait check: round 1 showed that a faulty equality passes
+    everything else. Both then accepted that. Arrival overflow was raised again and rejected
+    for the same reason. Fixed in `3e336a9`.
 - **Open points:**
+  - `T94` should add a test that the bridge passes the current arrival to the core.
+  - `PyObj`'s `Clone` has no caller until `T94`. This ticket asks for it now.
+  - The `_` arms for unknown core variants are untested, because no such variant exists.
+  - A payload swapped between two keys at exactly `i64::MAX` would pass the tests. No code
+    branches on that rank, and `T94`'s pull will show every stored record.
+  - `just coverage` does not count what `pytest` runs, so some Rust bridge tests repeat Python
+    ones. Measuring the Python build as well, with the same floor, would remove the need.

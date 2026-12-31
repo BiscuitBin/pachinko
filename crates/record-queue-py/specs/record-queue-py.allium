@@ -58,13 +58,13 @@
 --     refused calls that change nothing (distinct from core's Refusal
 --     enum, written core/Refusal, and Python's PyRefusal enum). A
 --     refusing rule fires Refused(held_set, key?, reason) with
---     core/Refusal, PyRefused(held_set, reason) with PyRefusal (both
---     subclasses of Python's Refusal class), or Raised(queue, key, error)
---     with PyError (built-in UnicodeEncodeError, outside
---     RecordQueueError), carrying only identifying arguments; none is an
---     outcome and none changes state. Any core/Refused emitted in a
---     delegated core chain is the Python call's own refusal answer
---     (mapped by ExceptionHierarchy).
+--     core/Refusal, PyRefused(queue?, held_set?, key?, reason) with
+--     PyRefusal (both subclasses of Python's Refusal class), or
+--     Raised(queue, key, error) with PyError (built-in
+--     UnicodeEncodeError, outside RecordQueueError), carrying only
+--     identifying arguments; none is an outcome and none changes state.
+--     Any core/Refused emitted in a delegated core chain is the Python
+--     call's own refusal answer (mapped by ExceptionHierarchy).
 --   HeldRecord: entity representing one held record bound to its
 --     originating PyHeldSet, exposing key, rank, payload, mark, ack(),
 --     and nack().
@@ -77,9 +77,9 @@ use "../../record-queue/specs/record-queue.allium" as core
 
 enum CodeEnding { returned | raised_error | raised_stop }
 
--- Python-only refusal (maps to HeldSetOpen, a subclass of Python's
+-- Python-only refusals (each maps to a subclass of Python's
 -- Refusal(RecordQueueError)); core/Refusal is unchanged.
-enum PyRefusal { held_set_open }
+enum PyRefusal { rank_out_of_range | held_set_open }
 
 -- Built-in Python exception outside RecordQueueError.
 enum PyError { unicode_encode_error }
@@ -320,13 +320,16 @@ rule PyContains {
 
 -- Publish --------------------------------------------------
 -- Rejects a str key with lone surrogates before core so nothing changes
--- (non-str keys are ordinary Python TypeError); valid str keys delegate
--- to core/Publish, whose refusals reach Python via core/Refused.
+-- (non-str keys are ordinary Python TypeError), then a rank outside
+-- core's valid_rank, which a Python int can hold and core cannot take.
+-- The rest delegate to core/Publish, whose refusals reach Python via
+-- core/Refused.
 
 rule PyPublish {
     when: Publish(py_queue, key, rank, payload)
     requires: py_queue.status = ready
     requires: is_utf8_string(key)
+    requires: py_queue.inner.valid_rank(rank)
     ensures: core/Publish(
         queue: py_queue.inner,
         key: key,
@@ -344,6 +347,18 @@ rule RefusePublishBrokenKey {
         queue: py_queue,
         key: key,
         error: PyError.unicode_encode_error
+    )
+}
+
+rule RefusePublishRankOutOfRange {
+    when: Publish(py_queue, key, rank, _)
+    requires: py_queue.status = ready
+    requires: is_utf8_string(key)
+    requires: not py_queue.inner.valid_rank(rank)
+    ensures: PyRefused(
+        queue: py_queue,
+        key: key,
+        reason: PyRefusal.rank_out_of_range
     )
 }
 
@@ -874,13 +889,13 @@ surface PyQueueAccess {
         --   RecordQueueError(Exception)
         --     Refusal(RecordQueueError)
         --       core/Refusal (via core/Refused or Refused):
-        --         rank_out_of_range -> RankOutOfRange
         --         equal_rank        -> EqualRank
         --         already_held      -> AlreadyHeld
         --         held_set_ended    -> HeldSetEnded
         --         record_not_held   -> RecordNotHeld
         --         mark_conflict     -> MarkConflict
         --       PyRefusal (via PyRefused):
+        --         rank_out_of_range -> RankOutOfRange
         --         held_set_open     -> HeldSetOpen
         --     OnShedFailed(RecordQueueError)
         -- Outside RecordQueueError (via Raised, PyError):

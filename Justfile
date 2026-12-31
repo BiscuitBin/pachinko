@@ -619,9 +619,9 @@ py-typecheck: _env
     ty check --python "$PYO3_PYTHON" --extra-search-path crates/record-queue-py/python crates/record-queue-py/python crates/record-queue-py/tests
 
 [group('gate')]
-[doc('Build Python bindings offline and run pytest suite')]
-py-test: lock-check py-build
-    PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir={{justfile_directory()}}/target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests
+[doc('Build Python bindings offline and run pytest suite (args go to pytest)')]
+py-test *args: lock-check py-build
+    HYPOTHESIS_STORAGE_DIRECTORY="{{justfile_directory()}}/target/hypothesis" PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir={{justfile_directory()}}/target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests "$@"
 
 # --------------------------------------------------------------- aggregate ---
 

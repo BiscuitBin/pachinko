@@ -19,9 +19,9 @@ queue within a single pocket with no effects; and `record-queue-py` exposes
 [specification](../specs/pachinko.allium), `crates/record-queue/specs/` and
 `crates/record-queue-py/specs/` decide behaviour.
 
-All four crates are stubs today. `libpachinko` and `record-queue` export `version()`,
-`record-queue-py` exposes `record_queue.version()`, and the `pachinko` binary prints
-`pachinko <version>` and exits.
+`libpachinko` and `pachinko` are stubs today: the library exports `version()`, and the
+binary prints `pachinko <version>` and exits. `record-queue` and `record-queue-py` create
+queues, publish versions and inspect which keys have a record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 

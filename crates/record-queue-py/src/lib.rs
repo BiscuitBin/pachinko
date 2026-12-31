@@ -1,5 +1,7 @@
 //! Python bindings (`PyO3`) for [`record_queue`].
 
+mod queue;
+
 use pyo3::prelude::*;
 
 /// Returns the version of the underlying `record-queue` crate.
@@ -12,7 +14,11 @@ const fn version() -> &'static str {
 #[pymodule(name = "_native")]
 fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
-    Ok(())
+    module.add_class::<queue::NativeQueue>()?;
+    module.add(
+        "_NativeRefusal",
+        module.py().get_type::<queue::_NativeRefusal>(),
+    )
 }
 
 #[cfg(test)]

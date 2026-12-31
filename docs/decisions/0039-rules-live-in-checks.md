@@ -41,6 +41,10 @@ the wrong thing without it and no check can hold it.
   [`scripts/check_pins.py`](../../scripts/check_pins.py) (`check-pins`), and `pygrep` hooks
   for `allow` attributes, hand-written `Error` impls, and `let`-bound Allium creations
   enforce the remaining mechanical rules.
+- The hand-written `Error` hook skips `crates/record-queue/` (added on 2026-12-31). That
+  crate ships no dependency, so it writes `Display` and `Error` for its one error enum by
+  hand rather than take on `thiserror`. `just public-api` still requires the type to be an
+  enum.
 
 ## Consequences
 

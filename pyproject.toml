@@ -39,6 +39,7 @@ taplo = "==0.10.0"
 # 2026-12-30 on linux-64 and osx-arm64 with no conda-forge rust dependency.
 maturin = "==1.17.3"
 pytest = "==9.2.0"
+hypothesis = "==6.177.4"
 ruff = "==0.17.8"
 ty = "==1.5.0"
 

@@ -1,0 +1,171 @@
+//! What a record queue answers.
+
+use std::error::Error;
+use std::fmt;
+
+/// What an accepted publish did.
+///
+/// ```
+/// use record_queue::{PublishOutcome, RecordQueue};
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// let result = queue.publish("k1".to_owned(), 1, 0, "v1")?;
+/// assert_eq!(result.outcome, PublishOutcome::NewKey);
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PublishOutcome {
+    /// The key had no record, so the version made one.
+    NewKey,
+    /// The rank was higher than the stored one, so the version replaced it.
+    Superseded,
+    /// The rank was lower than the stored one, so the version was shed.
+    Stale,
+}
+
+/// The answer to an accepted publish.
+///
+/// ```
+/// use record_queue::RecordQueue;
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// let result = queue.publish("k1".to_owned(), 1, 0, "v1")?;
+/// assert_eq!(result.shed, None);
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PublishResult<P, N = ()> {
+    /// What the publish did.
+    pub outcome: PublishOutcome,
+    /// The version the publish shed, if any. The queue keeps no copy.
+    pub shed: Option<ShedVersion<P, N>>,
+}
+
+/// A stale version, or a stored version removed without being acked.
+///
+/// ```
+/// use record_queue::RecordQueue;
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+/// let shed = queue.publish("k1".to_owned(), 2, 1, "v2")?.shed.expect("v1 was shed");
+/// assert_eq!((shed.key.as_str(), shed.rank, shed.payload), ("k1", 1, "v1"));
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ShedVersion<P, N = ()> {
+    /// The record's key.
+    pub key: String,
+    /// The shed version's rank.
+    pub rank: i64,
+    /// The shed version's payload.
+    pub payload: P,
+    /// Why the version was shed.
+    pub reason: ShedReason,
+    /// The note given with a nack. `None` for every other reason.
+    pub note: Option<N>,
+}
+
+/// Why a version was shed.
+///
+/// ```
+/// use record_queue::{RecordQueue, ShedReason};
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// queue.publish("k1".to_owned(), 2, 0, "v2")?;
+/// let shed = queue.publish("k1".to_owned(), 1, 1, "v1")?.shed.expect("v1 was shed");
+/// assert_eq!(shed.reason, ShedReason::Stale);
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ShedReason {
+    /// A version with a higher rank replaced it.
+    Superseded,
+    /// It arrived with a rank below the stored one.
+    Stale,
+}
+
+/// Why the queue refused a call. A refused call changes nothing.
+///
+/// ```
+/// use record_queue::{RecordQueue, Refusal};
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+/// let refused = queue.publish("k1".to_owned(), 1, 1, "again");
+/// assert_eq!(refused, Err(Refusal::EqualRank));
+/// # Ok::<(), Refusal>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Refusal {
+    /// The rank equals the stored rank of the key.
+    EqualRank,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::EqualRank => "the rank equals the key's stored rank",
+        })
+    }
+}
+
+impl Error for Refusal {}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use super::{PublishOutcome, PublishResult, Refusal, ShedReason, ShedVersion};
+
+    #[test]
+    fn a_refusal_is_an_error_that_says_why() {
+        let error: Box<dyn Error> = Refusal::EqualRank.into();
+        assert_eq!(error.to_string(), "the rank equals the key's stored rank");
+    }
+
+    fn shed() -> ShedVersion<u8, u8> {
+        ShedVersion {
+            key: "k1".to_owned(),
+            rank: 1,
+            payload: 1,
+            reason: ShedReason::Stale,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn shed_versions_are_equal_only_when_every_field_is() {
+        assert_eq!(shed(), shed());
+        let key = "k2".to_owned();
+        assert_ne!(shed(), ShedVersion { key, ..shed() });
+        assert_ne!(shed(), ShedVersion { rank: 2, ..shed() });
+        assert_ne!(
+            shed(),
+            ShedVersion {
+                payload: 2,
+                ..shed()
+            }
+        );
+        let reason = ShedReason::Superseded;
+        assert_ne!(shed(), ShedVersion { reason, ..shed() });
+        let note = Some(1);
+        assert_ne!(shed(), ShedVersion { note, ..shed() });
+    }
+
+    #[test]
+    fn publish_results_are_equal_only_when_both_fields_are() {
+        let result = |outcome, shed| PublishResult { outcome, shed };
+        let stale = result(PublishOutcome::Stale, Some(shed()));
+        assert_eq!(stale, result(PublishOutcome::Stale, Some(shed())));
+        assert_ne!(stale, result(PublishOutcome::Superseded, Some(shed())));
+        assert_ne!(stale, result(PublishOutcome::Stale, None));
+        let other = ShedVersion { rank: 2, ..shed() };
+        assert_ne!(stale, result(PublishOutcome::Stale, Some(other)));
+    }
+}
