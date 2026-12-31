@@ -103,9 +103,7 @@ class RecordQueue[T]:
             outcome, row = self._native.publish(key, rank, payload)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]](key) from None
-        if row is None:
-            return Published(Outcome(outcome), None)
-        return Published(Outcome(outcome), _shed(*row))
+        return Published(Outcome(outcome), _shed(*row) if row is not None else None)
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
         """Hold up to `limit` queued records, or all of them, oldest first.
