@@ -242,7 +242,8 @@ class HeldSet[T]:
         add a note to the block's stop.
         """
         try:
-            if exc is None or isinstance(exc, Exception):
+            # `isinstance` reads `exc.__class__`, which can raise before the set ends.
+            if exc is None or issubclass(type(exc), Exception):
                 self.release()
             elif failed := self._end(wrap=False):
                 _note_stop(exc, failed)
