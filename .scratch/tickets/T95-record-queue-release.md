@@ -1,7 +1,7 @@
 ---
 id: T95
 title: "Release a held set, reconcile unsettled records, and read held.ended"
-status: todo
+status: done
 depends_on: [T94]
 parallel_with: []
 branch: ticket/t95-record-queue-release
@@ -194,9 +194,131 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-- **Baseline:**
+Quoted outputs are from commit `d59463c`, the last change to code, tests and docs, unless a
+line names another commit. The commit after it changes only this ticket.
+
+- **Baseline:** `just check` at `bac84ba`, before any edit: "All checks passed and the
+  worktree is unchanged."
 - **Implementation summary:**
-- **Obligation reconciliation (`record-queue` and `record-queue-py`):**
-- **Verification output:**
+  - Specifications: `PullMore`, `Ack`, `Nack` and `End` now name their queue. A held set of
+    another queue is refused as `wrong_queue` before any other check. The 14 existing rules of
+    those triggers require the held set's own queue, and four new rules refuse. In Python five
+    rules delegate, not four, because `ExitWithBlockOpen` also calls `End`.
+  - `record-queue`: `end` refuses a held set of another queue, then one that has ended. It moves
+    payloads out, so it needs no `P: Clone`. Each end adds 1 to `generation`, so the handle of an
+    ended set never equals a later one. No field was added.
+  - `record-queue-py`: the native `end` takes no handle, so what protects a later held set is that
+    an ended `HeldSet` answers from its own result. One field holds the queue while the set is open
+    and the `Ended` after that, so a kept set does not keep the queue's payloads alive.
+  - `HeldRecord` and `HeldSet` moved from `_held.py`, which is gone, to `_queue.py`: `release()`
+    made the two modules import each other.
+  - `release()` sets both fields before it frees anything, because a finalizer or a weak
+    reference's callback can look at the set.
+  - Every version that `end` sheds is superseded until `T97`, so Python puts them all in
+    `Ended.superseded`.
+- **Team decisions, not the maintainer's:**
+  - `HeldSetAccess` offers `End(queue, held_set)` with `queue` a free argument, like `key`.
+    `held_set.queue` there would make `wrong_queue` unreachable from the surface.
+  - A `wrong_queue` refusal names both the queue and the held set.
+  - A copied or hand-built Python `HeldSet` is unsupported and has no guard. See the open points.
+- **Obligation reconciliation (`record-queue` and `record-queue-py`):** counted as in `T93` and
+  `T94`, with the same kinds of reason.
+  - `record-queue`: 27 obligations, 16 covered, 11 uncovered.
+  - `record-queue-py`: 21 obligations, 13 covered, 8 uncovered.
+  - `NothingLostWhileHeld`, `EndReportsShedInOrder`, `shed_from_end`, `group_ended` and
+    `empty_ended` have no planned obligation. Tests cover them, except for the marks and dead
+    letters that `T97` adds.
+
+| `record-queue`, uncovered | Reason |
+| --- | --- |
+| `transition-rejected.Record.status` | The storage cannot express a breach: both changes between its two states are declared |
+| `rule-success` of `RequeueUnsettledRecord` and of `SupersedeUnsettledHeldVersion` | Part needs `T97` (`nack_note`); every other effect is tested |
+| `rule-failure` 1 to 3 of `RequeueUnsettledRecord` and of `SupersedeUnsettledHeldVersion` | Guard repeats the selection in `EndHeldSet`, the only rule that reaches it |
+| `rule-failure` 4 of both | Needs `T97` (a mark other than unsettled) |
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `entity-fields.Ended` | Part needs `T97` (a dead letter); `superseded` is tested |
+| `rule-success.ReleaseOpenHeldSet` | Part needs `T99` (`exit_block`); the end is tested |
+| `rule-failure.ReleaseOpenHeldSet.2` | Guard restates `OpenHasCoreHeldSet` |
+| `rule-failure.ReleaseOpenHeldSet.3` | Guard restates `OpeningHasNoHolds` |
+| `rule-success.OnCoreEndedWithoutCallback` | Part needs `T97` (dead letters) and `T99` (a block's ending); a plain release is tested |
+| `rule-failure.OnCoreEndedWithoutCallback.1` and `.2` | Guard repeats the selection in `ReleaseOpenHeldSet`, now the only rule that reaches it |
+| `rule-failure.OnCoreEndedWithoutCallback.3` | Needs `T98` (`on_shed`) |
+
+  Obligations that `T93` and `T94` left for a later ticket, outside the counts above:
+
+| Obligation | Now |
+| --- | --- |
+| `entity-relationship.RecordQueue.held_sets`, `projection.RecordQueue.open_held_sets`, `entity-fields.HeldSet`, `entity-fields.RecordQueue` | Covered by `model::every_rule_fires_around_held_sets` |
+| `surface-provides.HeldSetAccess` | Part needs `T96` (`PullMore`) and `T97` (`Ack`, `Nack`); `End` is tested |
+| `rule-success.PyPublish` | Part needs `T97`: the arrival passed for a deferred version. The one of a new key published while a set is open is covered by `queue::tests::an_end_answers_in_rows_by_position_and_queues_at_the_arrivals_spent` |
+| `entity-relationship.PyQueue.holds` | Covered by `test_release::test_a_release_ends_only_the_hold_of_its_own_queue` and `test_model::test_every_rule_fires` |
+| `surface-exposure.PyHeldSetAccess` | Covered by `test_model::test_every_rule_fires` |
+| `entity-fields.PyHeldSet` | Part needs `T99` (`exit_block`) |
+| `rule-success` and `rule-entity-creation.1` of `WrapOpenedHeldSet` and of `WrapEmptyPull` | Part needs `T99` (`exit_block`); `queue` and `ended_result` are tested |
+| `surface-provides.PyHeldSetAccess` | Part needs `T96`, `T97` and `T99`; `Release` and `ReadEnded` are tested |
+| `entity-fields.PyQueue` | Part needs `T98` (`on_shed`) |
+
+- **Verification output:** at `d59463c`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check-specs` | 0 | "2 files, 0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed" |
+| `just test` | 0 | "38 tests run: 38 passed, 0 skipped", and 24 doc tests passed |
+| `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just py-lint` | 0 | "11 files already formatted" |
+| `just py-typecheck` | 0 | "All checks passed!" |
+| `just py-test` | 0 | "58 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.84%, floor 90% |
+
+  `just mutants` for both crates is a report, not a gate. At `e2fb3ec`, after which no Rust file
+  changed: exit 2, 145 mutants, 51 caught, 91 unviable, 3 missed. The three are the ones `T93` and
+  `T94` reported: `__len__` fixed to 1, and `__traverse__` and `__clear__` as no-ops. The tool does
+  not run `pytest`.
+
 - **Review record:**
+  - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
+    requests, which replaces the pickup rule in §11. The maintainer also ruled that each
+    ticket gets three adversarial rounds by both reviewers, which replaces the single
+    checkpoint and the two-round limit in §14, and that the reviewers are Codex plus
+    whichever of Neon and Opus did not build. The same day the maintainer accepted "part needs" a
+    named later ticket and "no caller sees `opening`" as reasons for an uncovered obligation, and
+    ruled that a Python rank is a real `int`.
+  - Builder: Claude Code, Claude Opus 5.6. Reviewers: Codex CLI with Sol (`gpt-6.2-sol`, high),
+    and Antigravity CLI with Gemini Neon (high). Triage: a separate Claude Opus 5.6 session
+    that neither wrote nor reviewed the change.
+  - Round 1, correctness, at `ca2d837` (`ai_tmp/review/T95-1/verdicts.md`): 8 findings, 7
+    distinct: 5 valid, 2 rejected. Valid: a `generation` that flips between two values passed every
+    test; the handle's token was open to a comparison that is always true; `HeldSetOpen` was not
+    checked for arguments; and three obligations were overclaimed, in two findings. Rejected, with
+    both reviewers agreeing: a guard for a copied `HeldSet`, first rated high, because the
+    specification creates one only by a pull and `copy.copy(queue)` would stay unsafe; and longer
+    Python walks, withdrawn because the finder's count came from a changed seed. Fixed in
+    `bc695b6` and `b3e6e48`.
+  - Round 2, architecture and simplicity, at `b3e6e48` (`ai_tmp/review/T95-2/verdicts.md`): 4
+    findings, 2 valid: one Python module in place of two, and one construction of `Published`.
+    Rejected, and withdrawn: a shared ordering helper, whose signature was harder to read than the
+    lines it replaced; and an unstable sort in `end`, which had no measured gain. Fixed in
+    `666bf95` and `817fe48`.
+  - Round 3, every line justifies its existence, at `817fe48` (`ai_tmp/review/T95-3/verdicts.md`):
+    ledgers of 283 rows (Sol) and 78 rows (Neon), each covering all 18 files. 7 proposals, 6 valid:
+    three duplicate assertions cut, a Python test cut from 17 lines to 4, an ended set that no
+    longer keeps its queue alive, and a shorter loop in `end`. Rejected, and withdrawn: `expect` in
+    the Rust model, which Clippy refuses. Fixed in `0602d4d`, `59cb380` and `e2fb3ec`.
+  - A last check of those fixes found two faults in the order of `release()`, one from each
+    reviewer: code run by a freed payload or record could see a set that was half ended. Fixed in
+    `5c113de` and `d59463c`, with a test that fails on both earlier forms. Neon's probe passes on
+    `d59463c`.
 - **Open points:**
+  - A copy made with `copy.copy(held)`, or by calling `HeldSet(...)`, can release a later held set
+    of the same queue. `copy.copy(queue)` shares the native queue in the same way, and has since
+    `T93`. If copies should be refused, the specification must say so first, for both classes.
+  - `T96` should look again at one ordering helper in `queue.rs`: `pull_more` may share the whole
+    selection path of `pull`.
+  - `T97` must split `Ended` by reason, read `Deferred.position`, which still has its `dead_code`
+    expect, and test the arrival passed for a deferred version. It must reconcile both `Freed`
+    success rules and `rule-failure` 4 of both. It cannot move a payload out of `iter_mut`, so
+    `end` must take the records it removes out of the map.
+  - `T98` needs the queue's `on_shed` after the result is stored, when the `HeldSet` no longer has
+    the queue. `release()` still has it in a local.
