@@ -252,29 +252,25 @@ class Model:
         except rq.Refusal as refusal:
             answer = type(refusal), refusal.args
         record = self.records.get(key)
-        delegated = held.result is None and is_utf8(key)
+        is_open = held.result is None
+        valid_key = is_utf8(key)
+        delegated = is_open and valid_key
         # The record's mark, if the core is asked and holds it.
         mark = record.mark if delegated and record is not None and record.held else None
-        rule = only_rule(
-            {
-                f"Refuse{call}Ended": held.result is not None,
-                f"Refuse{call}BrokenKey": held.result is None and not is_utf8(key),
-                f"{call}MarksRecord": mark is rq.Mark.UNSETTLED,
-                f"{call}Repeats": mark is new,
-                f"Refuse{call}NotHeld": delegated and mark is None,
-                f"Refuse{call}MarkConflict": mark is other,
-            }
-        )
+        rules = {
+            f"Refuse{call}Ended": (not is_open, rq.HeldSetEnded),
+            f"Refuse{call}BrokenKey": (is_open and not valid_key, rq.RecordNotHeld),
+            f"{call}MarksRecord": (mark is rq.Mark.UNSETTLED, None),
+            f"{call}Repeats": (mark is new, None),
+            f"Refuse{call}NotHeld": (delegated and mark is None, rq.RecordNotHeld),
+            f"Refuse{call}MarkConflict": (mark is other, rq.MarkConflict),
+        }
+        rule = only_rule({name: applies for name, (applies, _) in rules.items()})
         if rule == f"{call}MarksRecord" and record is not None:
             record.mark, record.note = new, note
             held.views = self.held_views()
-        refusals = {
-            f"Refuse{call}Ended": rq.HeldSetEnded,
-            f"Refuse{call}BrokenKey": rq.RecordNotHeld,
-            f"Refuse{call}NotHeld": rq.RecordNotHeld,
-            f"Refuse{call}MarkConflict": rq.MarkConflict,
-        }
-        assert answer == ((refusals[rule], (key,)) if rule in refusals else None)
+        refusal_type = rules[rule][1]
+        assert answer == ((refusal_type, (key,)) if refusal_type is not None else None)
         return rule
 
     def release(self, back: int) -> str:
