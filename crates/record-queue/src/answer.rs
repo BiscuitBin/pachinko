@@ -3,6 +3,8 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::held_set::HeldSet;
+
 /// What an accepted publish did.
 ///
 /// ```
@@ -18,7 +20,8 @@ use std::fmt;
 pub enum PublishOutcome {
     /// The key had no record, so the version made one.
     NewKey,
-    /// The rank was higher than the stored one, so the version replaced it.
+    /// The rank was higher than the newest stored one. The version replaced that one, or waits
+    /// behind it if it is held.
     Superseded,
     /// The rank was lower than the stored one, so the version was shed.
     Stale,
@@ -89,6 +92,73 @@ pub enum ShedReason {
     Stale,
 }
 
+/// The answer to an accepted pull.
+///
+/// ```
+/// use record_queue::{PullOutcome, RecordQueue};
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// assert_eq!(queue.pull(None)?, PullOutcome::NothingHeld);
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PullOutcome<P> {
+    /// The pull opened a held set.
+    Held {
+        /// The handle of the held set.
+        held_set: HeldSet,
+        /// The records it holds, by position and then by key.
+        records: Vec<HeldView<P>>,
+    },
+    /// No record was queued, or the limit was below 1. No held set was opened.
+    NothingHeld,
+}
+
+/// A held record, at the rank and payload it was handed out with.
+///
+/// ```
+/// use record_queue::RecordQueue;
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+/// queue.pull(None)?;
+/// queue.publish("k1".to_owned(), 2, 1, "v2")?;
+/// let held = &queue.held_records()[0];
+/// assert_eq!((held.key.as_str(), held.rank, held.payload), ("k1", 1, "v1"));
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HeldView<P> {
+    /// The record's key.
+    pub key: String,
+    /// The held version's rank.
+    pub rank: i64,
+    /// The held version's payload.
+    pub payload: P,
+    /// What has been said of the held version.
+    pub mark: Mark,
+}
+
+/// What has been said of a held record.
+///
+/// ```
+/// use record_queue::{Mark, RecordQueue};
+///
+/// let mut queue: RecordQueue<&str> = RecordQueue::new();
+/// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+/// queue.pull(None)?;
+/// assert_eq!(queue.held_records()[0].mark, Mark::Unsettled);
+/// # Ok::<(), record_queue::Refusal>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mark {
+    /// Nothing yet.
+    Unsettled,
+}
+
 /// Why the queue refused a call. A refused call changes nothing.
 ///
 /// ```
@@ -103,14 +173,17 @@ pub enum ShedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Refusal {
-    /// The rank equals the stored rank of the key.
+    /// The rank equals the newest stored rank of the key.
     EqualRank,
+    /// A held set is already open.
+    AlreadyHeld,
 }
 
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::EqualRank => "the rank equals the key's stored rank",
+            Self::AlreadyHeld => "a held set is already open",
         })
     }
 }
@@ -125,8 +198,12 @@ mod tests {
 
     #[test]
     fn a_refusal_is_an_error_that_says_why() {
-        let error: Box<dyn Error> = Refusal::EqualRank.into();
-        assert_eq!(error.to_string(), "the rank equals the key's stored rank");
+        let text = |refusal: Refusal| Box::<dyn Error>::from(refusal).to_string();
+        assert_eq!(
+            text(Refusal::EqualRank),
+            "the rank equals the key's stored rank"
+        );
+        assert_eq!(text(Refusal::AlreadyHeld), "a held set is already open");
     }
 
     fn shed() -> ShedVersion<u8, u8> {
