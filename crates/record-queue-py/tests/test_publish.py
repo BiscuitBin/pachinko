@@ -1,0 +1,77 @@
+"""Publishing to and inspecting a `RecordQueue`."""
+
+import gc
+import weakref
+from typing import Any
+
+import pytest
+import record_queue as rq
+
+
+def test_publish_and_inspect_example() -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    assert len(q) == 0
+    assert "k1" not in q
+
+    r1 = q.publish("k1", rank=1, payload="v1")
+    assert r1 == rq.Published(rq.Outcome.NEW_KEY, None)
+    assert len(q) == 1 and "k1" in q
+    assert 123 not in q and "\ud800" not in q  # type: ignore
+
+    r2 = q.publish("k1", rank=3, payload="v3")
+    assert r2 == rq.Published(
+        rq.Outcome.SUPERSEDED, rq.Shed("k1", 1, "v1", rq.ShedReason.SUPERSEDED, None)
+    )
+    r3 = q.publish("k1", rank=2, payload="v2")
+    assert r3 == rq.Published(rq.Outcome.STALE, rq.Shed("k1", 2, "v2", rq.ShedReason.STALE, None))
+
+
+@pytest.mark.parametrize("rank", [2**63, -(2**63) - 1, 10**100])
+def test_a_rank_outside_64_bits_is_refused(rank: int) -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    with pytest.raises(rq.RankOutOfRange) as refused:
+        q.publish("k1", rank=rank, payload="v1")
+    assert refused.value.args == ("k1",)
+    assert len(q) == 0
+
+
+def test_an_equal_rank_is_refused() -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    q.publish("k1", rank=1, payload="v1")
+    with pytest.raises(rq.EqualRank) as refused:
+        q.publish("k1", rank=1, payload="again")
+    assert refused.value.args == ("k1",)
+
+
+def test_a_broken_key_is_refused_before_its_rank() -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    with pytest.raises(UnicodeEncodeError):
+        q.publish("\ud800", rank=10**100, payload="v1")
+    assert len(q) == 0
+
+
+@pytest.mark.parametrize(("key", "rank"), [(123, 1), (None, 1), (b"k1", 1), ("k1", "1")])
+def test_a_wrong_argument_type_is_a_type_error(key: Any, rank: Any) -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    with pytest.raises(TypeError):
+        q.publish(key, rank=rank, payload="v1")
+    assert len(q) == 0
+
+
+def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
+    assert rq.RecordQueueError.__bases__ == (Exception,)
+    assert rq.Refusal.__bases__ == (rq.RecordQueueError,)
+    assert rq.EqualRank.__bases__ == rq.RankOutOfRange.__bases__ == (rq.Refusal,)
+
+
+def test_a_queue_that_its_own_payload_references_is_collected() -> None:
+    class Payload:
+        queue: rq.RecordQueue[Payload]
+
+    payload = Payload()
+    payload.queue = rq.RecordQueue()
+    payload.queue.publish("k1", rank=1, payload=payload)
+    collected = weakref.ref(payload)
+    del payload
+    gc.collect()
+    assert collected() is None
