@@ -48,8 +48,7 @@ class OnShedFailed(RecordQueueError):
 
     def __init__(self, failures: Iterable[tuple[Shed[Any], Exception]]) -> None:
         self.failures: tuple[tuple[Shed[Any], Exception], ...] = tuple(failures)
-        count = len(self.failures)
-        super().__init__(f"on_shed failed for {count} shed version{'s' if count != 1 else ''}")
+        super().__init__(f"on_shed failed for {len(self.failures)} shed version(s)")
         for shed, error in self.failures:
             detail = "".join(traceback.format_exception_only(error)).rstrip()
             self.add_note(f"{shed.key!r}@{shed.rank}: {detail}")

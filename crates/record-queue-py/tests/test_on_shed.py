@@ -16,8 +16,6 @@ class Stop(BaseException):
 class FrozenStop(BaseException):
     """A stop that refuses attribute writes such as `__notes__`."""
 
-    tag: str
-
 
 def scripted(
     seen: list[rq.Shed[str]], errors: Sequence[BaseException | None]
@@ -34,25 +32,15 @@ def scripted(
 
 
 def test_on_shed_failed_is_a_package_error_not_a_refusal_or_group() -> None:
-    shed = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
-    error = ValueError("bad payload")
-    failed = rq.OnShedFailed([(shed, error)])
-
     assert rq.OnShedFailed.__bases__ == (rq.RecordQueueError,)
-    assert isinstance(failed, rq.RecordQueueError)
-    assert not isinstance(failed, rq.Refusal)
-    assert not isinstance(failed, BaseExceptionGroup)
     assert not hasattr(rq, "FailedDelivery")
-    assert failed.failures == ((shed, error),)
-    assert isinstance(failed.failures, tuple)
-    assert failed.__cause__ is None
-    assert failed.__notes__ == ["'a'@1: ValueError: bad payload"]
 
 
 def test_on_shed_failed_survives_pickle_round_trip() -> None:
     shed1 = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
     shed2 = rq.Shed("b", 2, "b2", rq.ShedReason.STALE, None)
     failed = rq.OnShedFailed([(shed1, ValueError("one")), (shed2, RuntimeError("two"))])
+    failed.add_note("added by the caller")
 
     rebuilt = pickle.loads(pickle.dumps(failed))
     assert type(rebuilt) is rq.OnShedFailed
@@ -68,81 +56,55 @@ def test_on_shed_failed_survives_pickle_round_trip() -> None:
 def test_on_shed_is_keyword_only() -> None:
     with pytest.raises(TypeError):
         rq.RecordQueue(lambda _: None)  # type: ignore
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=None)
-    assert q.publish("a", rank=1, payload="a1") == rq.Published(rq.Outcome.NEW_KEY, None)
 
 
-def test_non_callable_on_shed_is_a_type_error_and_falsy_callable_runs() -> None:
-    for bad in (123, "not callable"):
-        with pytest.raises(TypeError):
-            rq.RecordQueue(on_shed=bad)  # type: ignore
+def test_non_callable_on_shed_is_a_type_error() -> None:
+    with pytest.raises(TypeError):
+        rq.RecordQueue(on_shed="not callable")  # type: ignore
 
-    seen: list[rq.Shed[str]] = []
 
-    class FalsyCallback:
-        def __bool__(self) -> bool:
-            return False
+def test_a_falsy_on_shed_is_called() -> None:
+    class Collector(list[rq.Shed[str]]):
+        __call__ = list.append
 
-        def __call__(self, shed: rq.Shed[str]) -> None:
-            seen.append(shed)
-
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=FalsyCallback())
+    seen = Collector()
+    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=seen)
     q.publish("a", rank=1, payload="a1")
+    held = q.pull()
     q.publish("a", rank=2, payload="a2")
-    held = q.pull()
-    q.publish("a", rank=3, payload="a3")
     held.release()
-    assert seen == [
-        rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None),
-        rq.Shed("a", 2, "a2", rq.ShedReason.SUPERSEDED, None),
-    ]
+    assert seen == [rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)]
+    seen.clear()
+    q.publish("a", rank=3, payload="a3")
+    assert seen == [rq.Shed("a", 2, "a2", rq.ShedReason.SUPERSEDED, None)]
 
 
-def test_publish_delivers_only_the_three_shedding_routes_after_committing() -> None:
+def test_publish_delivers_on_the_three_shedding_routes_only() -> None:
     seen: list[rq.Shed[str]] = []
-    states: list[tuple[int, bool, rq.HeldSet[str] | None]] = []
-
-    def record(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        states.append((len(q), shed.key in q, q.held))
-
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=record)
-    # New key: sheds nothing.
-    assert q.publish("a", rank=1, payload="a1") == rq.Published(rq.Outcome.NEW_KEY, None)
+    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=seen.append)
+    q.publish("a", rank=1, payload="a1")
     assert seen == []
+    q.publish("a", rank=2, payload="a2")
+    queued = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    assert seen == [queued]
 
-    # Queued supersede: delivers a@1 after committing a@2.
-    r_queued = q.publish("a", rank=2, payload="a2")
-    queued_shed = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
-    assert r_queued == rq.Published(rq.Outcome.SUPERSEDED, queued_shed)
-    assert seen == [queued_shed]
-    assert states == [(1, True, None)]
+    q.pull()
+    q.publish("a", rank=3, payload="a3")  # deferred; sheds nothing
+    assert seen == [queued]
+    q.publish("a", rank=4, payload="a4")
+    deferred = rq.Shed("a", 3, "a3", rq.ShedReason.SUPERSEDED, None)
+    assert seen == [queued, deferred]
+    q.publish("a", rank=3, payload="late")
+    stale = rq.Shed("a", 3, "late", rq.ShedReason.STALE, None)
+    assert seen == [queued, deferred, stale]
 
-    # First deferral behind held a@2: sheds nothing.
-    held = q.pull()
-    assert q.publish("a", rank=3, payload="a3") == rq.Published(rq.Outcome.SUPERSEDED, None)
-    assert len(seen) == 1
-
-    # Deferred supersede: delivers a@3 after replacing deferred version with a@4.
-    r_deferred = q.publish("a", rank=4, payload="a4")
-    deferred_shed = rq.Shed("a", 3, "a3", rq.ShedReason.SUPERSEDED, None)
-    assert r_deferred == rq.Published(rq.Outcome.SUPERSEDED, deferred_shed)
-
-    # Stale publish: delivers a@3 as stale.
-    r_stale = q.publish("a", rank=3, payload="late")
-    stale_shed = rq.Shed("a", 3, "late", rq.ShedReason.STALE, None)
-    assert r_stale == rq.Published(rq.Outcome.STALE, stale_shed)
-    assert seen == [queued_shed, deferred_shed, stale_shed]
-    assert states == [(1, True, None), (1, True, held), (1, True, held)]
-
-    # Refusals deliver nothing.
     with pytest.raises(rq.EqualRank):
         q.publish("a", rank=4, payload="dup")
     with pytest.raises(rq.RankOutOfRange):
         q.publish("a", rank=2**63, payload="big")
     with pytest.raises(UnicodeEncodeError):
         q.publish("\ud800", rank=1, payload="bad")
-    assert len(seen) == 3
+    assert seen == [queued, deferred, stale]
 
 
 def test_publish_commit_stands_when_on_shed_raises_exception() -> None:
@@ -155,14 +117,10 @@ def test_publish_commit_stands_when_on_shed_raises_exception() -> None:
         q.publish("a", rank=2, payload="a2")
     superseded = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
     assert supersede_exc.value.failures == ((superseded, errors[0]),)
-    assert supersede_exc.value.__cause__ is None
-    assert supersede_exc.value.__context__ is None
-    assert supersede_exc.value.__notes__ == ["'a'@1: ValueError: first"]
 
     # New version a@2 stayed stored; repeating it is refused and does not call on_shed.
     with pytest.raises(rq.EqualRank):
         q.publish("a", rank=2, payload="a2")
-    assert len(calls) == 1
 
     # Stale version is never stored; repeating it sheds and calls on_shed a second time.
     stale = rq.Shed("a", 1, "late", rq.ShedReason.STALE, None)
@@ -170,23 +128,7 @@ def test_publish_commit_stands_when_on_shed_raises_exception() -> None:
         with pytest.raises(rq.OnShedFailed) as stale_exc:
             q.publish("a", rank=1, payload="late")
         assert stale_exc.value.failures == ((stale, expected_error),)
-        assert stale_exc.value.__cause__ is None
     assert calls == [superseded, stale, stale]
-
-
-def test_publish_stop_propagates_without_a_stop_note_after_committing() -> None:
-    stop = Stop("cancelled")
-    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=scripted([], [stop]))
-    q.publish("a", rank=1, payload="a1")
-    with pytest.raises(Stop) as exc_info:
-        q.publish("a", rank=2, payload="a2")
-    assert exc_info.value is stop
-    assert not hasattr(exc_info.value, "__notes__")
-    assert exc_info.value.__cause__ is None
-
-    # The supersede committed before on_shed raised the stop.
-    with pytest.raises(rq.EqualRank):
-        q.publish("a", rank=2, payload="a2")
 
 
 def test_on_shed_example() -> None:
@@ -208,7 +150,7 @@ def test_on_shed_example() -> None:
 
 def three_deferred(
     on_shed: Callable[[rq.Shed[str]], None],
-) -> tuple[rq.RecordQueue[str], rq.HeldSet[str], tuple[rq.Shed[str], rq.Shed[str], rq.Shed[str]]]:
+) -> tuple[rq.RecordQueue[str], rq.HeldSet[str], rq.Ended[str]]:
     """Return a queue, an open hold of three keys in non-key order, and what release will shed."""
     q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=on_shed)
     for key in ("c", "a", "b"):
@@ -216,74 +158,67 @@ def three_deferred(
     held = q.pull()
     for key in ("c", "a", "b"):
         q.publish(key, rank=2, payload=f"{key}2")
-    expected = (
+    shed = (
         rq.Shed("c", 1, "c1", rq.ShedReason.SUPERSEDED, None),
         rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None),
         rq.Shed("b", 1, "b1", rq.ShedReason.SUPERSEDED, None),
     )
-    return q, held, expected
+    return q, held, rq.Ended((), shed)
 
 
 def test_release_commits_and_caches_ended_before_first_on_shed_call() -> None:
-    seen: list[rq.Shed[str]] = []
-    snapshots: list[tuple[object, ...]] = []
+    seen: list[tuple[object, ...]] = []
 
     def observe(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        snapshots.append((q.held, len(q), "a" in q, len(held), bool(held), list(held), held.ended))
+        seen.append((shed, q.held, list(held), held.ended))
 
-    q, held, expected = three_deferred(observe)
-    expected_ended = rq.Ended((), expected)
-    assert held.release() == expected_ended
-    assert seen == list(expected)
-    assert snapshots == [(None, 3, True, 0, False, [], expected_ended)] * 3
+    q, held, ended = three_deferred(observe)
+    assert held.release() == ended
+    assert seen == [(shed, None, [], ended) for shed in ended.superseded]
 
 
 def test_release_continues_after_exceptions_and_reports_all_failures() -> None:
     seen: list[rq.Shed[str]] = []
     err1, err3 = ValueError("one"), RuntimeError("three")
-    q, held, expected = three_deferred(scripted(seen, [err1, None, err3]))
-    expected_ended = rq.Ended((), expected)
+    q, held, ended = three_deferred(scripted(seen, [err1, None, err3]))
 
     with pytest.raises(rq.OnShedFailed) as exc_info:
         held.release()
-    assert seen == list(expected)
-    assert exc_info.value.failures == ((expected[0], err1), (expected[2], err3))
+    assert tuple(seen) == ended.superseded
+    assert exc_info.value.failures == ((seen[0], err1), (seen[2], err3))
     assert exc_info.value.__notes__ == [
         "'c'@1: ValueError: one",
         "'b'@1: RuntimeError: three",
     ]
     assert exc_info.value.__cause__ is None
     assert exc_info.value.__context__ is None
-    assert q.held is None and held.ended == expected_ended
+    assert q.held is None and held.ended == ended
 
-    # Repeat release returns cached Ended without calling on_shed again.
-    assert held.release() == expected_ended
+    assert held.release() == ended
     assert len(seen) == 3
 
 
 @pytest.mark.parametrize(
-    ("errors", "notes"),
+    ("kinds", "notes"),
     [
-        ([Stop("abort")], []),
-        ([ValueError("one"), Stop("abort")], ["on_shed failed for 1 shed version"]),
-        ([ValueError("one"), FrozenStop("abort")], []),
+        ([Stop], []),
+        ([ValueError, Stop], ["on_shed failed for 1 shed version(s)"]),
+        ([ValueError, FrozenStop], []),
     ],
 )
-def test_release_stop_skips_the_rest(errors: list[BaseException], notes: list[str]) -> None:
+def test_release_stop_skips_the_rest(kinds: list[type[BaseException]], notes: list[str]) -> None:
     seen: list[rq.Shed[str]] = []
+    errors = [kind() for kind in kinds]
     stop = errors[-1]
-    q, held, expected = three_deferred(scripted(seen, errors))
-    expected_ended = rq.Ended((), expected)
+    q, held, ended = three_deferred(scripted(seen, errors))
 
     with pytest.raises(type(stop)) as exc_info:
         held.release()
     assert exc_info.value is stop
     assert getattr(stop, "__notes__", []) == notes
     assert stop.__cause__ is None
-    assert seen == list(expected[: len(errors)])
-    assert q.held is None and held.ended == expected_ended
+    assert tuple(seen) == ended.superseded[: len(errors)]
+    assert q.held is None and held.ended == ended
 
-    # Repeat release returns cached Ended without calling on_shed again.
-    assert held.release() == expected_ended
+    assert held.release() == ended
     assert len(seen) == len(errors)

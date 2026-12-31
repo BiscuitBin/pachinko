@@ -38,11 +38,10 @@ def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> 
             failures.append((version, error))
         except BaseException as stop:
             if failures:
-                count = len(failures)
                 # A stop that refuses a note (for example a frozen dataclass) must still propagate.
                 with suppress(Exception):
                     BaseException.add_note(
-                        stop, f"on_shed failed for {count} shed version{'s' if count != 1 else ''}"
+                        stop, f"on_shed failed for {len(failures)} shed version(s)"
                     )
             raise
     if failures:
@@ -170,28 +169,25 @@ class HeldSet[T]:
         its old place, or shed if a newer version waits behind it. The newer version is queued: at
         the old place behind an unsettled one, and behind a marked one where the first to wait
         arrived.
-        The queue change commits and `ended` is cached before `on_shed` runs, so do not retry after
-        `OnShedFailed` or a stop. Releasing an ended set changes nothing and returns the same result
-        without calling `on_shed` again.
+        Releasing an ended set changes nothing, and returns the same result again without calling
+        `on_shed`.
 
-        Raises `OnShedFailed` if one or more `on_shed` calls raise an `Exception`.
+        `on_shed` runs after the queue change commits. Raises `OnShedFailed` if it raises an
+        `Exception`. Do not retry after that or a stop: `ended` has the result.
         """
         queue = self._hold.queue
-        if queue is None:
-            return self.ended
-        # A finalizer can look at this set as soon as the native call returns, or when a record
-        # is freed. So the set ends first, the native call stores the result in it, and
-        # `records` keeps each record and its payload until then.
-        rows: list[tuple[str, int, T, str, object]] = []
-        records, self._records, self._result = self._records, [], rows
-        self._hold.queue = queue._held = None
-        queue._native.end(rows)
-        del records
-        on_shed = queue._on_shed
-        ended = self.ended
-        if on_shed is not None:
-            _deliver(on_shed, [_shed(*row) for row in rows])
-        return ended
+        if queue is not None:
+            # A finalizer can look at this set as soon as the native call returns, or when a record
+            # is freed. So the set ends first, the native call stores the result in it, and
+            # `records` keeps each record and its payload until then.
+            rows: list[tuple[str, int, T, str, object]] = []
+            records, self._records, self._result = self._records, [], rows
+            self._hold.queue = queue._held = None
+            queue._native.end(rows)
+            del records
+            if queue._on_shed is not None:
+                _deliver(queue._on_shed, (_shed(*row) for row in rows))
+        return self.ended
 
     @property
     def ended(self) -> Ended[T]:
@@ -229,8 +225,10 @@ class RecordQueue[T]:
         """Create an empty queue.
 
         If `on_shed` is given, it is called with each shed version after the queue change commits.
-        Calling back into the queue from `on_shed` is neither prevented nor supported, and nothing
-        is promised if it does. Raises `TypeError` if `on_shed` is neither `None` nor callable.
+        An `Exception` from it does not stop the later calls, and any other `BaseException` does.
+        Calling back into the queue from it is neither prevented nor supported, and nothing is
+        promised.
+        Raises `TypeError` if `on_shed` is neither `None` nor callable.
         """
         if on_shed is not None and not callable(on_shed):
             raise TypeError("on_shed must be callable or None")
@@ -241,13 +239,14 @@ class RecordQueue[T]:
     def publish(self, key: str, *, rank: int, payload: T) -> Published[T]:
         """Publish a version of `key`, which replaces the stored one only if its rank is higher.
 
-        A stored version that is held stays held, and the new version waits behind it. If the
-        publish sheds a version, the queue change commits before `on_shed` runs; do not retry
-        after `OnShedFailed` or a stop.
+        A stored version that is held stays held, and the new version waits behind it.
 
         Raises `UnicodeEncodeError` if `key` holds a lone surrogate, `RankOutOfRange` if `rank`
-        does not fit in a signed 64-bit integer, `EqualRank` if it equals the newest stored rank,
-        and `OnShedFailed` if `on_shed` raises an `Exception`.
+        does not fit in a signed 64-bit integer, and `EqualRank` if it equals the newest
+        stored rank.
+
+        `on_shed` runs after the queue change commits. Raises `OnShedFailed` if it raises an
+        `Exception`. Do not retry after that or a stop.
         """
         try:
             outcome, row = self._native.publish(key, rank, payload)
