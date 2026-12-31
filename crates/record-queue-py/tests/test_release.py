@@ -100,8 +100,8 @@ def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: 
         for key in range(count):
             q.publish(str(key), rank=rank, payload=None)
         held = q.held or q.pull()
-    # More objects than the threshold make the collector due while it is off. Once it is on, it
-    # runs as soon as a call has allocated another one, and the native call is the first to do so.
+    # More objects than the threshold make the collector due while it is off. Once it is on, the
+    # next allocation makes it run when a call returns, and in `release` that is the native call.
     gc.collect()
     gc.disable()
     Garbage(collection)

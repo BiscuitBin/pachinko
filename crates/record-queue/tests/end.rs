@@ -43,7 +43,7 @@ fn assert_refused(queue: &mut Queue, held_set: &HeldSet, refusal: Refusal) {
     assert_eq!(shown(queue), before);
     assert_eq!(queue.pull_more(held_set, None), Err(refusal));
     assert_eq!(shown(queue), before);
-    for key in ["acked", "nacked", "unsettled", "never published"] {
+    for key in ["acked", "nacked", "unsettled", "queued", "never published"] {
         assert_eq!(queue.ack(held_set, key), Err(refusal), "{key}");
         assert_eq!(shown(queue), before, "{key}");
         assert_eq!(queue.nack(held_set, key, None), Err(refusal), "{key}");

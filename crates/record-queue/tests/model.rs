@@ -445,7 +445,7 @@ impl Model {
         assert_eq!(queue.open_held_set().is_some(), !held_records.is_empty());
         // HeldVersionNotNewer: a held rank never replaces the newest stored one.
         for (key, rank, _, _) in held_records {
-            let probe = answer(queue.clone().publish(key, rank, 0, 0));
+            let probe = answer(queue.clone().publish(key, rank, 0, usize::MAX));
             assert!(!matches!(probe, Ok((PublishOutcome::Superseded, _))));
         }
     }
@@ -479,7 +479,7 @@ impl Model {
             let probe = self
                 .queue
                 .clone()
-                .publish(record.key.to_owned(), i64::MAX, 0, 0);
+                .publish(record.key.to_owned(), i64::MAX, 0, usize::MAX);
             let shed = (
                 record.key.to_owned(),
                 record.rank,

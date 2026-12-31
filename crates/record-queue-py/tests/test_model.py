@@ -353,8 +353,8 @@ class Model:
             assert shown == [(key, record.rank, record.payload) for key, record in self.in_order()]
             return
         # The highest rank supersedes any lower version, and is refused by an equal one.
-        for key in list(self.records):
-            self.publish(key, RANK_MAX, -1)
+        for index, key in enumerate(list(self.records), start=1):
+            self.publish(key, RANK_MAX, -index)
 
 
 def run(steps: list[Step]) -> tuple[list[str], list[str]]:
