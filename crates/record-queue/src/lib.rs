@@ -1,5 +1,11 @@
-//! The single-pocket record queue. The specifications under `crates/record-queue/specs/`
-//! will define what it does.
+//! The single-pocket record queue. The specification under `crates/record-queue/specs/`
+//! defines what it does.
+
+mod answer;
+mod queue;
+
+pub use answer::{PublishOutcome, PublishResult, Refusal, ShedReason, ShedVersion};
+pub use queue::RecordQueue;
 
 /// Returns the version of this crate.
 ///
