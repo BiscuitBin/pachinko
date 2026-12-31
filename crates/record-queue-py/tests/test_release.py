@@ -2,6 +2,7 @@
 
 import gc
 import weakref
+from collections.abc import Callable
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -49,26 +50,56 @@ def test_a_release_ends_only_the_hold_of_its_own_queue() -> None:
         second.pull()
 
 
-def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None:
+def test_code_run_by_what_a_release_frees_sees_the_final_result() -> None:
     seen = []
 
     def look(_: object) -> None:
-        seen.append((held.ended, len(held)))
+        q = queue()
+        seen.append((held.ended, len(held), q and len(q)))
 
     class Payload:
         __del__ = look
 
     q: rq.RecordQueue[object] = rq.RecordQueue()
+    queue = weakref.ref(q)
     q.publish("acked", rank=1, payload=Payload())
-    q.publish("unsettled", rank=1, payload=None)
+    q.publish("nacked", rank=1, payload=None)
     q.publish("queued", rank=1, payload=Payload())
     held = q.pull(2)
     held.ack("acked")
+    held.nack("nacked", note="bad")
     record = weakref.ref(next(iter(held)), look)
     del q
-    held.release()
-    # The record, the payload it consumed, and the payload that goes with the queue.
-    assert record() is None and seen == [(rq.Ended((), ()), 0)] * 3
+    ended = held.release()
+    assert ended == rq.Ended((rq.Shed("nacked", 1, None, rq.ShedReason.NACKED, "bad"),), ())
+    # The record and the payload it consumed, while one key is stored, and then the payload that
+    # goes with the queue.
+    assert record() is None and seen == [(ended, 0, 1), (ended, 0, 1), (ended, 0, None)]
+
+
+class Garbage:
+    """An object that only the collector frees, which then runs `finalizer`."""
+
+    def __init__(self, finalizer: Callable[[], object]) -> None:
+        self.finalizer = finalizer
+        self.cycle = self
+
+    def __del__(self) -> None:
+        self.finalizer()
+
+
+def make_due(finalizer: Callable[[], object]) -> list[tuple[list[None]]]:
+    """Make the collector run `finalizer` when the first call to allocate an object returns.
+
+    Keep the result until then. It is more objects than the collector's threshold, made while the
+    collector is off. They are tuples of one, which leaves none of those for a call to reuse.
+    """
+    gc.collect()
+    gc.disable()
+    Garbage(finalizer)
+    due: list[tuple[list[None]]] = [([],) for _ in range(2 * gc.get_threshold()[0])]
+    gc.enable()
+    return due
 
 
 # The first collection runs as the queue ends the set, and the second as its result is built.
@@ -76,22 +107,14 @@ def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None
 def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: int) -> None:
     seen: list[object] = []
 
-    class Garbage:
-        def __init__(self, collection: int) -> None:
-            self.collection = collection
-            self.cycle = self
-
-        def __del__(self) -> None:
-            if self.collection > 1:
-                Garbage(self.collection - 1)
-                return
-            seen.extend([q.held, len(held), q.pull(1)])
-            for call in (held.pull, lambda: held.ack("0"), lambda: held.nack("0")):
-                try:
-                    call()
-                except rq.HeldSetEnded as refusal:
-                    seen.append(refusal.args)
-            seen.extend([held.release(), held.ended])
+    def look() -> None:
+        seen.extend([q.held, len(held), q.pull(1)])
+        for call in (held.pull, lambda: held.ack("0"), lambda: held.nack("0")):
+            try:
+                call()
+            except rq.HeldSetEnded as refusal:
+                seen.append(refusal.args)
+        seen.extend([held.release(), held.ended])
 
     q: rq.RecordQueue[None] = rq.RecordQueue()
     # Enough versions to shed that the collector runs again while the result is built.
@@ -100,13 +123,8 @@ def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: 
         for key in range(count):
             q.publish(str(key), rank=rank, payload=None)
         held = q.held or q.pull()
-    # More objects than the threshold make the collector due while it is off. Once it is on, the
-    # next allocation makes it run when a call returns, and in `release` that is the native call.
-    gc.collect()
-    gc.disable()
-    Garbage(collection)
-    due = [[] for _ in range(count)]
-    gc.enable()
+    due = make_due(look if collection == 1 else lambda: Garbage(look))
+    assert not seen
     ended = held.release()
     assert due and len(ended.superseded) == count
 
@@ -118,6 +136,22 @@ def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: 
     assert q.held is later
     assert [(record.key, record.mark) for record in later] == [("0", rq.Mark.UNSETTLED)]
     assert later.release() == rq.Ended((), ())
+
+
+@pytest.mark.parametrize("call", ["ack", "nack"])
+def test_a_set_that_a_finalizer_releases_during_a_mark_refuses_it(call: str) -> None:
+    q: rq.RecordQueue[None] = rq.RecordQueue()
+    q.publish("a", rank=1, payload=None)
+    held = q.pull()
+    [record] = held
+    mark = getattr(held, call)
+    with pytest.raises(rq.HeldSetEnded):
+        # Inside the block, because entering it allocates.
+        due = make_due(held.release)
+        mark("a")
+    # The end met no mark, and the record shows none.
+    assert due and held.ended == rq.Ended((), ()) and "a" in q
+    assert record.mark is rq.Mark.UNSETTLED
 
 
 def test_an_ended_is_a_frozen_value() -> None:

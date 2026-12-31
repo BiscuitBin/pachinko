@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import record_queue as rq
@@ -68,7 +69,7 @@ def test_a_mark_is_refused_for_the_first_reason_that_applies(
 
     ended = held.release()
     for closed in (held, rq.RecordQueue[str]().pull()):
-        for key in (1, None, b"acked"):
+        for key in (1, None, b"acked", Mock(spec=str)):
             with pytest.raises(TypeError):
                 call(closed, key)
         for key in [*not_held, "acked", "nacked", "unsettled"]:
@@ -97,7 +98,7 @@ def test_the_first_mark_stands() -> None:
 
 def test_a_nack_keeps_its_first_note_even_if_that_was_none() -> None:
     q: rq.RecordQueue[str] = rq.RecordQueue()
-    note = object()
+    note: list[object] = []  # falsy, but not None
     for key in ("none", "noted"):
         q.publish(key, rank=1, payload=key)
     held = q.pull()
@@ -119,8 +120,10 @@ def test_a_mark_shows_on_the_one_record_that_every_pull_and_loop_gives() -> None
     q.publish("queued", rank=1, payload="again")
     [_, again] = q.pull()
     assert (again.key, again.mark) == ("queued", rq.Mark.UNSETTLED)
-    with pytest.raises(rq.HeldSetEnded):
-        record.ack()
+    for call in (record.ack, record.nack):
+        with pytest.raises(rq.HeldSetEnded) as refusal:
+            call()
+        assert refusal.value.args == ("queued",)
     assert again.mark is rq.Mark.UNSETTLED
 
 

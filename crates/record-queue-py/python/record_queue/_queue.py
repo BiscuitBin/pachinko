@@ -117,8 +117,9 @@ class HeldSet[T]:
         self._mark(key, Mark.NACKED, note)
 
     def _mark(self, key: str, mark: Mark, note: object = None) -> None:
-        if not isinstance(key, str):
-            raise TypeError(f"a key is a str, not {type(key).__name__}")
+        # A plain copy, because a subclass of `str` can hash differently. It is made first, because
+        # it refuses any other type, and because a finalizer that runs in it can end the set.
+        key = str.__str__(key)
         queue = self._queue
         if queue is None:
             raise HeldSetEnded(key)
@@ -132,8 +133,7 @@ class HeldSet[T]:
             raise RecordNotHeld(key) from None
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]](key) from None
-        # A plain copy of the key, because a subclass of `str` can hash differently.
-        self._marks[str.__str__(key)] = mark
+        self._marks[key] = mark
 
     def release(self) -> Ended[T]:
         """End the set, and return the versions this sheds.
