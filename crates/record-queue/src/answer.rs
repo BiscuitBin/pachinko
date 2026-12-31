@@ -90,6 +90,8 @@ pub enum ShedReason {
     Superseded,
     /// It arrived with a rank below the stored one.
     Stale,
+    /// It was nacked, and its held set ended.
+    Nacked,
 }
 
 /// The answer to an accepted pull.
@@ -157,6 +159,10 @@ pub struct HeldView<P> {
 pub enum Mark {
     /// Nothing yet.
     Unsettled,
+    /// It is consumed when the held set ends.
+    Acked,
+    /// It is shed when the held set ends.
+    Nacked,
 }
 
 /// Why the queue refused a call. A refused call changes nothing.
@@ -181,6 +187,10 @@ pub enum Refusal {
     WrongQueue,
     /// The held set has ended.
     HeldSetEnded,
+    /// The held set does not hold the key.
+    RecordNotHeld,
+    /// The held record already has the other mark.
+    MarkConflict,
 }
 
 impl fmt::Display for Refusal {
@@ -190,6 +200,8 @@ impl fmt::Display for Refusal {
             Self::AlreadyHeld => "a held set is already open",
             Self::WrongQueue => "the held set belongs to another queue",
             Self::HeldSetEnded => "the held set has ended",
+            Self::RecordNotHeld => "the held set does not hold the key",
+            Self::MarkConflict => "the held record already has the other mark",
         })
     }
 }
@@ -215,6 +227,14 @@ mod tests {
             "the held set belongs to another queue"
         );
         assert_eq!(text(Refusal::HeldSetEnded), "the held set has ended");
+        assert_eq!(
+            text(Refusal::RecordNotHeld),
+            "the held set does not hold the key"
+        );
+        assert_eq!(
+            text(Refusal::MarkConflict),
+            "the held record already has the other mark"
+        );
     }
 
     fn shed() -> ShedVersion<u8, u8> {
@@ -248,16 +268,18 @@ mod tests {
 
     #[test]
     fn held_views_are_equal_only_when_every_field_is() {
-        let view = |key: &str, rank, payload| HeldView {
+        let view = |key: &str, rank, payload, mark| HeldView {
             key: key.to_owned(),
             rank,
             payload,
-            mark: Mark::Unsettled,
+            mark,
         };
-        assert_eq!(view("k1", 1, 1), view("k1", 1, 1));
-        assert_ne!(view("k1", 1, 1), view("k2", 1, 1));
-        assert_ne!(view("k1", 1, 1), view("k1", 2, 1));
-        assert_ne!(view("k1", 1, 1), view("k1", 1, 2));
+        let acked = view("k1", 1, 1, Mark::Acked);
+        assert_eq!(acked, view("k1", 1, 1, Mark::Acked));
+        assert_ne!(acked, view("k2", 1, 1, Mark::Acked));
+        assert_ne!(acked, view("k1", 2, 1, Mark::Acked));
+        assert_ne!(acked, view("k1", 1, 2, Mark::Acked));
+        assert_ne!(acked, view("k1", 1, 1, Mark::Nacked));
     }
 
     #[test]
