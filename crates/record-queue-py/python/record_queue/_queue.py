@@ -2,7 +2,13 @@
 
 from collections.abc import Iterator
 
-from record_queue._exceptions import AlreadyHeld, EqualRank, HeldSetOpen, RankOutOfRange
+from record_queue._exceptions import (
+    AlreadyHeld,
+    EqualRank,
+    HeldSetEnded,
+    HeldSetOpen,
+    RankOutOfRange,
+)
 from record_queue._native import _NativeQueue, _NativeRefusal
 from record_queue._types import Ended, Mark, Outcome, Published, Shed, ShedReason
 
@@ -43,16 +49,30 @@ class HeldRecord[T]:
 
 
 class HeldSet[T]:
-    """The records a pull handed out, oldest first, until the set ends.
+    """The records its pulls handed out, oldest first, until the set ends.
 
     `len(held)` is the number of records, and a loop over it gives each `HeldRecord`. An ended
-    set has none. A pull that held nothing returns a set that has already ended.
+    set has none. If a queue's pull holds nothing, the set it returns has already ended.
     """
 
     def __init__(self, queue: RecordQueue[T], records: list[HeldRecord[T]]) -> None:
         self._records = records
         # The queue while the set is open, and then the result.
         self._queue_or_ended: RecordQueue[T] | Ended[T] = queue if records else Ended((), ())
+
+    def pull(self, limit: int | None = None) -> list[HeldRecord[T]]:
+        """Hold up to `limit` more queued records, or all of them, and return only those.
+
+        If that is no record, the list is empty and the set stays open. Raises `HeldSetEnded` if
+        the set has ended.
+        """
+        queue = self._queue_or_ended
+        if isinstance(queue, Ended):
+            raise HeldSetEnded
+        records = [HeldRecord(*row) for row in queue._native.pull_more(limit)]
+        # Arrivals only rise, so every queued record comes after the held ones.
+        self._records += records
+        return records
 
     def release(self) -> Ended[T]:
         """End the set, queue its records again, and return the versions it shed.

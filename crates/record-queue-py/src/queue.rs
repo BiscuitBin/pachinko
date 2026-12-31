@@ -7,7 +7,9 @@ use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::PyInt;
-use record_queue::{PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
+use record_queue::{
+    HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
+};
 
 pyo3::create_exception!(
     _native,
@@ -67,13 +69,20 @@ impl NativeQueue {
     fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
         match self.queue.pull(limit).map_err(refusal_to_python)? {
-            PullOutcome::Held { records, .. } => Ok(records
-                .into_iter()
-                .map(|view| (view.key, view.rank, view.payload.0))
-                .collect()),
+            PullOutcome::Held { records, .. } => Ok(held_to_python(records)),
             PullOutcome::NothingHeld => Ok(Vec::new()),
             _ => Err(PyRuntimeError::new_err("unexpected pull outcome")),
         }
+    }
+
+    /// Pulls into the open held set, and returns only the records this adds.
+    fn pull_more(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
+        let limit = limit.map(limit_from_python).transpose()?.flatten();
+        let Some(held_set) = self.queue.open_held_set() else {
+            return Err(PyRuntimeError::new_err("no held set is open"));
+        };
+        let records = self.queue.pull_more(&held_set, limit);
+        records.map(held_to_python).map_err(refusal_to_python)
     }
 
     /// Ends the open held set, and returns the versions it shed in the core's order.
@@ -145,6 +154,12 @@ fn outcome_tag(outcome: PublishOutcome) -> PyResult<&'static str> {
         PublishOutcome::Stale => Ok("stale"),
         _ => Err(PyRuntimeError::new_err("unexpected publish outcome")),
     }
+}
+
+fn held_to_python(records: Vec<HeldView<PyObj>>) -> Vec<HeldRow> {
+    let rows = records.into_iter();
+    rows.map(|view| (view.key, view.rank, view.payload.0))
+        .collect()
 }
 
 fn shed_to_python(shed: ShedVersion<PyObj, PyObj>) -> PyResult<ShedRow> {
@@ -335,6 +350,30 @@ mod tests {
             assert_eq!(refused(queue.call_method1("pull", ("1",)), py), "TypeError");
             let open = refused(queue.call_method1("pull", (0,)), py);
             assert_eq!(open, "_NativeRefusal: already_held");
+        });
+    }
+
+    #[test]
+    fn pulling_more_answers_in_rows_and_needs_an_open_held_set() {
+        Python::attach(|py| {
+            let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
+            let pull_more = |limit| {
+                let limit = py.eval(limit, None, None).expect("a limit");
+                queue.call_method1("pull_more", (limit,))
+            };
+            assert_eq!(refused(pull_more(c"None"), py), "RuntimeError");
+            queue.call_method1("pull", (1,)).expect("no hold");
+            assert_eq!(refused(pull_more(c"'1'"), py), "TypeError");
+            for (limit, expected) in [
+                (c"-10**100", "[]"),
+                (c"1", "[('b', 1, 'x')]"),
+                (c"10**100", "[('a', 1, 'x')]"),
+                (c"None", "[]"),
+            ] {
+                let rows = pull_more(limit).expect("an open hold");
+                assert_eq!(rows.to_string(), expected);
+            }
+            assert_eq!(queue.borrow().queue.held_records().len(), 3);
         });
     }
 

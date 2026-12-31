@@ -31,6 +31,27 @@ def test_pull_and_defer_example() -> None:
         q.publish("b", rank=3, payload="b3")
 
 
+def test_pull_more_example() -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    for i, key in enumerate(["a", "b", "c"]):
+        q.publish(key, rank=1, payload=f"v{i}")
+
+    held = q.pull(limit=1)
+    it = iter(held)
+    more = held.pull(limit=1)
+    assert [r.key for r in more] == ["b"]
+    assert [r.key for r in it] == ["a"]  # loop started before pull() excludes "b"
+    assert list(held)[1] is more[0]  # same HeldRecord identity
+    assert held.pull(limit=0) == [] and held.pull(limit=-1) == []
+    assert [r.key for r in held.pull()] == ["c"]
+    assert held.pull() == []  # nothing queued returns empty list, does not raise
+    held.release()
+    for ended in (held, rq.RecordQueue[str]().pull()):
+        with pytest.raises(rq.HeldSetEnded) as refusal:
+            ended.pull()
+        assert refusal.value.args == ()
+
+
 def queue(*keys: str) -> rq.RecordQueue[str]:
     q: rq.RecordQueue[str] = rq.RecordQueue()
     for key in keys:

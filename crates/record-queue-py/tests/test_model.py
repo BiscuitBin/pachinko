@@ -27,13 +27,21 @@ class Pull:
 
 
 @dataclass(frozen=True)
+class PullMore:
+    """A pull into the held set that many pulls before the newest, wrapping round."""
+
+    back: int
+    limit: int | None
+
+
+@dataclass(frozen=True)
 class Release:
-    """A release of the held set that many pulls before the newest, wrapping round."""
+    """A release of a held set, counted in the same way."""
 
     back: int
 
 
-type Step = Publish | Pull | Release
+type Step = Publish | Pull | PullMore | Release
 type View = tuple[str, int, int, rq.Mark]
 
 
@@ -65,6 +73,10 @@ def only_rule(rules: dict[str, bool]) -> str:
     return rule
 
 
+def view(record: rq.HeldRecord[int]) -> View:
+    return record.key, record.rank, record.payload, record.mark
+
+
 class Model:
     """A queue, and what the rules say it stores."""
 
@@ -76,6 +88,10 @@ class Model:
 
     def open_set(self) -> Set | None:
         return next((held for held in self.sets if held.result is None), None)
+
+    def set(self, back: int) -> Set:
+        """Return the held set that many pulls before the newest."""
+        return self.sets[-1 - back % len(self.sets)]
 
     def in_order(self) -> list[tuple[str, Record]]:
         return sorted(self.records.items(), key=lambda item: (item[1].position, item[0]))
@@ -139,26 +155,20 @@ class Model:
             answer = self.queue.pull(limit)
         except rq.AlreadyHeld as refusal:
             answer = refusal.args
-        queued = [(key, record) for key, record in self.in_order() if record.held is None]
+        queued = any(record.held is None for record in self.records.values())
         is_open = self.open_set() is not None
         rule = only_rule(
             {
-                "PullOpensHeldSet": not is_open
-                and (limit is None or limit >= 1)
-                and len(queued) > 0,
+                "PullOpensHeldSet": not is_open and (limit is None or limit >= 1) and queued,
                 "PullFindsNothing": not is_open
-                and ((limit is not None and limit < 1) or len(queued) == 0),
+                and ((limit is not None and limit < 1) or not queued),
                 "RefusePullAlreadyHeld": is_open,
             }
         )
         match rule:
             case "PullOpensHeldSet":
                 assert isinstance(answer, rq.HeldSet)
-                views = []
-                for key, record in queued[:limit]:
-                    record.held = record.rank, record.payload
-                    views.append((key, *record.held, rq.Mark.UNSETTLED))
-                self.sets.append(Set(answer, list(answer), views, None))
+                self.sets.append(Set(answer, list(answer), self.hold(limit), None))
             case "PullFindsNothing":
                 assert isinstance(answer, rq.HeldSet)
                 self.sets.append(Set(answer, [], [], rq.Ended((), ())))
@@ -166,9 +176,40 @@ class Model:
                 assert answer == ()
         return rule
 
+    def hold(self, limit: int | None) -> list[View]:
+        """Hold the first queued records, and return their views in order."""
+        queued = [(key, record) for key, record in self.in_order() if record.held is None]
+        views = []
+        for key, record in queued if limit is None else queued[: max(limit, 0)]:
+            record.held = record.rank, record.payload
+            views.append((key, *record.held, rq.Mark.UNSETTLED))
+        return views
+
+    def pull_more(self, back: int, limit: int | None) -> str:
+        """Pull into a held set, check the answer, and return the rule that fired."""
+        held = self.set(back)
+        try:
+            answer = held.handle.pull(limit)
+        except rq.HeldSetEnded as refusal:
+            answer = refusal.args
+        rule = only_rule(
+            {"PyPullMore": held.result is None, "RefusePullMoreEnded": held.result is not None}
+        )
+        if rule == "RefusePullMoreEnded":
+            assert answer == ()
+            return rule
+        assert isinstance(answer, list)
+        assert [view(record) for record in answer] == self.hold(limit)
+        # Every held record is in this set, and stands by its position, whichever pull held it.
+        records = {record.key: record for record in [*held.records, *answer]}
+        in_order = [(key, record.held) for key, record in self.in_order() if record.held]
+        held.records = [records[key] for key, _ in in_order]
+        held.views = [(key, *version, rq.Mark.UNSETTLED) for key, version in in_order]
+        return rule
+
     def release(self, back: int) -> str:
         """Release a held set, check the answer, and return the rule that fired."""
-        held = self.sets[-1 - back % len(self.sets)]
+        held = self.set(back)
         answer = held.handle.release()
         rule = only_rule(
             {
@@ -198,8 +239,7 @@ class Model:
         open_set = self.open_set()
         assert self.queue.held is (open_set and open_set.handle)
         for held in self.sets:
-            shown = [(each.key, each.rank, each.payload, each.mark) for each in held.records]
-            assert shown == held.views
+            assert [view(record) for record in held.records] == held.views
             is_open = held.result is None
             inside = held.records if is_open else []
             assert (len(held.handle), bool(held.handle)) == (len(inside), is_open)
@@ -232,6 +272,8 @@ def run(steps: list[Step]) -> list[str]:
                 fired.append(model.publish(key, rank, payload))
             case Pull(limit):
                 fired.append(model.pull(limit))
+            case PullMore(back, limit):
+                fired.append(model.pull_more(back, limit))
             case Release(back):
                 fired.append(model.release(back))
         model.check()
@@ -261,11 +303,19 @@ def test_every_rule_fires() -> None:
         (Publish("a", 2), "RefusePublishEqualRank"),
         (Publish("a", 3), "Supersede"),
         (Publish("", 1), "Supersede"),
+        (PullMore(1, None), "RefusePullMoreEnded"),
+        (PullMore(0, -1), "PyPullMore"),
+        (PullMore(0, 1), "PyPullMore"),
+        (Pull(None), "RefusePullAlreadyHeld"),
         (Release(1), "ReleaseEndedHeldSet"),
         (Release(0), "ReleaseOpenHeldSet"),
         (Release(0), "ReleaseEndedHeldSet"),
-        (Pull(None), "PullOpensHeldSet"),
+        (PullMore(0, None), "RefusePullMoreEnded"),
+        (Pull(1), "PullOpensHeldSet"),
         (Release(1), "ReleaseEndedHeldSet"),
+        (PullMore(1, None), "RefusePullMoreEnded"),
+        (PullMore(0, 10**100), "PyPullMore"),
+        (PullMore(0, None), "PyPullMore"),
         # Three versions shed at once, and by position they are not in key order.
         (Publish("", 5), "DeferBehindHeldVersion"),
         (Publish("e\u0301", 5), "DeferBehindHeldVersion"),
@@ -277,8 +327,11 @@ def test_every_rule_fires() -> None:
 
 PUBLISHES = st.builds(Publish, st.sampled_from(KEYS), st.sampled_from(RANKS))
 PULLS = st.builds(Pull, st.sampled_from(LIMITS))
+PULL_MORES = st.builds(PullMore, st.integers(0, 2), st.sampled_from(LIMITS))
 RELEASES = st.builds(Release, st.integers(0, 2))
-STEPS = st.sampled_from([PUBLISHES] * 6 + [PULLS, RELEASES]).flatmap(lambda steps: steps)
+STEPS = st.sampled_from([PUBLISHES] * 6 + [PULLS, PULL_MORES, RELEASES]).flatmap(
+    lambda steps: steps
+)
 
 
 # Without a minimum size most sequences are too short to release a set that sheds something.
