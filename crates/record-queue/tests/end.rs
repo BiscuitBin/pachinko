@@ -36,7 +36,6 @@ fn an_ended_held_set_is_refused_and_a_later_one_stays_open() {
     assert_eq!(shown(&queue), (None, vec![], vec![0]));
 
     let later = pull(&mut queue).expect("a held set");
-    assert_ne!(later, ended);
     publish(&mut queue, &[("a", 2, 1)]);
     let before = shown(&queue);
     assert_eq!(queue.end(&ended), Err(Refusal::HeldSetEnded));

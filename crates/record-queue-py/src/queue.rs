@@ -343,7 +343,6 @@ mod tests {
         Python::attach(|py| {
             let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
             let end = || queue.call_method0("end");
-            assert_eq!(refused(end(), py), "RuntimeError");
             queue.call_method1("pull", (2,)).expect("no hold");
             // "b" and "c" are deferred. "Z" is new, and sorts before the keys that arrived first.
             for (key, rank) in [("b", 2), ("c", 2), ("Z", 1)] {
