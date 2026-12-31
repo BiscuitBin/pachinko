@@ -27,30 +27,33 @@ verify one release delivering both dead letters and superseded versions in core 
 `on_shed`, verify the complete exception hierarchy, and reconcile every obligation in
 `crates/record-queue-py/specs/record-queue-py.allium`.
 
-A Python caller can run this example (turn it into a `pytest` test):
+A Python caller can run this example (turn it into a `pytest` test; also serves as the
+interleaved mixed-reason delivery test):
 
 ```python
+import pytest
 import record_queue as rq
 
 seen: list[rq.Shed[str]] = []
 q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=seen.append)
 q.publish("a", rank=1, payload="a1")
 q.publish("b", rank=1, payload="b1")
+q.publish("c", rank=1, payload="c1")
 
-try:
-    with q.pull(limit=2) as held:
-        first, second = list(held)
-        first.nack(note="bad")
-        q.publish("b", rank=2, payload="b2")  # deferred behind unsettled b@1
-        raise ValueError("boom")
-except ValueError:
-    pass
+boom = ValueError("boom")
+with pytest.raises(ValueError) as exc_info, q.pull(limit=3) as held:
+    q.publish("a", rank=2, payload="a2")  # unsettled deferred -> SUPERSEDED
+    held.nack("b", note="bad")  # NACKED
+    q.publish("c", rank=2, payload="c2")  # unsettled deferred -> SUPERSEDED
+    raise boom
+assert exc_info.value is boom
 
 assert seen == [
-    rq.Shed("a", 1, "a1", rq.ShedReason.NACKED, "bad"),
-    rq.Shed("b", 1, "b1", rq.ShedReason.SUPERSEDED, None),
+    rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None),
+    rq.Shed("b", 1, "b1", rq.ShedReason.NACKED, "bad"),
+    rq.Shed("c", 1, "c1", rq.ShedReason.SUPERSEDED, None),
 ]
-assert held.ended == rq.Ended(dead_letters=(seen[0],), superseded=(seen[1],))
+assert held.ended == rq.Ended(dead_letters=(seen[1],), superseded=(seen[0], seen[2]))
 ```
 
 ## Non-goals
@@ -88,17 +91,6 @@ When an open hold ends with `on_shed` set and non-empty `shed_list`, commit the 
 | `null` / `returned` | `BaseException` stop (`waiting` tail skipped) | `DeliveryStoppedNoBlockError` | Propagate `stop_error`; stop note iff `failed` non-empty (none if empty) |
 | `raised_error` / `raised_stop` | `BaseException` stop (`waiting` tail skipped) | `DeliveryStoppedWithBlockError` | Chain `stop_error` over `block_error` (`__context__`); stop note iff `failed` non-empty (none if empty) |
 
-### Full-spec closure (`ExceptionHierarchy` and cross-lane integration)
-
-- Verify the full 10-class exception tree (`ExceptionHierarchy`): `RecordQueueError(Exception)`,
-  `Refusal(RecordQueueError)` with subclasses `RankOutOfRange`, `EqualRank`, `AlreadyHeld`,
-  `HeldSetEnded`, `RecordNotHeld`, `MarkConflict`, `HeldSetOpen` (none having built-in
-  parents beyond `Exception`), `OnShedFailed(RecordQueueError)` (neither `Refusal` nor
-  `ExceptionGroup`), and `UnicodeEncodeError` outside `RecordQueueError`.
-- Test one release that sheds **both** `NACKED` dead letters and `SUPERSEDED` unsettled
-  versions, confirming `on_shed` receives all of them in core `(position, key)` order while
-  `held.ended` partitions them into `dead_letters` and `superseded`.
-
 ## Specification constructs
 
 - **`record-queue`:** none (Python layer only).
@@ -113,34 +105,40 @@ When an open hold ends with `on_shed` set and non-empty `shed_list`, commit the 
 
 ### Hand-written tests (`docs/reference/testing.md`)
 
-- Every row of the seven-row outcome table above, checking exact exception type,
-  `__cause__`, `__context__`, `__notes__` presence and absence (no note when `failed` is
-  empty), skipped waiting tail on callback stop, and `held.ended` completeness.
+- Every row of the seven-row outcome table above, checking exact exception type and
+  identity, `__cause__`, `__context__`, notes added by the call (none added when `failed`
+  is empty), skipped waiting tail on callback stop, and `held.ended` completeness.
+- Open hold with no delivery (`OnCoreEndedWithoutCallback`): nonempty shed with
+  `on_shed=None`, and empty shed with an `on_shed` spy, asserting the hold ends and any
+  block exception propagates by identity.
 - Hold already released inside `with`: clean exit, `Exception`, and `BaseException`, none
   re-invoking `_native.end` or `on_shed`.
 - Empty pull inside `with`: clean exit and error exit.
-- One release shedding both `NACKED` dead letters and `SUPERSEDED` versions delivers all of
-  them to `on_shed` in core `(position, key)` order while `held.ended` partitions them.
 - Full 10-class `ExceptionHierarchy` MRO check (no built-in parents beyond `Exception`,
   `OnShedFailed` neither `Refusal` nor `ExceptionGroup`, `UnicodeEncodeError` outside
   `RecordQueueError`).
-- Completed Hypothesis stateful model covering `with`-block exits (`returned`,
-  `raised_error`, `raised_stop`), failing under the fixed seed unless all seven `CallResult`
-  outcomes and already-ended `with` exits are reached.
+- Extend the Hypothesis stateful model with `with`-block exits (`returned`, `raised_error`,
+  `raised_stop`). Run the outcome table and the other cases above as explicit traces through
+  the same model assertions as the bounded fixed-seed runs. No generated run has to reach
+  every outcome.
 
 ## Working from the specifications
 
-Use `allium` to read `crates/record-queue-py/specs/record-queue-py.allium`, `propagate` with
-`just plan-spec record-queue-py` reconciling the **entire** Python specification
-(`0 uncovered`), and `weed` at the end. Stop and ask the maintainer if a spec looks wrong or
-silent. Put Python tests in `crates/record-queue-py/tests/`.
+Use `allium` to read `crates/record-queue-py/specs/record-queue-py.allium`, `propagate`
+with `just plan-spec record-queue-py` on this ticket's constructs—then check against
+`just plan-spec record-queue-py` that `T93`–`T99` together cover the whole Python
+specification without missing any construct—and run `weed` over `record-queue-py`. Record
+`N obligations, M covered, K uncovered` with a one-line reason for each uncovered item
+(only valid reasons: guard restates an invariant, or surface names no actor). Stop and ask
+the maintainer if a spec looks wrong or silent. Put Python tests in
+`crates/record-queue-py/tests/`.
 
 ## Files touched
 
 | File | Change |
 | --- | --- |
 | `crates/record-queue-py/python/record_queue/*.py` | `HeldSet.__enter__`, `HeldSet.__exit__`, block-error delivery outcomes |
-| `crates/record-queue-py/tests/*.py` | pytest matrix, Goal example, mixed-shed, `ExceptionHierarchy`, and Hypothesis model tests |
+| `crates/record-queue-py/tests/*.py` | pytest matrix, Goal example, `ExceptionHierarchy`, and Hypothesis model tests |
 | `CHANGELOG.md` | record T99 additions under `record-queue-py` |
 
 ## Steps
@@ -148,48 +146,31 @@ silent. Put Python tests in `crates/record-queue-py/tests/`.
 1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline `just check`).
 2. Implement `HeldSet.__enter__`, `HeldSet.__exit__`, and the four block-error delivery
    outcomes in `crates/record-queue-py/python/record_queue/`.
-3. Add tests covering every row of the outcome matrix, already-released and empty-pull
-   `with` blocks, mixed dead-letter + superseded delivery, full `ExceptionHierarchy`, the
-   Goal example, and the completed Hypothesis stateful model.
-4. Reconcile **every** obligation in `just plan-spec record-queue-py` (`propagate`), run
-   `weed`, and update `CHANGELOG.md`.
+3. Add tests covering every row of the outcome matrix, open-hold no-delivery paths,
+   already-released and empty-pull `with` blocks, full `ExceptionHierarchy`, the Goal
+   example, and the extended Hypothesis model.
+4. Reconcile this ticket's obligations (`propagate`), confirm `T93`–`T99` cover the entire
+   `record-queue-py` specification, run `weed` on `record-queue-py`, and update
+   `CHANGELOG.md`.
 5. Run `just check`, then run the §14 review checkpoint before asking to push.
 
 ## Acceptance criteria
 
-- `just check` passes with a clean worktree (and no Rust files changed).
-- Hand-back notes record `N obligations, M covered, 0 uncovered` for the **entire**
-  `record-queue-py` specification.
-- Passing tests for the Goal example, all seven `CallResult` rows, already-released and
-  empty-pull `with` blocks, mixed dead-letter and superseded `on_shed` ordering, the full
-  10-class `ExceptionHierarchy`, and the Hypothesis stateful model reaching every outcome.
+- `just check` passes with a clean worktree (and no Rust files changed), and all Goal,
+  hand-written, and model tests above pass.
+- Hand-back notes record `N obligations, M covered, K uncovered` (with valid reasons for
+  any uncovered item) for the complete `record-queue-py` specification (across `T93`–`T99`),
+  plus `weed` clean on `record-queue-py`.
 
 ## Review
 
-One checkpoint after `just check` is green and before asking to push
-(`.scratch/tickets/CONVENTIONS.md` §14). Save the diff to `ai_tmp/review/T99-1/diff.patch`,
-write prompts giving reviewers this ticket, `.scratch/tickets/CONVENTIONS.md`, and the diff
-file (tell Neon to read files only and run no shell commands), then run in parallel:
-
-```sh
-prompt_conformance=$(cat ai_tmp/review/T99-1/prompt-conformance.md)
-prompt_breakage=$(cat ai_tmp/review/T99-1/prompt-breakage.md)
-codex exec -m gpt-6.2-sol -s read-only -C "$PWD" \
-  -o ai_tmp/review/T99-1/findings-conformance.md "$prompt_conformance" < /dev/null \
-  2> ai_tmp/review/T99-1/log-conformance.txt
-agy --model gemini-4-neon-high --mode plan \
-  -p "$prompt_breakage" < /dev/null \
-  > ai_tmp/review/T99-1/findings-breakage.md \
-  2> ai_tmp/review/T99-1/log-breakage.txt
-```
-
-Sol takes `conformance`; Neon takes `breakage`. An empty findings file is a failed review,
-not a clean one; a reviewer that fails leaves its reason in its `log-*.txt` file.
+One checkpoint after `just check` is green and before asking to push: Sol takes
+`conformance` and Neon takes `breakage`, with outputs under `ai_tmp/review/T99-1/`. Follow
+the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Verification
 
-- `just py-lint && just py-typecheck && just py-test`
-- `just check`
+`just py-lint && just py-typecheck && just py-test`, then `just check`.
 
 ## Hand-back notes
 

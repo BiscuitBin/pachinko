@@ -64,16 +64,12 @@ assert [(r.key, r.rank) for r in q.pull()] == [("c", 1), ("a", 2)]
 
 ### Rust core (`crates/record-queue`)
 
-- Add `Mark::Acked`, `Mark::Nacked`, `ShedReason::Nacked`, `Refusal::RecordNotHeld`, and
-  `Refusal::MarkConflict`.
-- Store `nack_note: Option<N>` on held `Record`s (removing `PhantomData<N>` from
-  `RecordQueue`).
-- Add `ack(&mut self, held_set: &HeldSet, key: &str) -> Result<(), Refusal>` and
-  `nack(&mut self, held_set: &HeldSet, key: &str, note: Option<N>) -> Result<(), Refusal>`.
-- Refusal order for both `ack` and `nack`: `WrongQueue` (`!Arc::ptr_eq`) first, then
-  `HeldSetEnded`, then `RecordNotHeld`, then `MarkConflict`. Refusals change nothing.
-- Repeating the same mark succeeds and changes nothing; a repeated `nack` keeps the first
-  note, **also when that first note was `None`**.
+- Add `Mark::Acked`, `Mark::Nacked`, `ShedReason::Nacked`, `Refusal::RecordNotHeld`,
+  `Refusal::MarkConflict`, `ack(&mut self, held_set: &HeldSet, key: &str) -> Result<(), Refusal>`,
+  and `nack(&mut self, held_set: &HeldSet, key: &str, note: Option<N>) -> Result<(), Refusal>`.
+  Store `nack_note: Option<N>` on held records and remove `PhantomData<N>`.
+- Check `WrongQueue` (`!Arc::ptr_eq`) before `HeldSetEnded`, then `RecordNotHeld` or
+  `MarkConflict`. A repeated `nack` keeps the first note, **also when it was `None`**.
 - Complete all six `Freed` endings in `end()` (in `(position, key)` order):
 
 | Mark | Newer waits? | Rule | Held version | Remaining in queue |
@@ -91,29 +87,30 @@ assert [(r.key, r.rank) for r in q.pull()] == [("c", 1), ("a", 2)]
 
 ### Python layer (`crates/record-queue-py`)
 
-- Expose `_NativeQueue.ack` and `_NativeQueue.nack` in `_native`, walk `notes()` inside
-  `_NativeQueue::__traverse__`, and add Rust unit tests in `crates/record-queue-py/src/` to
-  keep `just coverage` at or above 90%.
+- Expose `_NativeQueue.ack(key)` and `_NativeQueue.nack(key, note)` (no handle argument;
+  ask the core for `open_held_set()`, raising `RuntimeError` if `None`), extend
+  `_NativeQueue.end()`'s flat shed list with the `"nacked"` reason tag, walk `notes()`
+  inside `_NativeQueue::__traverse__` without cloning, and add Rust unit tests in
+  `crates/record-queue-py/src/` for reachable conversions and any gap needed to hold the
+  workspace 90% coverage floor across `crates/*/src/**`.
 - Add `Mark.ACKED`, `Mark.NACKED`, `ShedReason.NACKED`, `RecordNotHeld(Refusal)`, and
   `MarkConflict(Refusal)` (no built-in parents beyond `Exception`).
 - Add `HeldSet.ack(key: str) -> None`, `HeldSet.nack(key: str, *, note: object = None) -> None`,
-  `HeldRecord.ack() -> None`, and `HeldRecord.nack(*, note: object = None) -> None`
-  (keyword-only `note` follows `crates/record-queue-py/prototype/sketch.py` on branch
-  `prototype/record-queue-py`).
+  `HeldRecord.ack() -> None`, and `HeldRecord.nack(*, note: object = None) -> None`.
 - Python refusal order for `ack` and `nack`: check non-`str` (`TypeError`), then ended hold
   (including empty pulls and lone-surrogate keys on an ended hold -> `HeldSetEnded`), then
   lone-surrogate `str` while open (`RecordNotHeld`), then delegate to `_native`
-  (`RecordNotHeld` then `MarkConflict`).
-- `OnCoreMarked` updates the live `HeldRecord.mark` on all views for that key while open;
+  (`RecordNotHeld` or `MarkConflict`).
+- `OnCoreMarked` updates that key's single canonical `HeldRecord.mark` in place while open;
   after release, retained `HeldRecord`s keep their final `.mark` and `.ack()`/`.nack()`
   raise `HeldSetEnded`.
 
 ## Specification constructs
 
 - **`record-queue`:** `Record.nack_note`, `Record.OnlyNackedHasNackNote`, `AckMarksRecord`,
-  `AckRepeats`, `RefuseAckEnded`, `RefuseAckWrongQueue` (from `T94`), `RefuseAckNotHeld`,
+  `AckRepeats`, `RefuseAckEnded`, `RefuseAckWrongQueue` (from `T95`), `RefuseAckNotHeld`,
   `RefuseAckMarkConflict`, `NackMarksRecord`, `NackRepeats`, `RefuseNackEnded`,
-  `RefuseNackWrongQueue` (from `T94`), `RefuseNackNotHeld`, `RefuseNackMarkConflict`,
+  `RefuseNackWrongQueue` (from `T95`), `RefuseNackNotHeld`, `RefuseNackMarkConflict`,
   `ConsumeAckedRecord`, `ConsumeAckedVersionQueueDeferred`, `DeadLetterNackedRecord`,
   `DeadLetterNackedVersionQueueDeferred`, `EveryShedVersionReturned`.
 - **`record-queue-py`:** `PyAck`, `RefuseAckEnded`, `RefuseAckBrokenKey`, `PyNack`,
@@ -121,30 +118,37 @@ assert [(r.key, r.rank) for r in q.pull()] == [("c", 1), ("a", 2)]
 
 ### Hand-written tests (`docs/reference/testing.md`)
 
-- Rust refusal order for `ack` and `nack`: `WrongQueue` > `HeldSetEnded` > `RecordNotHeld`
-  > `MarkConflict`, with no refusal mutating either queue.
-- Python refusal order for `ack` and `nack`: non-`str` raises `TypeError`; on an ended hold
-  (including lone-surrogate keys), `HeldSetEnded` wins; while open, lone-surrogate keys
-  raise `RecordNotHeld`, ahead of `MarkConflict`.
+- Competing refusal pairs in Rust (`WrongQueue` > `HeldSetEnded`; `HeldSetEnded` >
+  `RecordNotHeld` or `MarkConflict`, using matching generations, foreign ended handles, and
+  an owned ended handle under a newer hold) and Python (non-`str` raises `TypeError`;
+  `HeldSetEnded` beats lone-surrogate `RecordNotHeld` and `MarkConflict`). Use a queued-but-
+  unheld key for `RecordNotHeld`, and test both conflict directions (`ack` after `nack` and
+  `nack` after `ack`); no refusal mutates state.
 - Repeated `nack` keeps the first note, also when that first note was `None`.
 - All six hold-end outcomes, including deferred position movement (`acked` and `nacked`
-  move deferred versions to `deferred_position`; `unsettled` keeps the old `position`).
+  move deferred versions to `deferred_position`; `unsettled` keeps the old `position`). In
+  the two marked deferred rows, publish the newer version **after** the mark so dropping a
+  post-mark deferral cannot pass.
 - Retest `T95`'s `NothingLostWhileHeld` and `EndReportsShedInOrder` with `acked` and
   `nacked` records, proving "whatever the mark" and mixed `nacked`/`superseded` ordering in
   `(position, key)` order (including ties at equal arrival and falling arrivals in Rust).
+- `HeldRecord` identity: marking via `held.ack(key)` / `held.nack(key)` updates the same
+  `HeldRecord` object returned by `iter(held)` and `held.pull()`.
 - Garbage collection: `gc.collect()` collects a queue whose `nack` note references the
   queue.
-- Extended `proptest` and `hypothesis` models covering `ack` and `nack`, failing under the
-  fixed seed unless all six endings and every ack/nack refusal are reached.
+- Extend the Rust and Python `requires`-based models with `ack` and `nack`, running bounded
+  fixed-seed generated traces plus explicit witness cases through the same assertions.
 
 ## Working from the specifications
 
-Use `allium` to read both specs, `propagate` with `just plan-spec record-queue` (reconciling
-the **entire** core specification, `0 uncovered`) and `just plan-spec record-queue-py`
-(limited to this ticket's constructs), and `weed` at the end. Stop and ask the maintainer if
-a spec looks wrong or silent. Put Rust unit tests in the module they test (decision 0009),
-Rust integration tests in `crates/record-queue/tests/`, and Python tests in
-`crates/record-queue-py/tests/`.
+Use `allium` to read both specs, `propagate` with `just plan-spec` on this ticket's
+constructs—then check against `just plan-spec record-queue` that `T93`–`T97` together cover
+the whole core specification without missing any construct—and run `weed` over
+`record-queue`. Record `N obligations, M covered, K uncovered` with a one-line reason for
+each uncovered item (only valid reasons: guard restates an invariant, or surface names no
+actor). Stop and ask the maintainer if a spec looks wrong or silent. Put Rust unit tests in
+the module they test (decision 0009), Rust integration tests in
+`crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tests/`.
 
 ## Files touched
 
@@ -152,7 +156,7 @@ Rust integration tests in `crates/record-queue/tests/`, and Python tests in
 | --- | --- |
 | `crates/record-queue/src/lib.rs`, `crates/record-queue/src/*.rs` | `ack`, `nack`, 6-way `end`, `notes`, unit & proptest tests |
 | `crates/record-queue/tests/` | Rust black-box integration tests |
-| `crates/record-queue-py/src/lib.rs`, `crates/record-queue-py/src/*.rs` | `_native` `ack`/`nack`, `__traverse__` notes, Rust unit tests |
+| `crates/record-queue-py/src/lib.rs`, `crates/record-queue-py/src/*.rs` | `_native` `ack`/`nack`, `"nacked"` in `end`, `__traverse__` notes, Rust unit tests |
 | `crates/record-queue-py/python/record_queue/__init__.py` | export `RecordNotHeld`, `MarkConflict` |
 | `crates/record-queue-py/python/record_queue/_native.pyi` | stubs for `_native` `ack`/`nack` |
 | `crates/record-queue-py/python/record_queue/*.py` | `ack`, `nack`, shortcuts, new enum variants and exceptions |
@@ -163,50 +167,29 @@ Rust integration tests in `crates/record-queue/tests/`, and Python tests in
 
 1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline `just check`).
 2. Implement `ack`, `nack`, all six `end()` fates, and `notes()` in `crates/record-queue`.
-3. Expose `ack`/`nack` and `notes()` traversal in `_native`, implement Python `ack`/`nack`,
-   shortcuts, and exceptions, and add all unit, integration, GC, example, and model tests.
-4. Reconcile **every** obligation in `just plan-spec record-queue` (full core spec) and this
-   ticket's constructs in `just plan-spec record-queue-py` (`propagate`), run `weed`, and
-   update `CHANGELOG.md`.
+3. Expose `ack`/`nack`, `"nacked"` in `end()`, and `notes()` traversal in `_native`,
+   implement Python `ack`/`nack`, shortcuts, and exceptions, and add all tests.
+4. Reconcile this ticket's obligations (`propagate`), confirm `T93`–`T97` cover the entire
+   `record-queue` specification, run `weed` on `record-queue`, and update `CHANGELOG.md`.
 5. Run `just check`, then run the §14 review checkpoint before asking to push.
 
 ## Acceptance criteria
 
-- `just check` passes with a clean worktree.
-- Hand-back notes record `N obligations, M covered, 0 uncovered` for the **entire**
-  `record-queue` specification and for this ticket's constructs in `record-queue-py`.
-- Passing Goal example, all six hold-end cases, retested `NothingLostWhileHeld` and
-  `EndReportsShedInOrder` across all marks, refusal-order tests, nack-note GC cycle test,
-  and stateful models reaching all six endings and every refusal.
+- `just check` passes with a clean worktree, and all Goal, hand-written, and model tests
+  above pass.
+- Hand-back notes record `N obligations, M covered, K uncovered` (with valid reasons for
+  any uncovered item) for the complete `record-queue` specification (across `T93`–`T97`)
+  and for this ticket's constructs in `record-queue-py`, plus `weed` clean on `record-queue`.
 
 ## Review
 
-One checkpoint after `just check` is green and before asking to push
-(`.scratch/tickets/CONVENTIONS.md` §14). Save the diff to `ai_tmp/review/T97-1/diff.patch`,
-write prompts giving reviewers this ticket, `.scratch/tickets/CONVENTIONS.md`, and the diff
-file (tell Neon to read files only and run no shell commands), then run in parallel:
-
-```sh
-prompt_conformance=$(cat ai_tmp/review/T97-1/prompt-conformance.md)
-prompt_breakage=$(cat ai_tmp/review/T97-1/prompt-breakage.md)
-codex exec -m gpt-6.2-sol -s read-only -C "$PWD" \
-  -o ai_tmp/review/T97-1/findings-conformance.md "$prompt_conformance" < /dev/null \
-  2> ai_tmp/review/T97-1/log-conformance.txt
-agy --model gemini-4-neon-high --mode plan \
-  -p "$prompt_breakage" < /dev/null \
-  > ai_tmp/review/T97-1/findings-breakage.md \
-  2> ai_tmp/review/T97-1/log-breakage.txt
-```
-
-Sol takes `conformance`; Neon takes `breakage`. An empty findings file is a failed review,
-not a clean one; a reviewer that fails leaves its reason in its `log-*.txt` file.
+One checkpoint after `just check` is green and before asking to push: Sol takes
+`conformance` and Neon takes `breakage`, with outputs under `ai_tmp/review/T97-1/`. Follow
+the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Verification
 
-- `just test`
-- `just public-api`
-- `just py-lint && just py-typecheck && just py-test`
-- `just check`
+`just test`, `just public-api`, `just py-lint && just py-typecheck && just py-test`, then `just check`.
 
 ## Hand-back notes
 

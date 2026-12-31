@@ -54,3 +54,29 @@ not the author's reasoning.
 - **Rounds and record.** Run a second round only if a high-severity finding was valid, and
   never a third. Record the harness, model, `ai_tmp/review/<id>-<n>/verdicts.md` path,
   findings, verdicts and reasons in the hand-back notes.
+- **Running Sol and Neon in parallel.** When a ticket names Sol and Neon as its reviewers,
+  save the diff to `ai_tmp/review/<id>-<n>/diff.patch` and write `prompt-conformance.md`
+  and `prompt-breakage.md` giving the ticket, this document and the diff file (tell Neon to
+  read files only and run no shell commands). Set `dir` to `ai_tmp/review/<id>-<n>` and run
+  both at once:
+
+  ```sh
+  dir="ai_tmp/review/T93-1" # replace with <id>-<n>
+  prompt_conformance=$(cat "$dir/prompt-conformance.md")
+  prompt_breakage=$(cat "$dir/prompt-breakage.md")
+  codex exec -m gpt-6.2-sol -s read-only -C "$PWD" \
+    -o "$dir/findings-conformance.md" "$prompt_conformance" < /dev/null \
+    2> "$dir/log-conformance.txt" &
+  pid_sol=$!
+  agy --model gemini-4-neon-high --mode plan \
+    -p "$prompt_breakage" < /dev/null \
+    > "$dir/findings-breakage.md" \
+    2> "$dir/log-breakage.txt" &
+  pid_neon=$!
+  rc_sol=0; wait "$pid_sol" || rc_sol=$?
+  rc_neon=0; wait "$pid_neon" || rc_neon=$?
+  printf 'exit: conformance=%s breakage=%s\n' "$rc_sol" "$rc_neon"
+  ```
+
+  An empty findings file is a failed review, not a clean one; a reviewer that fails leaves
+  its reason in its `log-*.txt` file. Record the same commit for both reviews.

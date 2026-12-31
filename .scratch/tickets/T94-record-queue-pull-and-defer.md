@@ -15,16 +15,13 @@ estimated_size: M
 `T93` implemented queue creation, publishing onto queued records, and membership checks.
 `crates/record-queue/specs/record-queue.allium` and
 `crates/record-queue-py/specs/record-queue-py.allium` govern holding records and deferring
-newer publishes while a key is held. On 2026-12-31 the maintainer decided that passing a
-`HeldSet` handle to a different Rust `RecordQueue` must be refused by a specification rule
-rather than as `HeldSetEnded` (proposed name: `wrong_queue`, `Refusal::WrongQueue`), added
-in the first ticket whose Rust API takes a handle—this ticket. Follow
+newer publishes while a key is held. No operation in this ticket takes a `HeldSet` handle
+yet; the `wrong_queue` specification edit lands in `T95` alongside `end`. Follow
 `.scratch/tickets/CONVENTIONS.md`.
 
 ## Goal
 
-Add the `wrong_queue` rule to both specifications for all core held-set operations, then
-implement pulling queued records into a `HeldSet`, inspecting `HeldRecord` views and
+Implement pulling queued records into a `HeldSet`, inspecting `HeldRecord` views and
 `queue.held`, empty pulls, and publishing onto held or deferred keys. No `release` or `end`
 method exists yet: a queue with an open hold intentionally stays open until `T95` adds
 release, so do not add a temporary release.
@@ -62,29 +59,6 @@ assert rec.rank == 1 and rec.payload == "b1"  # held view unchanged
 
 ## Design decisions and constraints
 
-### Specification edit (commit 1)
-
-- On 2026-12-31 the maintainer decided that passing a handle from another queue needs an
-  explicit rule in the core specification first, and doubted `HeldSetEnded`.
-- This ticket chooses the name `wrong_queue` (`Refusal::WrongQueue`), checked first before
-  `held_set_ended`, changing nothing on either queue.
-- In `crates/record-queue/specs/record-queue.allium`, add `wrong_queue` to `enum Refusal`,
-  update the four held-set triggers (`PullMore`, `Ack`, `Nack`, `End`) to take the target
-  `queue` alongside `held_set` (so `held_set.queue != queue` is expressible), guard their
-  existing rules with `held_set.queue = queue`, check the comment above the `Ack`/`Nack`
-  "not held" rules saying `record.held_set != held_set` can never happen so it stays true
-  under the new guards, add the four refusing rules (`RefusePullMoreWrongQueue`,
-  `RefuseAckWrongQueue`, `RefuseNackWrongQueue`, `RefuseEndWrongQueue`), and state on
-  `HeldSetAccess` that reading a held set through a queue it does not belong to is also
-  refused as `wrong_queue`.
-- Scope note for reviewers: those four trigger rules land in the specification here, while
-  their code and tests land in `T95` (`End`), `T96` (`PullMore`), and `T97` (`Ack`, `Nack`);
-  their `plan-spec` obligations belong to `T95`–`T97`, not `T94`.
-- In `crates/record-queue-py/specs/record-queue-py.allium`, update delegated calls to those
-  four core triggers to pass `held_set.queue.inner`, and note in `ExceptionHierarchy` that
-  `core/Refusal.wrong_queue` is unreachable in Python (because a Python `HeldSet` owns its
-  queue) and has no Python exception class. Use the `tend` skill.
-
 ### Rust core (`crates/record-queue`)
 
 - Add `HeldSet` (owned handle with no lifetime parameter: carries `token: Arc<()>` and
@@ -93,48 +67,49 @@ assert rec.rank == 1 and rec.payload == "b1"  # held view unchanged
   `Arc::ptr_eq(&self.token, &other.token) && self.generation == other.generation`—never
   `#[derive(PartialEq, Eq)]`, because `Arc<()>` compares its `()` contents and makes
   handles from two different queues equal when their generations match.
-- Add `HeldView<P>`, `#[non_exhaustive] pub enum Mark { Unsettled }`, and
-  `#[non_exhaustive] pub enum PullOutcome<P> { Held { held_set: HeldSet, records: Vec<HeldView<P>> }, NothingHeld }`.
-- Add `Refusal::AlreadyHeld` and `Refusal::WrongQueue` to `Refusal`.
+- `pull` returns the handle and `open_held_set` returns it again, because the
+  specification's `Held` answer names the held set and `QueueAccess` relates the queue to
+  its open one. `T95` to `T97` take it as an argument. Returning it now keeps `pull`'s
+  signature the same in `T95`.
+- Add `HeldView<P>`, `#[non_exhaustive] pub enum Mark { Unsettled }`,
+  `#[non_exhaustive] pub enum PullOutcome<P> { Held { held_set: HeldSet, records: Vec<HeldView<P>> }, NothingHeld }`,
+  and `Refusal::AlreadyHeld`.
 - Add `pull(&mut self, limit: Option<i64>) -> Result<PullOutcome<P>, Refusal>` (`P: Clone`),
   `open_held_set(&self) -> Option<HeldSet>`, and
-  `held_records(&self, held_set: &HeldSet) -> Result<Vec<HeldView<P>>, Refusal>` (`P: Clone`).
-  Following `HeldSetAccess` (updated in commit 1), `held_records` checks `Arc::ptr_eq` and
-  returns `Err(Refusal::WrongQueue)` for a handle from another queue.
-- `RecordQueue::clone` mints a fresh `Arc<()>` token for the clone and rebinds to it
-  everything in the clone that names the open hold: its open `HeldSet` (if any), and each
-  held record's reference to that set where records store one (`HeldBelongsToQueue`). So
-  handles from the original queue are refused with `Refusal::WrongQueue` on the clone,
-  while the handle from `cloned.open_held_set()` works for every operation on the clone.
+  `held_records(&self) -> Vec<HeldView<P>>` (`P: Clone`). `held_records(&self)` lists the
+  queue's held records in `(position, key)` order. It serves both `RecordQueue.held_records`
+  and the records that `HeldSetAccess` exposes: at most one held set is open
+  (`AtMostOneOpenHeldSet`), every held record belongs to it (`HeldBelongsToOpenSet`), and an
+  ended set has none (`EndedHasNoHeldRecords`).
+- Records store no handle field (`AtMostOneOpenHeldSet` guarantees a held record belongs to
+  the sole open hold). `RecordQueue::clone` mints a fresh `Arc<()>` token and updates the
+  clone's `open_held_set` (if any) to carry it.
 - Remove the `dead_code` expect on `Record.position`. Order queued and held records by
   `(position, key)` smallest first (Unicode code point / UTF-8 byte order).
 - Implement `DeferBehindHeldVersion` and the deferred branch of `Supersede` in `publish`:
-  when two versions of a key are both newer than the held one, the waiting version is shed
-  at once, the held version stays, and the newest keeps the waiting version's
-  `deferred_position`. Judge stale and equal ranks against the newest stored rank, not
-  `held_rank`.
+  judge stale and equal ranks against the newest stored rank (not `held_rank`), and keep
+  the waiting version's `deferred_position` when a second newer publish supersedes it.
 - Extend `payloads()` so it yields each stored `P` value inside `RecordQueue` exactly once,
-  whatever the internal storage layout (for example, if a held record stores `held_payload`
-  and `payload` as two separate `P` copies, yield both so Python's GC sees every owned
-  `PyObj` reference).
+  whatever the internal storage layout.
 
 ### Python layer (`crates/record-queue-py`)
 
-- Expose thin `_native` methods for `pull` and `held_views` (mapping `limit <= 0` to
-  `Some(0)` and `limit > i64::MAX` to `None`; do not reject `bool`). Do not reuse a type
-  name from `record_queue`, `pyo3`, or `std` (such as `HeldSet` or `HeldView`) in
-  `crates/record-queue-py/src/`, because `just metrics` treats `X::f()` as an internal call
-  whenever the crate defines a type named `X`. Keep Rust unit tests in
-  `crates/record-queue-py/src/` above 90% coverage.
+- Follow `T93`'s bridge convention: `_NativeQueue` stores no handle and passes none to
+  Python; from `T95` on it asks the core for `open_held_set()` (so there is never a
+  second copy of the open hold that can disagree with the core). Expose
+  `_NativeQueue.pull(limit)` returning an ordered list of `(key, rank, payload)` tuples
+  (`[]` means nothing held; map `limit <= 0` to `Some(0)` and `limit > i64::MAX` to
+  `None`). Do **not** add `_native.held_views`. Add Rust unit tests in
+  `crates/record-queue-py/src/` for reachable conversions and any gap needed to hold the
+  workspace 90% coverage floor across `crates/*/src/**`.
 - Add `AlreadyHeld(Refusal)` (no built-in parents beyond `Exception`), `Mark`, `HeldSet[T]`,
   `HeldRecord[T]`, `RecordQueue.pull(limit: int | None = None) -> HeldSet[T]`, and
-  `RecordQueue.held -> HeldSet[T] | None`.
-- `queue.held` must return the exact same `HeldSet` object that `pull()` returned (`is`).
-- An empty pull (empty queue or `limit < 1`) returns an already-ended `HeldSet` with
-  `len(held) == 0`, `bool(held) is False`, empty iteration, and `queue.held is None`.
-- `HeldSet.__iter__` must take its snapshot eagerly when `__iter__` is called (returning an
-  iterator over a copied list in `(position, key)` order), not as a generator function whose
-  body waits until the first `next()`.
+  `RecordQueue.held -> HeldSet[T] | None` (`queue.held is held` while open; `None` on empty
+  pull).
+- Python `HeldSet` stores one canonical `HeldRecord` per key (`OneHeldRecordPerKeyPerHold`)
+  in pull order (rising Python arrivals match `(position, key)` order). `HeldSet.__iter__`
+  takes its snapshot eagerly at `__iter__` (shallow copy of its list, not a lazy generator;
+  proved in `T96`).
 
 ## Specification constructs
 
@@ -163,42 +138,36 @@ assert rec.rank == 1 and rec.payload == "b1"  # held view unchanged
 - `AlreadyHeld` fires whenever a hold is open, even if `limit < 1` or no records are queued.
 - Rust ordering: ties at equal arrival broken by Unicode code point, and falling/negative
   arrivals place records ahead of earlier ones.
-- A queue cloned with an open hold: `cloned.held_records` with the clone's own handle
-  returns the same views as the original, and publishing on the clone leaves the original
-  unchanged.
-- Handle identity: `HeldSet` handles from two queues (and across a cloned queue) are `!=`
-  and trigger `Refusal::WrongQueue` on `held_records` without changing either queue.
+- Handle identity: `open_held_set()` equals the handle from `pull`, and handles from two
+  queues—or from a queue and its clone—are not equal.
 - Two newer publishes while held: the second sheds the waiting version at once, leaves the
   held version untouched, and keeps the waiting version's `deferred_position`.
 - Stale and equal ranks while held are judged against the newest stored rank, not
   `held_rank`.
 - `queue.held` returns the exact same `HeldSet` object that `pull()` returned (`is`).
-- `iter(held)` takes its snapshot eagerly when `iter()` is called (not as a lazy generator).
 - Garbage collection: `gc.collect()` collects a queue with cycles through held payloads and
   through deferred payloads.
-- Extended `proptest` and `hypothesis` models covering pull and defer, failing under the
-  fixed seed unless `pull_opened`, `pull_empty`, `already_held`, `deferred`, and
-  `superseded_deferred` are all reached.
+- Extend the Rust and Python `requires`-based models with pull and defer, running bounded
+  fixed-seed generated traces plus explicit witness cases through the same assertions.
 
 ## Working from the specifications
 
-Use `allium` to read both specs, `tend` for commit 1, `propagate` with `just plan-spec`
-limited to this ticket's constructs, and `weed` at the end. Stop and ask the maintainer if a
-spec looks wrong or silent. Put Rust unit tests in the module they test (decision 0009),
-Rust integration tests in `crates/record-queue/tests/`, and Python tests in
-`crates/record-queue-py/tests/`.
+Use `allium` to read both specs and `propagate` with `just plan-spec` limited to this
+ticket's constructs. Record `N obligations, M covered, K uncovered` with a one-line reason
+for each uncovered item (only valid reasons: guard restates an invariant, or surface names
+no actor). Stop and ask the maintainer if a spec looks wrong or silent. Put Rust unit tests
+in the module they test (decision 0009), Rust integration tests in
+`crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tests/`.
 
 ## Files touched
 
 | File | Change |
 | --- | --- |
-| `crates/record-queue/specs/record-queue.allium` | add `wrong_queue` refusal and rules for all held-set triggers |
-| `crates/record-queue-py/specs/record-queue-py.allium` | pass queue to core held-set triggers; note `wrong_queue` unreachable |
 | `crates/record-queue/src/lib.rs`, `crates/record-queue/src/*.rs` | `HeldSet`, `HeldView`, `Mark`, `pull`, `defer`, `held_records`, `payloads`, unit & proptest tests |
 | `crates/record-queue/tests/` | Rust black-box integration tests |
-| `crates/record-queue-py/src/lib.rs`, `crates/record-queue-py/src/*.rs` | `_native` pull/held_views bindings and Rust unit tests |
+| `crates/record-queue-py/src/lib.rs`, `crates/record-queue-py/src/*.rs` | `_native` `pull` binding and Rust unit tests |
 | `crates/record-queue-py/python/record_queue/__init__.py` | export `Mark`, `HeldSet`, `HeldRecord`, `AlreadyHeld` |
-| `crates/record-queue-py/python/record_queue/_native.pyi` | stubs for new `_native` methods |
+| `crates/record-queue-py/python/record_queue/_native.pyi` | stub for `_native` `pull` |
 | `crates/record-queue-py/python/record_queue/*.py` | `HeldSet`, `HeldRecord`, `Mark`, `AlreadyHeld`, `RecordQueue.pull`/`.held` |
 | `crates/record-queue-py/tests/*.py` | pytest, example, GC, and Hypothesis model tests |
 | `CHANGELOG.md` | record T94 additions under both crates |
@@ -206,53 +175,29 @@ Rust integration tests in `crates/record-queue/tests/`, and Python tests in
 ## Steps
 
 1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline `just check`).
-2. Commit 1: use `tend` for the `wrong_queue` specification edit in both specs; pass
-   `just check-specs`.
-3. Implement core `HeldSet`, `pull`, `held_records`, `DeferBehindHeldVersion`, and extended
+2. Implement core `HeldSet`, `pull`, `held_records`, `DeferBehindHeldVersion`, and extended
    `payloads()`, removing `Record.position`'s `dead_code` expect.
-4. Implement `_native`, Python `HeldSet`/`HeldRecord`/`Mark`/`AlreadyHeld`, tests, GC cycle
-   tests, and extended deterministic stateful models.
-5. Reconcile obligations with `propagate`, run `weed`, and update `CHANGELOG.md`.
-6. Run `just check`, then run the §14 review checkpoint before asking to push.
+3. Implement `_native` `pull`, Python `HeldSet`/`HeldRecord`/`Mark`/`AlreadyHeld`, tests,
+   GC cycle tests, and extended models.
+4. Reconcile this ticket's obligations with `propagate` and update `CHANGELOG.md`.
+5. Run `just check`, then run the §14 review checkpoint before asking to push.
 
 ## Acceptance criteria
 
-- `just check-specs` passes after commit 1, with `wrong_queue` specified on all four core
-  held-set triggers and noted unreachable in `record-queue-py.allium`.
-- `just check` passes with a clean worktree.
-- Hand-back notes record `N obligations, M covered, 0 uncovered` from `propagate` for this
-  ticket's constructs in each specification, plus passing Goal example, `WrongQueue`
-  (including cloned queue), GC cycle, and stateful model tests reaching every new outcome.
+- `just check` passes with a clean worktree, and all Goal, hand-written, and model tests
+  above pass.
+- Hand-back notes record `N obligations, M covered, K uncovered` from `propagate` for this
+  ticket's constructs in each spec (with valid reasons for any uncovered item).
 
 ## Review
 
-One checkpoint after `just check` is green and before asking to push
-(`.scratch/tickets/CONVENTIONS.md` §14). Save the diff to `ai_tmp/review/T94-1/diff.patch`,
-write prompts giving reviewers this ticket, `.scratch/tickets/CONVENTIONS.md`, and the diff
-file (tell Neon to read files only and run no shell commands), then run in parallel:
-
-```sh
-prompt_conformance=$(cat ai_tmp/review/T94-1/prompt-conformance.md)
-prompt_breakage=$(cat ai_tmp/review/T94-1/prompt-breakage.md)
-codex exec -m gpt-6.2-sol -s read-only -C "$PWD" \
-  -o ai_tmp/review/T94-1/findings-conformance.md "$prompt_conformance" < /dev/null \
-  2> ai_tmp/review/T94-1/log-conformance.txt
-agy --model gemini-4-neon-high --mode plan \
-  -p "$prompt_breakage" < /dev/null \
-  > ai_tmp/review/T94-1/findings-breakage.md \
-  2> ai_tmp/review/T94-1/log-breakage.txt
-```
-
-Sol takes `conformance`; Neon takes `breakage`. An empty findings file is a failed review,
-not a clean one; a reviewer that fails leaves its reason in its `log-*.txt` file.
+One checkpoint after `just check` is green and before asking to push: Sol takes
+`conformance` and Neon takes `breakage`, with outputs under `ai_tmp/review/T94-1/`. Follow
+the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Verification
 
-- `just check-specs`
-- `just test`
-- `just public-api`
-- `just py-lint && just py-typecheck && just py-test`
-- `just check`
+`just test`, `just public-api`, `just py-lint && just py-typecheck && just py-test`, then `just check`.
 
 ## Hand-back notes
 

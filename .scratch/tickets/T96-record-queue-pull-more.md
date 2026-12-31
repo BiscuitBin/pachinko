@@ -39,12 +39,12 @@ it = iter(held)
 more = held.pull(limit=1)
 assert [r.key for r in more] == ["b"]
 assert [r.key for r in it] == ["a"]  # loop started before pull() excludes "b"
-assert [r.key for r in held] == ["a", "b"]
+assert list(held)[1] is more[0]  # same HeldRecord identity
 assert held.pull(limit=0) == [] and held.pull(limit=-1) == []
 assert [r.key for r in held.pull()] == ["c"]
 assert held.pull() == []  # nothing queued returns empty list, does not raise
 held.release()
-# held.pull() and q.pull().pull() (empty pull) both raise HeldSetEnded
+# held.pull() and rq.RecordQueue().pull().pull() (empty pull) both raise HeldSetEnded
 ```
 
 ## Non-goals
@@ -57,69 +57,60 @@ held.release()
 
 - Add
   `pull_more(&mut self, held_set: &HeldSet, limit: Option<i64>) -> Result<Vec<HeldView<P>>, Refusal>`
-  (`P: Clone`).
-- Refusal order: check `WrongQueue` (`!Arc::ptr_eq`) first, then `HeldSetEnded` (including
-  when a later hold is open on the same queue). Neither refusal mutates either queue.
-- On an open hold, take up to `limit` queued records in `(position, key)` order
-  (`take_ordered`), mark each held via `HoldRecord`, and return only the newly pulled
-  `HeldView`s in that order. When nothing is queued or `limit < 1`, return an empty `Vec`
-  and keep the hold open.
-- `held_records(&self, held_set)` and `end(&mut self, held_set)` list **all** records in the
-  hold ordered by `(position, key)` smallest first—not by pull insertion order (matters in
-  Rust when a lower arrival arrives between `pull` and `pull_more`).
+  (`P: Clone`), checking `WrongQueue` (`!Arc::ptr_eq`) before `HeldSetEnded` and returning
+  only the newly held views (`[]` when empty or `limit < 1`, keeping the hold open).
+- `held_records(&self)` lists all held views and `end(&mut self, held_set)` returns the
+  shed subsequence, both ordered by `(position, key)` smallest first—not by pull insertion
+  order (matters in Rust when a lower arrival arrives between `pull` and `pull_more`).
 - Keep `payloads()` yielding each stored `P` value inside `RecordQueue` exactly once,
-  whatever the internal storage layout (including records added by `pull_more`).
+  whatever the internal storage layout.
 
 ### Python layer (`crates/record-queue-py`)
 
-- Expose `_NativeQueue.pull_more` in `_native` (mapping `limit <= 0` to `Some(0)` and
-  `limit > i64::MAX` to `None`; do not reject `bool`) and add Rust unit tests in
-  `crates/record-queue-py/src/` to keep `just coverage` at or above 90%.
-- Add `HeldSetEnded(Refusal)` (no built-in parents beyond `Exception`) and export it from
-  `record_queue`.
-- Add `HeldSet.pull(limit: int | None = None) -> list[HeldRecord[T]]` (name follows
-  `crates/record-queue-py/prototype/sketch.py` on branch `prototype/record-queue-py`).
-- On an ended hold—including an empty pull's already-ended `HeldSet`, which has no core set
-  behind it—`held.pull(...)` raises `HeldSetEnded` before consulting `_native`.
-- On an open hold with nothing queued or `limit < 1`, `held.pull(...)` returns `[]` and does
-  not raise.
-- A loop already started over `held` (`iter(held)`—which snapshots eagerly at `iter()`, not
-  at the first `next()`, per `T94`) yields only the records held when that loop began,
-  excluding records added by `held.pull(...)` during the loop; a fresh loop over `held` sees
-  all held records in `(position, key)` order.
-- Calling `queue.pull(...)` while a hold is open still raises `AlreadyHeld`.
+- Expose `_NativeQueue.pull_more(limit)` (no handle argument; asks the core for
+  `open_held_set()`, raising `RuntimeError` if `None`, reuses `T94`'s limit conversion,
+  and returns ordered `(key, rank, payload)` rows). Add Rust unit tests in
+  `crates/record-queue-py/src/` for reachable conversions and any gap needed to hold the
+  workspace 90% coverage floor across `crates/*/src/**`.
+- Add `HeldSetEnded(Refusal)` (no built-in parents beyond `Exception`) and
+  `HeldSet.pull(limit: int | None = None) -> list[HeldRecord[T]]`, appending the new
+  `HeldRecord` objects to the hold's canonical list and returning only the new ones.
+- Check ended state (including empty pulls, which have no core set) in Python before calling
+  `_native` so `held.pull(...)` raises `HeldSetEnded`.
 
 ## Specification constructs
 
 - **`record-queue`:** `PullIntoHeldSet`, `RefusePullMoreEnded`, `RefusePullMoreWrongQueue`
-  (from `T94` spec edit).
+  (from `T95` spec edit).
 - **`record-queue-py`:** `PyPullMore`, `RefusePullMoreEnded`, `OnPullMoreBatch`.
 
 ### Hand-written tests (`docs/reference/testing.md`)
 
-- Rust refusal order: `WrongQueue` beats `HeldSetEnded` (including an ended handle under a
-  newer hold), and neither refusal mutates either queue.
-- Empty queue and `limit` values `0`, `-1`, `i64::MIN`, `None`, and Python `10**100`
-  return an empty batch without raising.
-- Calling `held.pull()` on an empty pull's `HeldSet` (no core set behind it) raises
-  `HeldSetEnded`.
-- Snapshot iteration started before `held.pull()` excludes records pulled mid-loop.
-- Rust ordering across pulls: a lower arrival published after `pull` and added via
-  `pull_more` appears earlier in `held_records` and `end` (ordered by `(position, key)`,
-  not pull insertion order).
+- Rust refusal order: `WrongQueue` beats `HeldSetEnded` (including a foreign ended handle
+  and an owned ended handle under a newer hold), and neither refusal mutates either queue.
+- Limits with records queued: `0`, `-1`, and `i64::MIN` return an empty batch without
+  raising, while `None` and Python `10**100` take every queued record; with nothing queued,
+  every limit returns an empty batch.
+- Calling `held.pull()` on an ended hold or on a fresh empty pull's `HeldSet`
+  (`rq.RecordQueue().pull().pull()`) raises `HeldSetEnded`.
+- Snapshot iteration started before `held.pull()` excludes records pulled mid-loop, and
+  newly pulled records keep object identity across `list(held)`.
+- Rust ordering across pulls: defer two held records from two different pulls with a lower
+  arrival in the second pull, and verify both `held_records()` and the shed sequence from
+  `end()` follow `(position, key)` order rather than pull order.
 - Calling `queue.pull()` while a hold is open still raises `AlreadyHeld`.
-- Garbage collection: `gc.collect()` collects a queue with a cycle through a payload added
-  by `pull_more`.
-- Extended `proptest` and `hypothesis` models covering `pull_more`/`held.pull`, failing
-  under the fixed seed unless `pull_more_nonempty`, `pull_more_empty`, `pull_more_ended`,
-  and `pull_more_wrong_queue` (Rust) are all reached.
+- Extend the Rust and Python `requires`-based models with `pull_more`/`held.pull`, running
+  bounded fixed-seed generated traces plus explicit witness cases through the same
+  assertions.
 
 ## Working from the specifications
 
-Use `allium` to read both specs, `propagate` with `just plan-spec` limited to this ticket's
-constructs, and `weed` at the end. Stop and ask the maintainer if a spec looks wrong or
-silent. Put Rust unit tests in the module they test (decision 0009), Rust integration tests
-in `crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tests/`.
+Use `allium` to read both specs and `propagate` with `just plan-spec` limited to this
+ticket's constructs. Record `N obligations, M covered, K uncovered` with a one-line reason
+for each uncovered item (only valid reasons: guard restates an invariant, or surface names
+no actor). Stop and ask the maintainer if a spec looks wrong or silent. Put Rust unit tests
+in the module they test (decision 0009), Rust integration tests in
+`crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tests/`.
 
 ## Files touched
 
@@ -131,7 +122,7 @@ in `crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tes
 | `crates/record-queue-py/python/record_queue/__init__.py` | export `HeldSetEnded` |
 | `crates/record-queue-py/python/record_queue/_native.pyi` | stub for `_native` `pull_more` |
 | `crates/record-queue-py/python/record_queue/*.py` | `HeldSetEnded`, `HeldSet.pull()` |
-| `crates/record-queue-py/tests/*.py` | pytest, example, GC, and Hypothesis model tests |
+| `crates/record-queue-py/tests/*.py` | pytest, example, and Hypothesis model tests |
 | `CHANGELOG.md` | record T96 additions under both crates |
 
 ## Steps
@@ -139,47 +130,26 @@ in `crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tes
 1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline `just check`).
 2. Implement `RecordQueue::pull_more` in `crates/record-queue`.
 3. Expose `pull_more` in `_native`, add `HeldSetEnded` and `HeldSet.pull()` in
-   `python/record_queue/`, and add all unit, integration, GC, example, and stateful model
-   tests.
-4. Reconcile obligations with `propagate`, run `weed`, and update `CHANGELOG.md`.
+   `python/record_queue/`, and add all unit, integration, example, and model tests.
+4. Reconcile this ticket's obligations with `propagate` and update `CHANGELOG.md`.
 5. Run `just check`, then run the §14 review checkpoint before asking to push.
 
 ## Acceptance criteria
 
-- `just check` passes with a clean worktree.
-- Hand-back notes record `N obligations, M covered, 0 uncovered` from `propagate` for this
-  ticket's constructs in each specification, plus passing Goal example, `WrongQueue`,
-  empty-pull `HeldSetEnded`, mid-loop snapshot, GC cycle, and stateful model tests reaching
-  every new outcome.
+- `just check` passes with a clean worktree, and all Goal, hand-written, and model tests
+  above pass.
+- Hand-back notes record `N obligations, M covered, K uncovered` from `propagate` for this
+  ticket's constructs in each spec (with valid reasons for any uncovered item).
 
 ## Review
 
-One checkpoint after `just check` is green and before asking to push
-(`.scratch/tickets/CONVENTIONS.md` §14). Save the diff to `ai_tmp/review/T96-1/diff.patch`,
-write prompts giving reviewers this ticket, `.scratch/tickets/CONVENTIONS.md`, and the diff
-file (tell Neon to read files only and run no shell commands), then run in parallel:
-
-```sh
-prompt_conformance=$(cat ai_tmp/review/T96-1/prompt-conformance.md)
-prompt_breakage=$(cat ai_tmp/review/T96-1/prompt-breakage.md)
-codex exec -m gpt-6.2-sol -s read-only -C "$PWD" \
-  -o ai_tmp/review/T96-1/findings-conformance.md "$prompt_conformance" < /dev/null \
-  2> ai_tmp/review/T96-1/log-conformance.txt
-agy --model gemini-4-neon-high --mode plan \
-  -p "$prompt_breakage" < /dev/null \
-  > ai_tmp/review/T96-1/findings-breakage.md \
-  2> ai_tmp/review/T96-1/log-breakage.txt
-```
-
-Sol takes `conformance`; Neon takes `breakage`. An empty findings file is a failed review,
-not a clean one; a reviewer that fails leaves its reason in its `log-*.txt` file.
+One checkpoint after `just check` is green and before asking to push: Sol takes
+`conformance` and Neon takes `breakage`, with outputs under `ai_tmp/review/T96-1/`. Follow
+the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Verification
 
-- `just test`
-- `just public-api`
-- `just py-lint && just py-typecheck && just py-test`
-- `just check`
+`just test`, `just public-api`, `just py-lint && just py-typecheck && just py-test`, then `just check`.
 
 ## Hand-back notes
 

@@ -48,9 +48,7 @@ assert r2 == rq.Published(
     rq.Outcome.SUPERSEDED, rq.Shed("k1", 1, "v1", rq.ShedReason.SUPERSEDED, None)
 )
 r3 = q.publish("k1", rank=2, payload="v2")
-assert r3 == rq.Published(
-    rq.Outcome.STALE, rq.Shed("k1", 2, "v2", rq.ShedReason.STALE, None)
-)
+assert r3 == rq.Published(rq.Outcome.STALE, rq.Shed("k1", 2, "v2", rq.ShedReason.STALE, None))
 # EqualRank for rank=3, RankOutOfRange for rank=2**63, UnicodeEncodeError for "\ud800"
 ```
 
@@ -64,90 +62,86 @@ assert r3 == rq.Published(
 
 ### Specification edit (commit 1)
 
-- The maintainer decided on 2026-12-31 that Rust ranks are `i64` only.
-- In `crates/record-queue/specs/record-queue.allium`, remove `rank_out_of_range`,
-  `RefusePublishRankOutOfRange`, and the `valid_rank` guards in publish rules that only
-  served it; keep the signed 64-bit rank wording, `valid_rank`, and both range invariants.
+- In `crates/record-queue/specs/record-queue.allium`, remove `rank_out_of_range` and
+  `RefusePublishRankOutOfRange`. **Keep** `requires: queue.valid_rank(rank)` on the five
+  publish rules as the input domain precondition (with one sentence noting that Rust
+  enforces it via `i64` while wider wrappers refuse first), so both range invariants hold.
 - In `crates/record-queue-py/specs/record-queue-py.allium`, add `rank_out_of_range` to
-  `PyRefusal`, guard `PyPublish` with `valid_rank` after `is_utf8_string`, add
-  `RefusePublishRankOutOfRange` (spending no arrival, changing nothing; widen `PyRefused` to
-  carry optional identifying arguments like `core/Refused`), and move `RankOutOfRange` under
-  `PyRefusal` in `ExceptionHierarchy`. Use the `tend` skill for the wording.
+  `PyRefusal`, guard `PyPublish` with `py_queue.inner.valid_rank(rank)` after
+  `is_utf8_string`, add `RefusePublishRankOutOfRange` (spending no arrival, changing
+  nothing; widen `PyRefused` in Vocabulary to optional identifying arguments like
+  `core/Refused`), and move `RankOutOfRange` under `PyRefusal` in `ExceptionHierarchy`. Use
+  the `tend` skill.
 
 ### Rust core (`crates/record-queue`)
 
 - Define generic `RecordQueue<P, N = ()>` with `Default`, `new()`,
   `publish(&mut self, key: String, rank: i64, arrival: i64, payload: P) -> Result<PublishResult<P, N>, Refusal>`,
   `len()`, `is_empty()`, `contains_key(&str)`, `keys()`, and `payloads()`.
-- Document `payloads()` in Rust doc comments as a GC-traversal helper for Python bindings
-  outside any specification surface so reviewers do not flag it as a divergence. Yield every
-  stored payload reference once. Keep `version()`.
-- Use `BTreeMap` (`crates/record-queue/clippy.toml` bans `HashMap` and `HashSet`).
-- Store `PhantomData<N>` on `RecordQueue` until `T97` adds `nack_note`.
+- Document `payloads()` as a GC-traversal helper for Python bindings outside any
+  specification surface, yielding each stored `P` reference once. Keep `version()`, and
+  update `crates/record-queue/src/lib.rs`'s crate doc (remove "will define").
+- Use `BTreeMap` (`crates/record-queue/clippy.toml` bans `HashMap` and `HashSet`). Store
+  `PhantomData<N>` on `RecordQueue` until `T97` adds `nack_note`.
 - Annotate `Record.position` with
   `#[cfg_attr(not(test), expect(dead_code, reason = "read by pull in T94"))]` so both
   library and test `clippy` builds pass.
-- Define one `#[non_exhaustive] pub enum Refusal` and implement `Display` and
-  `std::error::Error` by hand (`record-queue` keeps no shipped dependency; decided by the
-  maintainer on 2026-12-31). Narrow `.pre-commit-config.yaml`'s `thiserror-error-enum` hook
-  with an `exclude` for `crates/record-queue/` only, and document the exemption (data-free
-  refusals need no dependency; `just public-api` still requires an enum) in
-  `docs/decisions/0039-rules-live-in-checks.md` and `docs/reference/quality-gates.md`.
-- Add only variants emitted in this slice (`EqualRank` on `Refusal`; `Superseded`, `Stale`
-  on `ShedReason`) so `Display` has no uncovered arms.
-- Mark public enums and value structs (`ShedVersion`, `PublishResult`) `#[non_exhaustive]`,
-  `Debug`, `Clone`, `PartialEq`, `Eq`, `Send`, `Sync`, with no lifetime parameters and an
-  asserting doc example on every public item (`scripts/check_public_api.py`).
+- Define one `#[non_exhaustive] pub enum Refusal` with hand-written `Display` and
+  `std::error::Error` (`record-queue` keeps no shipped dependency). Narrow
+  `.pre-commit-config.yaml`'s `thiserror-error-enum` hook to exclude `crates/record-queue/`
+  only; put the rationale in `docs/decisions/0039-rules-live-in-checks.md` and a short scope
+  note in `docs/reference/quality-gates.md`. Add only variants emitted in this slice
+  (`EqualRank` on `Refusal`; `Superseded`, `Stale` on `ShedReason`).
+- Every public item in `crates/record-queue` (`RecordQueue`, enums, value structs, and
+  inherent methods) must satisfy `scripts/check_public_api.py` (`Send`, `Sync`, `Clone`, no
+  lifetime parameter, asserting doc example) and workspace lints (`Debug`,
+  `#[non_exhaustive]`). Implement `PartialEq` and `Eq` on enums and value types
+  (`ShedVersion`, `PublishResult`).
 
 ### Python layer (`crates/record-queue-py`)
 
 - Follow decision 0041: `_native` is a thin PyO3 bridge exposing `_NativeQueue` and
-  `version()`; `python/record_queue/` owns `RecordQueue[T]`, `Outcome`, `ShedReason`, frozen
-  slotted dataclasses `Shed[T]` and `Published[T]`, and this slice's exceptions.
-- Add only the exception classes this slice raises (`RecordQueueError`, `Refusal`,
-  `RankOutOfRange`, `EqualRank`), with no built-in parents beyond `Exception`.
-- Where the specification is silent, use `Outcome` and keyword-only
-  `publish(key: str, *, rank: int, payload: T)` (matching
-  `crates/record-queue-py/prototype/sketch.py` on branch `prototype/record-queue-py`). Do
-  not reject `bool` for `rank`.
+  `version()`; `python/record_queue/` owns `RecordQueue[T]`, `Outcome`, `ShedReason`,
+  frozen dataclasses `Shed[T]` and `Published[T]`, keyword-only
+  `publish(key: str, *, rank: int, payload: T)`, and this slice's exceptions
+  (`RecordQueueError`, `Refusal`, `RankOutOfRange`, `EqualRank`, with no built-in parents
+  beyond `Exception`).
+- **Bridge convention (used by `T93`–`T97`):** `_native` returns outcomes and shed reasons as
+  string tags and raises one private `_native` exception carrying a string code on refusal;
+  Python maps codes to its enums and `Refusal` subclasses. In Rust matches on
+  `#[non_exhaustive]` core enums, the `_` arm raises `PyRuntimeError` (using `Display` text
+  for unexpected `Refusal` variants and a fixed message for unexpected outcome, reason, or
+  mark variants—no extra `Display` impls needed; workspace lints ban `unreachable!()`).
+  Validate key UTF-8 before converting `rank` (`Bound<'_, PyAny>`), so a surrogate key with
+  a huge rank raises `UnicodeEncodeError` first.
 - Wrap `Py<PyAny>` in a private `PyObj(Py<PyAny>)` whose `Clone` calls
-  `Python::attach(|py| Self(self.0.clone_ref(py)))` so each copy owns its own Python
-  reference. Implement `__traverse__` (walking `payloads()`) and `__clear__` on
-  `_NativeQueue`.
-- Do not reuse a type name from `record_queue`, `pyo3`, or `std` (such as `RecordQueue` or
-  `Refusal`) for any type in `crates/record-queue-py/src/`, because `just metrics` treats
-  `X::f()` as a call into this crate whenever the crate defines a type named `X`.
-- Write Rust unit tests (using `Python::attach`) in `crates/record-queue-py/src/` to keep
-  `just coverage` at or above 90% across `crates/*/src/**`.
+  `Python::attach(|py| Self(self.0.clone_ref(py)))`. Implement `__traverse__` (visiting
+  every stored reference via `payloads()` without cloning, because `Python::attach` panics
+  inside `__traverse__`) and `__clear__` on `_NativeQueue`.
+- If `just metrics` reports a path collision against a local type name in
+  `crates/record-queue-py/src/`, qualify the external path or rename the local type.
+- Add Rust unit tests (`Python::attach`) in `crates/record-queue-py/src/` for reachable
+  bridge conversions and any line needed to keep the workspace 90% coverage floor across
+  `crates/*/src/**`.
 
 ### Dependencies, test caches, and determinism
 
-- Add `proptest` (dev-dependency in `Cargo.toml` with a decision-0007 note, wired in
-  `crates/record-queue/Cargo.toml`) and pin `hypothesis` in `pyproject.toml`. Do not add
+- Add `proptest` (`default-features = false, features = ["std"]`) under
+  `[workspace.dependencies]` in `Cargo.toml` with a decision-0007 note, wire it in
+  `crates/record-queue/Cargo.toml`, and pin `hypothesis` in `pyproject.toml`. Do not add
   `proptest-state-machine` (not approved): generate operation sequences with plain
   `proptest` (`Vec<Op>`). Maintainer leave (2026-12-31) covers `just lock` and `just sync`
-  in this ticket.
-- Keep the worktree clean under `just check`: set `proptest` `failure_persistence: None`
-  (no `proptest-regressions/`); in `Justfile` `py-test`, set `HYPOTHESIS_STORAGE_DIRECTORY`
-  under `target/` (because `database=None` alone still writes `.hypothesis/unicode_data/`
-  and `.hypothesis/constants/`); keep `database=None` in
-  `crates/record-queue-py/tests/conftest.py`.
-- In Rust, run the closure form `proptest!(config, |(ops in ...)| { ... })` inside an
-  ordinary `#[test]` (not a hand-built `TestRunner`) with an explicit fixed `rng_seed` and
-  bounded `cases` (proptest 1.12's default seed is random) so the test can count outcomes
-  across cases and assert afterwards while keeping `PROPTEST_CASES=... PROPTEST_RNG_SEED=...
-  just test` overrides working.
-- In `Justfile`, let `py-test *args` forward args to `pytest` (unchanged with no args). In
-  `conftest.py`, register a default profile (`derandomize=True`, `database=None`, bounded
-  `max_examples`) and an `explore` profile (`derandomize=False`, `database=None`), because
-  `--hypothesis-seed` has no effect when `derandomize=True`; document manual runs via
-  `just py-test --hypothesis-profile=explore --hypothesis-seed=...`. Call
-  `run_state_machine_as_test` inside an ordinary `pytest` function to count outcomes and
-  assert afterwards.
-- Under the fixed-seed default runs, fail the walk unless every slice outcome (`new_key`,
-  `superseded`, `stale`, `equal_rank`, plus Python `rank_out_of_range` and broken key) is
-  reached; guard that completeness check so manual runs with another seed or few cases do
-  not fail spuriously.
+  here.
+- Keep the worktree clean under `just check`: set `proptest` `failure_persistence: None`;
+  in `Justfile` `py-test`, set `HYPOTHESIS_STORAGE_DIRECTORY` under `target/` (because
+  `database=None` alone still writes `.hypothesis/unicode_data/` and `constants/`) and
+  forward `*args` to `pytest` (unchanged with no args); in
+  `crates/record-queue-py/tests/conftest.py`, set `database=None`, `derandomize=True`, and
+  bounded `max_examples`.
+- In Rust, use `proptest!` with an explicit fixed `rng_seed` and bounded `cases` (proptest
+  1.12's default seed is random; `PROPTEST_CASES` / `PROPTEST_RNG_SEED` still override via
+  `just test`). Do not require generated runs alone to hit every outcome: run the existing
+  hand-written cases through the same model assertions as explicit outcome witnesses.
 
 ## Specification constructs
 
@@ -165,10 +159,11 @@ assert r3 == rq.Published(
 
 ### Hand-written tests (`docs/reference/testing.md`)
 
-- Refusal order: `UnicodeEncodeError` beats `RankOutOfRange`, which beats `EqualRank`.
+- Refusal order: lone-surrogate key with huge rank raises `UnicodeEncodeError` before
+  `RankOutOfRange`.
 - Every refusal leaves stored rank, stored payload, and `next_arrival` unchanged.
-- Rank boundaries: `i64::MIN`, `-1`, `0`, `i64::MAX`, float-rounding `2**53 + 1`, plus
-  Python `2**63`, `-2**63 - 1`, and `10**100` raising `RankOutOfRange` (not `OverflowError`).
+- Rank boundaries: `i64::MIN`, `-1`, `0`, `i64::MAX`, plus Python `2**63`, `-2**63 - 1`,
+  and `10**100` raising `RankOutOfRange` (not `OverflowError`).
 - Keys and payloads: non-normalised Unicode keys stay distinct and empty key is allowed.
 - Key types: non-`str` raises `TypeError` on `publish` and returns `False` on `in`; lone
   surrogates raise `UnicodeEncodeError` on `publish` and return `False` on `in`.
@@ -176,92 +171,74 @@ assert r3 == rq.Published(
   preserves `position`.
 - Garbage collection: a queue holding a payload that references the queue is collected
   after `gc.collect()`.
-- Stateful random-operation models in Rust (plain `proptest` `Vec<Op>`) and Python
-  (`run_state_machine_as_test`) against independent `requires`-based models, reaching every
-  slice outcome under the fixed seed.
+- Independent `requires`-based models in Rust (plain `proptest` `Vec<Op>`) and Python
+  (Hypothesis) checked on bounded fixed-seed generated runs and on explicit witness traces
+  covering every slice outcome.
 
 ## Working from the specifications
 
-Use `allium` to read both specs, `tend` for commit 1, `propagate` with `just plan-spec
-record-queue` and `just plan-spec record-queue-py` limited to this ticket's constructs, and
-`weed` at the end. Stop and ask the maintainer if a spec looks wrong or silent. Put Rust
-unit tests in the module they test (decision 0009), Rust integration tests in
-`crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tests/`.
+Use `allium` to read both specs, `tend` for commit 1, and `propagate` with `just plan-spec`
+limited to this ticket's constructs. Record `N obligations, M covered, K uncovered` with a
+one-line reason for each uncovered obligation (only valid reasons: guard restates an
+invariant, or surface names no actor). Stop and ask the maintainer if a spec looks wrong or
+silent. Put Rust unit tests in the module they test (decision 0009), Rust integration tests
+in `crates/record-queue/tests/`, and Python tests in `crates/record-queue-py/tests/`.
 
 ## Files touched
 
 | File | Change |
 | --- | --- |
-| `crates/record-queue/specs/record-queue.allium` | remove core `rank_out_of_range` rule and guards |
+| `crates/record-queue/specs/record-queue.allium` | remove core `rank_out_of_range` and its rule; keep `valid_rank` guards |
 | `crates/record-queue-py/specs/record-queue-py.allium` | add Python `rank_out_of_range` refusal |
-| `Cargo.toml`, `Cargo.lock` | add `proptest` dev-dependency, relock |
+| `Cargo.toml`, `Cargo.lock` | add `proptest` (`std` only) dev-dependency, relock |
 | `pyproject.toml`, `pixi.lock` | pin `hypothesis`, relock |
 | `crates/record-queue/Cargo.toml` | wire `proptest` under `[dev-dependencies]` |
 | `.pre-commit-config.yaml` | exclude `crates/record-queue/` from `thiserror-error-enum` |
 | `Justfile` | set `HYPOTHESIS_STORAGE_DIRECTORY` under `target/` and forward `*args` in `py-test` |
-| `crates/record-queue/src/lib.rs`, `crates/record-queue/src/*.rs` (new) | core slice, docs, unit and `proptest` model tests |
+| `crates/record-queue/src/lib.rs`, `crates/record-queue/src/*.rs` (new) | core slice, updated crate docs, unit and `proptest` tests |
 | `crates/record-queue/tests/` (new) | Rust black-box integration tests |
 | `crates/record-queue-py/src/lib.rs`, `crates/record-queue-py/src/*.rs` (new) | thin `_native`, `PyObj`, GC hooks, Rust unit tests |
 | `crates/record-queue-py/python/record_queue/__init__.py` | export public Python API |
 | `crates/record-queue-py/python/record_queue/_native.pyi` | update `_native` stubs |
 | `crates/record-queue-py/python/record_queue/*.py` (new) | Python classes, dataclasses, enums, exceptions |
-| `crates/record-queue-py/tests/conftest.py` (new) | Hypothesis profiles (default `derandomize=True` + `explore`) |
+| `crates/record-queue-py/tests/conftest.py` (new) | Hypothesis defaults (`database=None`, `derandomize=True`) |
 | `crates/record-queue-py/tests/test_smoke.py`, `crates/record-queue-py/tests/*.py` (new) | pytest, example, GC, and Hypothesis model tests |
 | `AGENTS.md`, `docs/project/repository-map.md`, `docs/explanation/architecture.md` | remove "stub" for `record-queue` and `record-queue-py` |
-| `docs/decisions/0039-rules-live-in-checks.md`, `docs/reference/quality-gates.md` | document the `crates/record-queue/` `thiserror-error-enum` exemption |
-| `CHANGELOG.md` | record T93 additions under both crates |
+| `docs/decisions/0039-rules-live-in-checks.md`, `docs/reference/quality-gates.md` | document `crates/record-queue/` exemption (rationale in 0039, scope in gates) |
+| `CHANGELOG.md` | record T93 additions and remove "No code implements it yet." for both crates |
 
 ## Steps
 
 1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline `just check`).
 2. Commit 1: use `tend` for the `i64`-rank edits in both specs; pass `just check-specs`.
-3. Add `proptest` and `hypothesis`, run `just lock` and `just sync`, exclude
+3. Add `proptest` (`std` only) and `hypothesis`, run `just lock` and `just sync`, exclude
    `crates/record-queue/` from `thiserror-error-enum`, and update `Justfile`.
 4. Implement `crates/record-queue`, `_native`, `python/record_queue/`, `conftest.py`, and
-   all unit, integration, GC, example, and stateful tests.
+   all unit, integration, GC, example, and model tests.
 5. Prove `thiserror-error-enum` still fails on a temporary hand-written `Error` impl in
    another crate, then remove the temporary file.
-6. Reconcile obligations with `propagate`, run `weed`, update `AGENTS.md` (under 300 words)
-   and the other listed docs/changelog, run `just check`, then run the §14 review checkpoint.
+6. Reconcile this ticket's obligations with `propagate`, update `AGENTS.md` (under 300
+   words) and the listed docs/changelog, run `just check`, then run the §14 checkpoint.
 
 ## Acceptance criteria
 
-- `just check-specs` passes after commit 1, with `rank_out_of_range` moved to `PyRefusal`
-  and `docs/specs/pachinko.allium` unchanged.
+- `just check-specs` passes after commit 1, with `rank_out_of_range` moved to `PyRefusal`,
+  core `valid_rank` guards kept, and `docs/specs/pachinko.allium` unchanged.
 - `record-queue` has no shipped dependencies; `thiserror-error-enum` skips
   `crates/record-queue/` and is proved (via a temporary file, then removed) to still fail on
   a hand-written `Error` impl in another crate.
-- `just check` passes with a clean worktree (Hypothesis storage under `target/`,
-  `database=None`, `proptest` `failure_persistence: None`; `just py-test` unchanged without
-  args and forwards args when given).
-- Hand-back notes record `N obligations, M covered, 0 uncovered` from `propagate` for this
-  ticket's constructs in each specification, plus passing Goal example, GC cycle, and
-  deterministic stateful model tests reaching every listed outcome.
-- `AGENTS.md`, `docs/project/repository-map.md`, `docs/explanation/architecture.md`,
-  `docs/decisions/0039-rules-live-in-checks.md`, `docs/reference/quality-gates.md`, and
-  `CHANGELOG.md` are updated and accurate.
+- `just check` passes with a clean worktree (`just py-test` unchanged without args and
+  forwards args when given), and all Goal, hand-written, and model tests above pass.
+- Hand-back notes record `N obligations, M covered, K uncovered` from `propagate` for this
+  ticket's constructs in each spec (with valid reasons for any uncovered item).
+- Listed docs and `CHANGELOG.md` no longer call `record-queue` or `record-queue-py` stubs
+  or unimplemented.
 
 ## Review
 
-One checkpoint after `just check` is green and before asking to push
-(`.scratch/tickets/CONVENTIONS.md` §14). Save the diff to `ai_tmp/review/T93-1/diff.patch`,
-write prompts giving reviewers this ticket, `.scratch/tickets/CONVENTIONS.md`, and the diff
-file (tell Neon to read files only and run no shell commands), then run in parallel:
-
-```sh
-prompt_conformance=$(cat ai_tmp/review/T93-1/prompt-conformance.md)
-prompt_breakage=$(cat ai_tmp/review/T93-1/prompt-breakage.md)
-codex exec -m gpt-6.2-sol -s read-only -C "$PWD" \
-  -o ai_tmp/review/T93-1/findings-conformance.md "$prompt_conformance" < /dev/null \
-  2> ai_tmp/review/T93-1/log-conformance.txt
-agy --model gemini-4-neon-high --mode plan \
-  -p "$prompt_breakage" < /dev/null \
-  > ai_tmp/review/T93-1/findings-breakage.md \
-  2> ai_tmp/review/T93-1/log-breakage.txt
-```
-
-Sol takes `conformance`; Neon takes `breakage`. An empty findings file is a failed review,
-not a clean one; a reviewer that fails leaves its reason in its `log-*.txt` file.
+One checkpoint after `just check` is green and before asking to push: Sol takes
+`conformance` and Neon takes `breakage`, with outputs under `ai_tmp/review/T93-1/`. Follow
+the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Verification
 
