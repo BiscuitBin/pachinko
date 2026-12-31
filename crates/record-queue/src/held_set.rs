@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// ```
 #[derive(Clone, Debug)]
 pub struct HeldSet {
-    pub(crate) token: Arc<()>,
+    token: Arc<()>,
     generation: u64,
 }
 
@@ -30,12 +30,18 @@ impl HeldSet {
             generation,
         }
     }
+
+    /// Whether the queue that `token` marks opened this set.
+    pub(crate) fn belongs_to(&self, token: &Arc<()>) -> bool {
+        // `==` would compare the `()` inside, which is always equal.
+        Arc::ptr_eq(&self.token, token)
+    }
 }
 
-// Not derived: `Arc` compares the `()` inside, so sets of two queues would be equal.
+// Not derived: a derive would compare the tokens with `==`.
 impl PartialEq for HeldSet {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.token, &other.token) && self.generation == other.generation
+        self.belongs_to(&other.token) && self.generation == other.generation
     }
 }
 

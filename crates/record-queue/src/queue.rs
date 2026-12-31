@@ -287,7 +287,7 @@ impl<P, N> RecordQueue<P, N> {
     /// # Ok::<(), Refusal>(())
     /// ```
     pub fn end(&mut self, held_set: &HeldSet) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
-        if !Arc::ptr_eq(&held_set.token, &self.token) {
+        if !held_set.belongs_to(&self.token) {
             return Err(Refusal::WrongQueue);
         }
         if self.open_held_set().as_ref() != Some(held_set) {
