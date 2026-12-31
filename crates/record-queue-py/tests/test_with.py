@@ -2,40 +2,17 @@
 
 import gc
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
 from typing import Literal
 
 import pytest
 import record_queue as rq
-
-
-class Stop(BaseException):
-    """A non-`Exception` stop signal."""
-
-
-@dataclass(frozen=True)
-class FrozenStop(BaseException):
-    """A stop that refuses attribute writes such as `__notes__`."""
+from shed_cases import FrozenStop, Stop, scripted
 
 
 class Payload:
     """A weak-referenceable payload for lifetime checks."""
-
-
-def scripted(
-    seen: list[rq.Shed[str]], errors: Sequence[BaseException | None]
-) -> Callable[[rq.Shed[str]], None]:
-    """Return an `on_shed` that adds each version to `seen` and raises the error in its place."""
-
-    def on_shed(shed: rq.Shed[str]) -> None:
-        seen.append(shed)
-        error = errors[len(seen) - 1]
-        if error is not None:
-            raise error
-
-    return on_shed
 
 
 def assert_unchanged(
@@ -137,6 +114,28 @@ def test_already_ended_hold_exits_without_ending_again(
     assert later is not None and q.held is later
     assert len(seen) == (0 if kind == "empty" else 1)
     later.release()
+
+
+def test_a_failed_release_inside_a_block_is_raised_unchanged() -> None:
+    seen: list[rq.Shed[str]] = []
+    error = ValueError("one")
+    q, held, shed, ended = three_mixed(scripted(seen, [error, None, None]))
+    inner: list[rq.OnShedFailed] = []
+    with pytest.raises(rq.OnShedFailed) as exc_info, held:
+        try:
+            held.release()
+        except rq.OnShedFailed as failed:
+            inner.append(failed)
+            raise
+
+    raised = exc_info.value
+    assert raised is inner[0] and raised.failures == ((shed[0], error),)
+    assert type(raised) is rq.OnShedFailed
+    assert raised.__notes__ == ["'c'@1: ValueError: one"]
+    assert raised.__cause__ is None and raised.__context__ is None
+    assert not raised.__suppress_context__
+    assert tuple(seen) == shed
+    assert q.held is None and held.ended == ended
 
 
 def test_with_block_example() -> None:
@@ -312,26 +311,17 @@ def _run_with_payloads(
 @pytest.mark.parametrize("block_kind", [None, LookupError, Stop, FrozenStop])
 @pytest.mark.parametrize(
     "cb_kinds",
-    [(None, None), (ValueError, None), (Stop,), (ValueError, Stop)],
+    [
+        (None, None),
+        (ValueError, None),
+        (Stop,),
+        (ValueError, Stop),
+        ("reraise", None),
+        (ValueError, "reraise"),
+    ],
 )
 def test_no_exit_outcome_leaks_payloads_in_a_reference_cycle(
     block_kind: type[BaseException] | None,
-    cb_kinds: tuple[type[BaseException] | None, ...],
-) -> None:
-    gc.collect()
-    gc.disable()
-    try:
-        q, refs = _run_with_payloads(block_kind, cb_kinds)
-        assert [ref() for ref in refs] == [None, None]
-        assert len(q) == 2
-    finally:
-        gc.enable()
-
-
-@pytest.mark.parametrize("block_kind", [LookupError, Stop])
-@pytest.mark.parametrize("cb_kinds", [("reraise", None), (ValueError, "reraise")])
-def test_callback_reraising_block_exception_does_not_leak_payloads(
-    block_kind: type[BaseException],
     cb_kinds: tuple[type[BaseException] | Literal["reraise"] | None, ...],
 ) -> None:
     gc.collect()

@@ -431,70 +431,37 @@ class Model:
     ) -> str:
         """Enter and exit a `with` block over a held set, and return the exit rule that fired."""
         held = self.set(back)
-        block_error: BaseException | None = (
-            LookupError("block")
-            if block == "raised_error"
-            else Stop("block")
-            if block == "raised_stop"
-            else None
-        )
-        entered: list[rq.HeldSet[int]] = []
-        released: list[rq.Ended[int]] = []
-        raised_inside: list[BaseException] = []
+        errors = {"raised_error": LookupError("block"), "raised_stop": Stop("block")}
+        block_error = errors.get(block)
+        rule = ""
+        shed_list: list[rq.Shed[int]] = []
 
         def enter_and_exit() -> None:
-            with held.handle as entered_set:
-                entered.append(entered_set)
+            nonlocal rule, shed_list
+            with held.handle as entered:
+                assert entered is held.handle
                 if release_inside:
-                    try:
-                        released.append(held.handle.release())
-                    except BaseException as err:
-                        raised_inside.append(err)
-                        raise
+                    self.release(back, endings)
+                    self._calls = []
+                is_open = held.result is None
+                rule = only_rule(
+                    {
+                        "ExitWithBlockOpen": is_open,
+                        "ExitWithBlockAlreadyEndedClean": not is_open and block == "returned",
+                        "ExitWithBlockAlreadyEndedError": not is_open and block != "returned",
+                    }
+                )
+                if is_open:
+                    held.result, shed_list = self.free()
                 if block_error is not None:
                     raise block_error
 
-        if release_inside:
-            assert held.result is None
-            held.result, shed_list = self.free()
-            answer = self._answer(enter_and_exit, endings)
-            assert len(entered) == 1 and entered[0] is held.handle
-            if raised_inside:
-                self._check_delivery("OnCoreEnded", answer, held.result, shed_list, endings)
-                assert len(raised_inside) == 1 and answer is raised_inside[0]
-                return "ExitWithBlockAlreadyEndedError"
-            assert released == [held.result]
-            self._check_delivery("OnCoreEnded", released[0], held.result, shed_list, endings)
-            rule = only_rule(
-                {
-                    "ExitWithBlockAlreadyEndedClean": block == "returned",
-                    "ExitWithBlockAlreadyEndedError": block != "returned",
-                }
-            )
-            if rule == "ExitWithBlockAlreadyEndedClean":
-                assert answer is None
-            else:
-                assert_unchanged(answer, block_error)
-            return rule
-
-        is_open = held.result is None
-        rule = only_rule(
-            {
-                "ExitWithBlockOpen": is_open,
-                "ExitWithBlockAlreadyEndedClean": not is_open and block == "returned",
-                "ExitWithBlockAlreadyEndedError": not is_open and block != "returned",
-            }
-        )
+        answer = self._answer(enter_and_exit, endings)
         if rule == "ExitWithBlockOpen":
-            held.result, shed_list = self.free()
-            answer = self._answer(enter_and_exit, endings)
-            assert len(entered) == 1 and entered[0] is held.handle
             self._check_delivery(
                 "OnCoreEnded", answer, None, shed_list, endings, block, block_error
             )
             return rule
-        answer = self._answer(enter_and_exit, endings)
-        assert len(entered) == 1 and entered[0] is held.handle
         assert not self._calls
         if rule == "ExitWithBlockAlreadyEndedClean":
             assert answer is None
@@ -752,155 +719,75 @@ def test_every_delivery_rule_fires() -> None:
 
 def test_every_with_block_rule_fires() -> None:
     first = "e\u0301"
-    start = "OnCoreEndedStartsDelivery"
-    no_cb = "OnCoreEndedWithoutCallback"
     returned = "CallbackStepReturns"
     failed = "CallbackStepRaisesError"
     stopped = "CallbackStepRaisesStop"
-
-    # Without `on_shed`: empty pull, already-released hold, and non-empty shed on all block endings.
-    no_cb_steps: list[tuple[Step, str, list[str]]] = [
-        (WithExit(0, "returned"), "ExitWithBlockAlreadyEndedClean", []),
-        (WithExit(0, "raised_error"), "ExitWithBlockAlreadyEndedError", []),
-        (WithExit(0, "raised_stop"), "ExitWithBlockAlreadyEndedError", []),
-        (Publish("a", 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
-    ]
-    for rank, block in enumerate(("returned", "raised_error", "raised_stop"), start=1):
-        no_cb_steps.extend(
-            [
-                (Pull(None), "PullOpensHeldSet", []),
-                (Publish("a", rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-                (WithExit(0, block), "ExitWithBlockOpen", [no_cb]),
-            ]
-        )
-    no_cb_steps.extend(
-        [
-            (WithExit(0, "returned"), "ExitWithBlockAlreadyEndedClean", []),
-            (WithExit(0, "raised_error"), "ExitWithBlockAlreadyEndedError", []),
-            (WithExit(0, "raised_stop"), "ExitWithBlockAlreadyEndedError", []),
-        ]
-    )
-    fired, _, delivery = run([step for step, _, _ in no_cb_steps], on_shed=False)
-    assert fired == [rule for _, rule, _ in no_cb_steps]
-    assert delivery == [rule for _, _, rules in no_cb_steps for rule in rules]
-
-    # With `on_shed`: empty pull, empty-shed open exit, all 7 outcome-matrix rows, and ended exit.
-    cb_steps: list[tuple[Step, str, list[str]]] = [
-        (WithExit(0, "returned"), "ExitWithBlockAlreadyEndedClean", []),
-        (WithExit(0, "raised_error"), "ExitWithBlockAlreadyEndedError", []),
-        (WithExit(0, "raised_stop"), "ExitWithBlockAlreadyEndedError", []),
-        (Publish(first, 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
-        (Publish("", 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
-    ]
-    for block in ("returned", "raised_error", "raised_stop"):
-        cb_steps.extend(
-            [
-                (Pull(None), "PullOpensHeldSet", []),
-                (WithExit(0, block), "ExitWithBlockOpen", [no_cb]),
-            ]
-        )
-
-    cases: list[tuple[str, tuple[str, ...], list[str]]] = [
-        ("returned", ("returned", "returned", "returned"), [returned] * 3 + ["DeliveryClean"]),
+    ended_exits = {
+        "returned": "ExitWithBlockAlreadyEndedClean",
+        "raised_error": "ExitWithBlockAlreadyEndedError",
+        "raised_stop": "ExitWithBlockAlreadyEndedError",
+    }
+    stops = ("DeliveryStoppedNoBlockError", *["DeliveryStoppedWithBlockError"] * 2)
+    # How the callbacks end, the rule of each, and the outcome for each way the block ends.
+    matrix = [
         (
-            "raised_error",
             ("returned", "returned", "returned"),
-            [returned] * 3 + ["DeliveryCleanReraisesBlock"],
+            [returned, returned, returned],
+            ("DeliveryClean", "DeliveryCleanReraisesBlock", "DeliveryCleanReraisesBlock"),
         ),
         (
-            "raised_stop",
-            ("returned", "returned", "returned"),
-            [returned] * 3 + ["DeliveryCleanReraisesBlock"],
-        ),
-        (
-            "returned",
-            ("raised_error", "returned", "raised_error"),
-            [failed, returned, failed, "DeliveryFailedNoBlockError"],
-        ),
-        (
-            "raised_error",
-            ("raised_error", "returned", "raised_error"),
-            [failed, returned, failed, "DeliveryFailedOverBlockError"],
-        ),
-        (
-            "raised_stop",
             ("raised_error", "returned", "returned"),
-            [failed, returned, returned, "DeliveryFailedUnderBlockStop"],
+            [failed, returned, returned],
+            (
+                "DeliveryFailedNoBlockError",
+                "DeliveryFailedOverBlockError",
+                "DeliveryFailedUnderBlockStop",
+            ),
         ),
-        ("returned", ("raised_stop",), [stopped, "DeliveryStoppedNoBlockError"]),
-        (
-            "returned",
-            ("raised_error", "raised_stop"),
-            [failed, stopped, "DeliveryStoppedNoBlockError"],
-        ),
-        ("raised_error", ("raised_stop",), [stopped, "DeliveryStoppedWithBlockError"]),
-        (
-            "raised_error",
-            ("raised_error", "raised_stop"),
-            [failed, stopped, "DeliveryStoppedWithBlockError"],
-        ),
-        ("raised_stop", ("raised_stop",), [stopped, "DeliveryStoppedWithBlockError"]),
-        (
-            "raised_stop",
-            ("raised_error", "raised_stop"),
-            [failed, stopped, "DeliveryStoppedWithBlockError"],
-        ),
+        (("raised_stop",), [stopped], stops),
+        (("raised_error", "raised_stop"), [failed, stopped], stops),
     ]
-    for rank, (block, endings, rules) in enumerate(cases, start=1):
-        ended_rule = (
-            "ExitWithBlockAlreadyEndedClean"
-            if block == "returned"
-            else "ExitWithBlockAlreadyEndedError"
-        )
-        cb_steps.extend(
-            [
-                (Publish("a", rank), "PublishNewKey", ["OnPublishWithoutCallback"]),
-                (Pull(None), "PullOpensHeldSet", []),
-                (Publish(first, rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-                (Nack(0, "a", True), "NackMarksRecord", []),
-                (Publish("", rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-                (WithExit(0, block, endings), "ExitWithBlockOpen", [start, *rules]),
-                (WithExit(0, block), ended_rule, []),
-            ]
-        )
-    # Release inside the block for all three block endings, plus a failing inner release.
-    inner_cases: list[tuple[str, tuple[str, ...], list[str], str]] = [
-        (
-            "returned",
-            ("returned",),
-            [start, returned, "DeliveryClean"],
-            "ExitWithBlockAlreadyEndedClean",
-        ),
-        (
-            "raised_error",
-            ("returned",),
-            [start, returned, "DeliveryClean"],
-            "ExitWithBlockAlreadyEndedError",
-        ),
-        (
-            "raised_stop",
-            ("returned",),
-            [start, returned, "DeliveryClean"],
-            "ExitWithBlockAlreadyEndedError",
-        ),
-        (
-            "returned",
-            ("raised_error",),
-            [start, failed, "DeliveryFailedNoBlockError"],
-            "ExitWithBlockAlreadyEndedError",
-        ),
-    ]
-    for rank, (block, endings, rules, exit_rule) in enumerate(inner_cases, start=len(cases) + 1):
-        cb_steps.extend(
-            [
+    delivered = ["OnCoreEndedStartsDelivery"]
+
+    for on_shed in (False, True):
+        steps: list[tuple[Step, str, list[str]]] = [
+            # An empty pull, and then a hold that sheds nothing.
+            *((WithExit(0, block), rule, []) for block, rule in ended_exits.items()),
+            (Publish(first, 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
+            (Publish("", 0), "PublishNewKey", ["OnPublishWithoutCallback"]),
+        ]
+        for block in ended_exits:
+            steps.append((Pull(None), "PullOpensHeldSet", []))
+            steps.append((WithExit(0, block), "ExitWithBlockOpen", ["OnCoreEndedWithoutCallback"]))
+        rank = 0
+        for endings, calls, outcomes in matrix:
+            for (block, ended_exit), outcome in zip(ended_exits.items(), outcomes, strict=True):
+                rank += 1
+                rules = [*delivered, *calls, outcome] if on_shed else ["OnCoreEndedWithoutCallback"]
+                steps += [
+                    (Publish("a", rank), "PublishNewKey", ["OnPublishWithoutCallback"]),
+                    (Pull(None), "PullOpensHeldSet", []),
+                    (Publish(first, rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
+                    (Nack(0, "a", True), "NackMarksRecord", []),
+                    (Publish("", rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
+                    (WithExit(0, block, endings), "ExitWithBlockOpen", rules),
+                    (WithExit(0, block), ended_exit, []),
+                ]
+        for block, ended_exit in ended_exits.items():
+            rank += 1
+            clean = [*delivered, returned, "DeliveryClean"]
+            steps += [
                 (Pull(1), "PullOpensHeldSet", []),
                 (Publish(first, rank), "DeferBehindHeldVersion", ["OnPublishWithoutCallback"]),
-                (WithExit(0, block, endings, release_inside=True), exit_rule, rules),
+                (
+                    WithExit(0, block, release_inside=True),
+                    ended_exit,
+                    clean if on_shed else ["OnCoreEndedWithoutCallback"],
+                ),
             ]
-        )
-    fired, _, delivery = run([step for step, _, _ in cb_steps], on_shed=True)
-    assert fired == [rule for _, rule, _ in cb_steps]
-    assert delivery == [rule for _, _, rules in cb_steps for rule in rules]
+        fired, _, delivery = run([step for step, _, _ in steps], on_shed=on_shed)
+        assert fired == [rule for _, rule, _ in steps]
+        assert delivery == [rule for _, _, rules in steps for rule in rules]
 
 
 ENDING = st.sampled_from(list(ENDINGS))
