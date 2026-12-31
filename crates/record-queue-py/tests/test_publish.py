@@ -1,11 +1,13 @@
 """Publishing to and inspecting a `RecordQueue`."""
 
 import gc
+import sys
 import weakref
 from typing import Any
 
 import pytest
 import record_queue as rq
+from record_queue._native import _NativeQueue
 
 
 def test_publish_and_inspect_example() -> None:
@@ -58,6 +60,13 @@ def test_a_wrong_argument_type_is_a_type_error(key: Any, rank: Any) -> None:
     assert len(q) == 0
 
 
+def test_two_queues_share_no_records() -> None:
+    first: rq.RecordQueue[str] = rq.RecordQueue()
+    second: rq.RecordQueue[str] = rq.RecordQueue()
+    first.publish("k1", rank=1, payload="v1")
+    assert "k1" not in second
+
+
 def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
     assert rq.RecordQueueError.__bases__ == (Exception,)
     assert rq.Refusal.__bases__ == (rq.RecordQueueError,)
@@ -75,3 +84,15 @@ def test_a_queue_that_its_own_payload_references_is_collected() -> None:
     del payload
     gc.collect()
     assert collected() is None
+
+
+def test_a_cycle_that_only_the_native_queue_can_break_is_freed() -> None:
+    marker = object()
+    native: _NativeQueue[object] = _NativeQueue()
+    # A tuple cannot drop what it holds, so the queue has to. A weak reference would not show
+    # that, because it dies before the cycle is broken.
+    native.publish("k1", 1, (native, marker))
+    held = sys.getrefcount(marker)
+    del native
+    gc.collect()
+    assert sys.getrefcount(marker) == held - 1

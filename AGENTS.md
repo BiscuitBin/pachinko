@@ -1,6 +1,6 @@
 # Repository instructions for AI agents
 
-This workspace holds `libpachinko`, `pachinko`, `record-queue`, and `record-queue-py` (all stubs).
+This workspace holds `libpachinko` and `pachinko` (both stubs), `record-queue`, and `record-queue-py`.
 
 `docs/specs/pachinko.allium`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/` decide behaviour and win over the code. Change behaviour there first, and leave any `open question` for the maintainer.
 

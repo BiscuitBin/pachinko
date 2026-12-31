@@ -16,9 +16,9 @@ tooling.
 ```text
 crates/libpachinko/       The library: multi-pocket domain; performs no effect (stub)
 crates/pachinko/          The service: supplies the effects (stub)
-crates/record-queue/      The single-pocket record queue; performs no effect (stub)
+crates/record-queue/      The single-pocket record queue; performs no effect
 crates/record-queue/specs/ Isolated Allium specifications for record-queue
-crates/record-queue-py/   PyO3 Python bindings, stubs, and pytest suite (stub)
+crates/record-queue-py/   PyO3 Python bindings, stubs, and pytest suite
 crates/record-queue-py/specs/ Allium specification for the Python interface
 docs/                     This handbook; manifest.yml registers every page
 docs/specs/               The root Allium specification: decides pachinko behaviour
