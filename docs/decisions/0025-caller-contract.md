@@ -30,7 +30,8 @@ through the library's `LeaseIds` trait.
 > **Changed on 2026-12-30.** Refusals were first named in order inside surface
 > `@guarantee` clauses, with no firing rule. No tool reads a `@guarantee`, so refusals
 > gave no test obligations. The two record-queue specifications use refusing rules now.
-> In the Python one, a rule that ends in a built-in Python error emits `Raised` instead.
+> In the Python one, a refusal that only Python has emits `PyRefused` instead, and a rule
+> that ends in a built-in Python error emits `Raised`.
 > [`pachinko.allium`](../specs/pachinko.allium) still uses guarantees, and will
 > change in a pull request of its own.
 
