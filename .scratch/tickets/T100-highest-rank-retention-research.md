@@ -1,0 +1,219 @@
+---
+id: T100
+title: "Research options for retaining a key's highest rank after its record leaves"
+status: todo
+depends_on: [T97]
+parallel_with: []
+branch: ticket/t100-highest-rank-retention-research
+estimated_size: L
+---
+
+# T100: Research options for retaining a key's highest rank after its record leaves
+
+## Context
+
+On 2026-12-31 the maintainer asked for research on options for retaining the highest rank
+observed for each key, so that lower-rank versions do not get through even after a queue
+has emptied. Follow `.scratch/tickets/CONVENTIONS.md`.
+
+**Maintainer rulings (2026-12-31):**
+
+- Cover both `record-queue` (with `record-queue-py`) and `libpachinko`
+  (`docs/specs/pachinko.allium`).
+- Keep nacked keys and equal ranks open for the research to compare.
+- Deliver design analysis, a primary-source web survey of prior art, and a throwaway Rust
+  memory benchmark that is never merged (`depends_on: [T97]`).
+- Leave false rejections open: cover structures that can wrongly reject a valid record
+  beside exact ones, state the risk and its size for each, and do not decide.
+
+**Ticket proposals (not rulings):** report path `.scratch/research/highest-rank/`; one
+research ticket (a separate ticket decides); a short restart-durability note per option
+(neither required nor excluded by the maintainer); and the starting-point options below.
+
+## The problem today
+
+A key's rank is forgotten earlier than when a whole queue or pocket empties. Today rank
+lives only on a live `Record` (`crates/record-queue/specs/record-queue.allium`,
+`crates/record-queue/src/queue.rs`, `docs/specs/pachinko.allium`). In both specifications,
+only two rules remove a `Record` (`not exists record`), both inside `Freed` when
+`deferred_position = null`: `ConsumeAckedRecord` (acked) and `DeadLetterNackedRecord`
+(nacked). That removes the key even while other keys stay queued; an emptied record queue
+or `idle` pocket is simply the case where every record has left. Once removed, both a
+lower rank (otherwise `DropStalePublish`) and an equal rank (otherwise
+`RefusePublishEqualRank`) hit `PublishNewKey` and are accepted as `new_key`.
+
+```python
+import record_queue as rq
+
+q: rq.RecordQueue[str] = rq.RecordQueue()
+q.publish("k1", rank=5, payload="v5")
+q.publish("k2", rank=1, payload="other")
+held = q.pull(limit=1)  # holds k1@5; k2 stays queued
+held.ack("k1")
+held.release()  # ConsumeAckedRecord removes k1; len(q) == 1
+
+late = q.publish("k1", rank=3, payload="v3")  # lower rank accepted as NEW_KEY
+assert late.outcome is rq.Outcome.NEW_KEY and late.shed is None
+assert [(r.key, r.rank) for r in q.pull()] == [("k2", 1), ("k1", 3)]
+```
+
+Publishing `("k1", rank=5, payload="v5")` after `held.release()` also returns `NEW_KEY`
+instead of raising `EqualRank`. In `docs/specs/pachinko.allium`, both rules also fire on
+lease expiry (`LeaseLapses` under `MarksStandHoweverLeaseEnds`), `PublishNewKey` ignores
+`Discard` and `DeadLetter`, and when a pocket becomes `idle` (or `parked` at
+`max_consecutive_expiries = 1`) a late lower or equal rank revives it via `PocketTouched`.
+
+**Why it matters:** publishers retry and reorder writes, and callers rely on rank order so
+consumers do not regress downstream state. Today that shield disappears as soon as a fast
+consumer finishes a key and ends its hold or lease.
+
+### Constraints
+
+- `record-queue` has `NoEffects`, no clock, pure `std`, `unsafe_code = "forbid"`, and
+  plain caller values (`crates/record-queue/specs/record-queue.allium`,
+  `docs/decisions/0041-record-queue-crate-and-python-bindings.md`, `Cargo.toml`).
+- `record-queue-py` exposes `len(queue)`, `key in queue`, `EqualRank`, and `on_shed`
+  (`crates/record-queue-py/specs/record-queue-py.allium`).
+- `libpachinko` has `Tick`, 12-hour default shed TTLs, persistent `idle`/`parked` pockets,
+  and `NeverRefusedForCapacity` (`Discard` then `DeadLetter`; never a `Record`)
+  (`docs/specs/pachinko.allium`).
+- `libpachinko` targets O(log N) pocket work at 100,000 pockets
+  (`docs/decisions/0023-pocket-order.md`); idle-pocket heap multiplies across pockets
+  (`.scratch/research/queue-prototypes/README.md`).
+- Operators replay shed payloads by publishing again against the stored rank
+  (`docs/decisions/0038-shed-listing-and-new-pocket-first.md`).
+
+## Non-goals
+
+- No edit under `crates/`, `docs/`, or any specification, manifest, or lockfile on the
+  ticket branch, and no decision record.
+- No option treated as decided; label any researcher recommendation as such.
+- Do not push the benchmark branch without approval, and do not install or run surveyed
+  external systems.
+
+## Questions the research must answer
+
+1. **Semantics:**
+   - Should `DeadLetterNackedRecord` update the remembered rank or only
+     `ConsumeAckedRecord`, and how does each fit Decision 0038 replay?
+   - When `rank = R` arrives after a record leaves, should it refuse (`equal_rank`), shed
+     (`stale`), or accept (`new_key`)? What changes for retries, `on_shed`, and
+     `PocketTouched`?
+   - Does `rank < R` always act like `DropStalePublish`?
+   - Do remembered ranks affect `len(queue)`, `is_empty()`, `contains_key`/`key in queue`,
+     `keys()`, `IdleHasNoRecords`, or `QueuedHasRecords`?
+2. **Memory cost and forgetting:**
+   - How does memory grow for keys that never return versus reused keys, in one deep queue
+     and across many `idle` pockets?
+   - What may be forgotten and when (never, count/byte cap, TTL, arrival window, rank
+     floor, caller prune, or `NeverRefusedForCapacity`)?
+   - For each lossy structure, what false rejection can occur, how large is its rate
+     (formula and measured), and can a caller detect it?
+3. **Layer fit:**
+   - How does each option fit `record-queue`'s `NoEffects` and pure `std` rules, and
+     `record-queue-py`'s API (`on_shed`, `payloads()`, `notes()`)?
+   - How does each fit `libpachinko`'s `Pocket` lifecycle, `Tick`, `NeverRefusedForCapacity`
+     reclamation order, and 100,000-pocket scale?
+   - Should retention be always-on or opt-in per record queue or deployment?
+4. **Prior art (primary sources):**
+   - How do comparable systems (starting ideas: Kafka idempotent producers, KIP-889,
+     compacted tombstones; Cassandra `gc_grace_seconds`; Elasticsearch `index.gc_deletes`;
+     NATS JetStream `Nats-Msg-Id`; SQS FIFO; BullMQ, Oban, River; CRDT tombstones) retain
+     high versions after consumption or deletion and bound memory?
+   - Match `.scratch/research/prior-art.md`: primary sources, whole-page URLs, dates read,
+     reader grades (`one reader`, `second reader`, `source read`), "not found" vs
+     "not verified".
+5. **Restart durability (ticket proposal):**
+   - For each option, add a short note on interaction with a future write-ahead log or
+     snapshot restart, without designing the log.
+
+## Starting-point options and comparison
+
+Proposed by this ticket — not a closed list and not a recommendation; add others found:
+
+1. **Unbounded rank map (exact):** keep `key -> i64` forever; unbounded on ephemeral keys.
+2. **Count- or byte-bounded exact cache (LRU, FIFO, clock, S3-FIFO):** clock-free, zero
+   false rejections, forgets old keys once full.
+3. **Time-bounded retention (TTL):** `Tick` in `libpachinko` (caller cutoff or prune in
+   `record-queue`); memory scales with unique-key rate times TTL.
+4. **TTL with cap or `NeverRefusedForCapacity`:** decay by TTL and reclaim oldest ranks
+   under memory pressure alongside `Discard` and `DeadLetter`.
+5. **Monotonic rank floor:** raise a single `floor: i64` on forgetting; O(1) memory, exact
+   only for globally monotonic ranks, causes false rejections otherwise.
+6. **Fixed-memory lossy structures:** hash-indexed max-rank array, max sketch, or
+   truncated-fingerprint table; constant memory, collision-driven false rejections.
+7. **Caller-controlled forgetting or external tracking:** explicit `prune`/`forget`/
+   `set_floor`, or keep post-drain tracking outside `record-queue`.
+
+Compare all options in one matrix across: stale-leak boundary; nacked-key and equal-rank
+fit (with Decision 0038); false-rejection risk and size; analytical and measured bytes per
+key; ephemeral-key and `idle`-pocket growth; operation complexity and latency;
+`record-queue`/`record-queue-py` fit; `libpachinko` fit; and the restart-durability note.
+
+## Throwaway Rust memory benchmark
+
+- **What to learn:** retained heap bytes per remembered key across key sizes (up to the
+  1,024-byte combined `pocket_key + "/" + record_key` limit in
+  `docs/specs/pachinko.allium`) and drained key counts against unchanged `RecordQueue`;
+  per-pocket cost across many `idle` pockets; latency cliffs; and measured false-rejection
+  rates on fresh keys for lossy structures.
+- **Where the code goes:** a local branch `spike/t100-highest-rank-bench` cut from the
+  ticket branch. Because `crates/record-queue/Cargo.toml` inherits `unsafe_code = "forbid"`,
+  a counting `#[global_allocator]` (`unsafe impl GlobalAlloc`) cannot compile inside
+  `crates/record-queue`; put any such harness in a spike-only crate with its own `[lints]`
+  run via `just bench`, or use another reproducible method noted in the report.
+- **Reproducibility:** commit the spike clean before running, use deterministic keys, check
+  the memory counter on a known allocation, and repeat each case at least three times.
+- **What the report must hold in place of the code:** exact Rust types and layouts,
+  measurement method, workload definitions and seeds, raw tables (bytes, bytes per key,
+  false-rejection rates, latency), and run metadata (base and spike SHAs, command, OS, CPU,
+  RAM, `rustc --version`, allocator, and caveats).
+
+## Files touched
+
+| File | Change |
+| --- | --- |
+| `.scratch/research/highest-rank/` | new: report, prior-art survey, matrix, benchmark results (proposal) |
+| `.scratch/tickets/T100-highest-rank-retention-research.md` | `status:` and hand-back notes only |
+
+## Steps
+
+1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 and re-verify the problem facts.
+2. Run the primary-source web survey of prior art (public web reading is authorised above).
+3. Complete the dual-layer design analysis, answering all five question groups in one
+   matrix.
+4. Cut `spike/t100-highest-rank-bench`, run the benchmark against `T97`'s `RecordQueue`,
+   and transcribe full layouts, methodology, metadata, and raw results into the report.
+5. Write `.scratch/research/highest-rank/` in plain language (ISO 24495-1:2023,
+   `docs/project/terminology.md`), separating rulings, proposals, evidence, and
+   recommendations.
+6. Run `just check` and one `.scratch/tickets/CONVENTIONS.md` §14 review (`conformance` and
+   `breakage`, with `breakage` re-reading cited URLs to grade upheld rows `second reader`).
+7. Ask before running `just check-links-online` (a `network` recipe) if outward URLs were
+   added; then rebase, rerun `just check`, fill hand-back notes, commit `status: done`,
+   and ask before pushing.
+
+## Acceptance criteria
+
+- `.scratch/research/highest-rank/` answers all five question groups for both layers in one
+  matrix, with no option or open choice treated as decided.
+- Nacked keys (with Decision 0038 replay), equal ranks, and lossy structures (with
+  false-rejection risk and size) are compared beside exact options.
+- Every prior-art claim has a primary whole-page URL, date read, and reader grade, or
+  states "not found" or "not verified".
+- The benchmark ran clean on `spike/t100-highest-rank-bench`, and the report holds layouts,
+  method, workloads, metadata, SHAs, and raw figures.
+- `git diff --name-only origin/main..HEAD` lists only `.scratch/research/highest-rank/` and
+  `.scratch/tickets/T100-highest-rank-retention-research.md`.
+- `just check` passes cleanly, verification output and the §14 review record are quoted in
+  hand-back notes, and `status: done` is committed.
+
+## Verification
+
+- Ticket branch: `just check`, `git diff --name-only origin/main..HEAD`, and (if outward
+  URLs were added and authorised) `just check-links-online`.
+- Spike branch: `just bench` command, exit status, and commit SHA quoted in the report.
+
+## Hand-back notes
+
+None yet.
