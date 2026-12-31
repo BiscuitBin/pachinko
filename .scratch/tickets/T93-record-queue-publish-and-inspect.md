@@ -25,9 +25,10 @@ run `just lock` and `just sync` here. Follow `.scratch/tickets/CONVENTIONS.md`.
 
 Update both specifications for the `i64`-rank ruling, then implement the first vertical slice:
 creating a queue, publishing versions (new key, supersede on queued keys, stale), handling
-publish refusals, and inspecting membership (`len`, `in`). After this ticket merges, every
-callable operation matches both specifications, deterministic stateful property tests start
-in both Rust and Python, and the repository docs no longer call these two crates stubs.
+publish refusals, and inspecting membership (`len`, `in`). After this ticket merges, the
+operations it introduces match both specifications (`T94`–`T99` add the rest),
+deterministic stateful property tests start in both Rust and Python, and the repository docs
+no longer call these two crates stubs.
 
 A Python caller can run this example (turn it into a `pytest` test):
 
