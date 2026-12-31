@@ -15,8 +15,8 @@ does not touch the workspace's `unsafe_code = "forbid"` gate.
 | Field | Value |
 | --- | --- |
 | Base commit SHA (ticket branch) | `a12b13c9281d5e97e315f0ea3867b99d3d80a8a5` |
-| Spike branch | `spike/t100-highest-rank-bench` (saved locally at spike hand-back) |
-| One-command offline rebuild | `sh run_all.sh` (runs `cargo test --offline -- --test-threads=1`, `cargo build --release --offline`, `t100-highest-rank-bench --out out`, and all six `/usr/bin/time -l t100-highest-rank-bench --rss-probe <mode>` probes) |
+| Spike branch | `spike/t100-highest-rank-bench` (commit `be9b66b`, folder `spikes/highest-rank/bench/`) |
+| One-command offline rebuild | `sh run_all.sh` (runs `cargo test --offline -- --test-threads=1` — tests run one at a time because the counting allocator is shared across threads — `cargo build --release --offline`, `t100-highest-rank-bench --out out`, and all six `/usr/bin/time -l t100-highest-rank-bench --rss-probe <mode>` probes) |
 | Default CLI suites (`--only`, `--repeats 3`) | `instruments`, `small`, `priority4`, `mvp`, `pockets`, `plainfifo`, `final4` (optional deeper suites: `memory`, `memory10m`, `workloads`, `latency`) |
 | Exit status | `0` across all suites and probes |
 | Repetitions per case | `3` (median reported; min–max spreads given for timed runs) |
@@ -113,6 +113,7 @@ measurement helpers, including required helper code consistently across models, 
 - **Blocks** (`GenerationsMapsGuard` + `PlainKey`): **74** lines (63 + 11)
 - **Recent keys, oldest first — linked** (`BTreeCacheGuard` + `PlainKey`): **104** lines (93 + 11)
 - **Packed blocks** (`BTreeFrozenGenerationsGuard` + `PlainFrozenBlock` + `FrozenRanks` + `PlainKey`): **151** lines (66 + 49 + 25 + 11)
+- **Recent keys, oldest first — compact index** (`LeanCacheGuard` + `LeanKeySlot`): **180** lines (a real implementation needs more for incremental growth and bounded lookup time)
 
 Exact Rust structs for the benchmarked options on `spike/t100-highest-rank-bench`:
 
@@ -411,6 +412,7 @@ one shared map at 80 B/key.)*
   `log2 C(U, n) + 64n` bits. Keeping wrong refusals of returning keys rare also requires
   roughly 64 bits of rank information per key.
 - **Never refusing good records (mirror bound):** Any structure using `b` bits that never
-  refuses a good record must let through at least `1 - b / (n log2(U / n))` of late lower
-  ranks when `n` keys left at one rank and each is equally likely to return at a fixed
-  lower rank.
+  refuses a good record must, for some history of `n` keys leaving at one rank (or on
+  average over uniformly chosen histories), let through at least
+  `1 - b / (n log2(U / n))` of late lower ranks when each remembered key is equally likely
+  to return at a fixed lower rank.

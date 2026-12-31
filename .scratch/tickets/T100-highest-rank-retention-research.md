@@ -28,7 +28,12 @@ has emptied. Follow `.scratch/tickets/CONVENTIONS.md`.
   beside exact ones, state the risk and its size for each, and do not decide.
 - **Promise, semantics, and rank comparability (ruled 2026-12-31):** "from the consumer's
   perspective, and this is all consumers of a given queue, the ranks for a given key
-  should be strictly monotonically increasing."
+  should be strictly monotonically increasing." And: "from the Q consumer's perspective,
+  it should be indistinguishable as to whether or not there's still a record for a given
+  key within the queue or not. Same thing is true for the publisher ... whether the queue
+  is now empty after having previously had records for a given key, or still has records
+  for a given key, it should still operate the same in regards to accepting or rejecting
+  published records for a given key at a given rank."
   1. One history per key across the whole queue (in `libpachinko`, one pocket) and all its
      consumers.
   2. A nacked record counts as provided.
@@ -39,8 +44,9 @@ has emptied. Follow `.scratch/tickets/CONVENTIONS.md`.
   5. Handing out an unsettled record again at its own rank is not a new version and is
      allowed: "Strictly increasing then applies to each new version of a key. Handing back
      the same unfinished record isn't a new version."
-  6. "Ranks are not comparable between keys!" No option may compare ranks of different
-     keys or let two keys share one rank value.
+  6. "Ranks are not comparable between keys!" *(Under our reading — not the maintainer's
+     own words — no option may compare ranks of different keys or let two keys share one
+     rank value.)*
   7. **Correctness must not depend on a clock (ruled 2026-12-31):** "Absolutely not. This
      is a terrible idea. It completely misses the point of doing the version ranks ... we
      should avoid using the wall clock for anything that concerns correctness. If we ever
@@ -51,6 +57,9 @@ has emptied. Follow `.scratch/tickets/CONVENTIONS.md`.
 - **Lateness goal (2026-12-31; used as a planning estimate to choose the limit, not part
   of the queue's promise):** "At min seconds/minutes. Ideally we would also handle days or
   more, but we will need to consider trade offs." (No new-keys-per-second figure set.)
+
+These rulings say what the queue should do. How far a queue with limited memory can keep
+to them is what the report answers.
 
 **Ticket proposals (not rulings):** report path `.scratch/research/highest-rank/`; one
 research ticket (a separate ticket decides); a short restart-durability note per option

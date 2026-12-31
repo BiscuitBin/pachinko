@@ -61,8 +61,8 @@ user reports are stated apart.
 
 ## What this survey did not verify
 
-- BullMQ, Oban, and River were not surveyed after cross-key rank comparisons were ruled out
-  (earlier queue notes sit in [`prior-art.md`](../prior-art.md)).
+- BullMQ, Oban, River, and CRDT tombstones were not surveyed (earlier queue notes sit in
+  [`prior-art.md`](../prior-art.md)).
 - No surveyed system was installed or run, except Rust's own `HashMap`, which was measured
   (see [`benchmark.md`](./benchmark.md)).
 - Whether SQS FIFO has an undocumented override for its 5-minute deduplication window was
