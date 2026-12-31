@@ -55,10 +55,10 @@ class HeldSet[T]:
     set has none. If a queue's pull holds nothing, the set it returns has already ended.
     """
 
-    def __init__(self, queue: RecordQueue[T], records: list[HeldRecord[T]]) -> None:
-        self._records = records
+    def __init__(self, queue: RecordQueue[T], rows: list[tuple[str, int, T]]) -> None:
+        self._records = [HeldRecord(*row) for row in rows]
         # The queue while the set is open, and then the result.
-        self._queue_or_ended: RecordQueue[T] | Ended[T] = queue if records else Ended((), ())
+        self._queue_or_ended: RecordQueue[T] | Ended[T] = queue if rows else Ended((), ())
 
     def pull(self, limit: int | None = None) -> list[HeldRecord[T]]:
         """Hold up to `limit` more queued records, or all of them, and return only those.
@@ -71,10 +71,10 @@ class HeldSet[T]:
             raise HeldSetEnded
         # Arrivals only rise, so the new records go after those held now. A finalizer that runs
         # while they are built can pull later ones, or release the set, which replaces `_records`.
-        held = self._records
-        index = len(held)
+        current = self._records
+        index = len(current)
         records = [HeldRecord(*row) for row in queue._native.pull_more(limit)]
-        held[index:index] = records
+        current[index:index] = records
         return records
 
     def release(self) -> Ended[T]:
@@ -143,7 +143,7 @@ class RecordQueue[T]:
             rows = self._native.pull(limit)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]] from None
-        held = HeldSet(self, [HeldRecord(*row) for row in rows])
+        held = HeldSet(self, rows)
         if held:
             self._held = held
         return held
