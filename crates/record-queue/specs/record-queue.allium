@@ -102,6 +102,7 @@ enum Mark { unsettled | acked | nacked }
 enum Refusal {
     equal_rank |
     already_held |
+    wrong_queue |
     held_set_ended |
     record_not_held |
     mark_conflict
@@ -409,10 +410,14 @@ rule RefusePullAlreadyHeld {
     ensures: Refused(queue: queue, reason: Refusal.already_held)
 }
 
+-- PullMore, Ack, Nack and End name the queue they act on beside the held
+-- set. A held set of another queue, open or ended, is refused before any
+-- other check.
+
 rule PullIntoHeldSet {
-    when: PullMore(held_set, limit?)
+    when: PullMore(queue, held_set, limit?)
+    requires: held_set.queue = queue
     requires: held_set.status = open
-    let queue = held_set.queue
     let batch = take_ordered(queue.queued_records, limit)
     let views = held_views(batch)
     ensures:
@@ -421,8 +426,15 @@ rule PullIntoHeldSet {
         Batch(held_set: held_set, records: views)
 }
 
+rule RefusePullMoreWrongQueue {
+    when: PullMore(queue, held_set, _?)
+    requires: held_set.queue != queue
+    ensures: Refused(queue: queue, held_set: held_set, reason: Refusal.wrong_queue)
+}
+
 rule RefusePullMoreEnded {
-    when: PullMore(held_set, _?)
+    when: PullMore(queue, held_set, _?)
+    requires: held_set.queue = queue
     requires: held_set.status = ended
     ensures: Refused(held_set: held_set, reason: Refusal.held_set_ended)
 }
@@ -452,7 +464,8 @@ rule HoldRecord {
 -- Refuse*NotHeld never does.
 
 rule AckMarksRecord {
-    when: Ack(held_set, key)
+    when: Ack(queue, held_set, key)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: exists record
@@ -464,7 +477,8 @@ rule AckMarksRecord {
 }
 
 rule AckRepeats {
-    when: Ack(held_set, key)
+    when: Ack(queue, held_set, key)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: exists record
@@ -474,14 +488,27 @@ rule AckRepeats {
     ensures: Marked(held_set: held_set, key: key)
 }
 
+rule RefuseAckWrongQueue {
+    when: Ack(queue, held_set, key)
+    requires: held_set.queue != queue
+    ensures: Refused(
+        queue: queue,
+        held_set: held_set,
+        key: key,
+        reason: Refusal.wrong_queue
+    )
+}
+
 rule RefuseAckEnded {
-    when: Ack(held_set, key)
+    when: Ack(queue, held_set, key)
+    requires: held_set.queue = queue
     requires: held_set.status = ended
     ensures: Refused(held_set: held_set, key: key, reason: Refusal.held_set_ended)
 }
 
 rule RefuseAckNotHeld {
-    when: Ack(held_set, key)
+    when: Ack(queue, held_set, key)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: not exists record or record.status != held or record.held_set != held_set
@@ -489,7 +516,8 @@ rule RefuseAckNotHeld {
 }
 
 rule RefuseAckMarkConflict {
-    when: Ack(held_set, key)
+    when: Ack(queue, held_set, key)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: exists record
@@ -500,7 +528,8 @@ rule RefuseAckMarkConflict {
 }
 
 rule NackMarksRecord {
-    when: Nack(held_set, key, note?)
+    when: Nack(queue, held_set, key, note?)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: exists record
@@ -513,7 +542,8 @@ rule NackMarksRecord {
 }
 
 rule NackRepeats {
-    when: Nack(held_set, key, _?)
+    when: Nack(queue, held_set, key, _?)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: exists record
@@ -523,14 +553,27 @@ rule NackRepeats {
     ensures: Marked(held_set: held_set, key: key)
 }
 
+rule RefuseNackWrongQueue {
+    when: Nack(queue, held_set, key, _?)
+    requires: held_set.queue != queue
+    ensures: Refused(
+        queue: queue,
+        held_set: held_set,
+        key: key,
+        reason: Refusal.wrong_queue
+    )
+}
+
 rule RefuseNackEnded {
-    when: Nack(held_set, key, _?)
+    when: Nack(queue, held_set, key, _?)
+    requires: held_set.queue = queue
     requires: held_set.status = ended
     ensures: Refused(held_set: held_set, key: key, reason: Refusal.held_set_ended)
 }
 
 rule RefuseNackNotHeld {
-    when: Nack(held_set, key, _?)
+    when: Nack(queue, held_set, key, _?)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: not exists record or record.status != held or record.held_set != held_set
@@ -538,7 +581,8 @@ rule RefuseNackNotHeld {
 }
 
 rule RefuseNackMarkConflict {
-    when: Nack(held_set, key, _?)
+    when: Nack(queue, held_set, key, _?)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let record = Record{queue: held_set.queue, key: key}
     requires: exists record
@@ -564,7 +608,8 @@ rule RefuseNackMarkConflict {
 -- held_set.held_records: cannot fail when invariants hold.
 
 rule EndHeldSet {
-    when: End(held_set)
+    when: End(queue, held_set)
+    requires: held_set.queue = queue
     requires: held_set.status = open
     let held_in_order = take_ordered(held_set.held_records, null)
     let shed = shed_from_end(held_in_order)
@@ -575,8 +620,15 @@ rule EndHeldSet {
     ensures: Ended(held_set: held_set, shed: shed)
 }
 
+rule RefuseEndWrongQueue {
+    when: End(queue, held_set)
+    requires: held_set.queue != queue
+    ensures: Refused(queue: queue, held_set: held_set, reason: Refusal.wrong_queue)
+}
+
 rule RefuseEndEnded {
-    when: End(held_set)
+    when: End(queue, held_set)
+    requires: held_set.queue = queue
     requires: held_set.status = ended
     ensures: Refused(held_set: held_set, reason: Refusal.held_set_ended)
 }
@@ -764,10 +816,10 @@ surface HeldSetAccess {
             record.mark
 
     provides:
-        PullMore(held_set, limit?)
-        Ack(held_set, key)
-        Nack(held_set, key, note?)
-        End(held_set)
+        PullMore(queue, held_set, limit?)
+        Ack(queue, held_set, key)
+        Nack(queue, held_set, key, note?)
+        End(queue, held_set)
 
     @guarantee HeldRecordsOrderedByPosition
         -- Held records exposed here are listed in (position, key) order

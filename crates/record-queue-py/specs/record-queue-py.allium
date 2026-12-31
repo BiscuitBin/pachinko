@@ -461,13 +461,19 @@ rule EmptyPullAnswer {
 -- HeldSetEnded before RecordNotHeld.
 -- In the rules below (and ReleaseOpenHeldSet / ExitWithBlockOpen),
 -- held_set.inner != null beside held_set.status = open restates
--- OpenHasCoreHeldSet: cannot fail when invariants hold.
+-- OpenHasCoreHeldSet, and held_set.queue.status = ready restates
+-- OpeningHasNoHolds: neither can fail when invariants hold.
 
 rule PyPullMore {
     when: PullMore(held_set, limit?)
     requires: held_set.status = open
     requires: held_set.inner != null
-    ensures: core/PullMore(held_set: held_set.inner, limit: limit)
+    requires: held_set.queue.status = ready
+    ensures: core/PullMore(
+        queue: held_set.queue.inner,
+        held_set: held_set.inner,
+        limit: limit
+    )
 }
 
 rule RefusePullMoreEnded {
@@ -499,8 +505,9 @@ rule PyAck {
     when: Ack(held_set, key)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     requires: is_utf8_string(key)
-    ensures: core/Ack(held_set: held_set.inner, key: key)
+    ensures: core/Ack(queue: held_set.queue.inner, held_set: held_set.inner, key: key)
 }
 
 rule RefuseAckEnded {
@@ -530,8 +537,14 @@ rule PyNack {
     when: Nack(held_set, key, note?)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     requires: is_utf8_string(key)
-    ensures: core/Nack(held_set: held_set.inner, key: key, note: note)
+    ensures: core/Nack(
+        queue: held_set.queue.inner,
+        held_set: held_set.inner,
+        key: key,
+        note: note
+    )
 }
 
 rule RefuseNackEnded {
@@ -592,9 +605,10 @@ rule ReleaseOpenHeldSet {
     when: Release(held_set)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     ensures: held_set.exit_block = null
     ensures: held_set.exit_block_error = null
-    ensures: core/End(held_set: held_set.inner)
+    ensures: core/End(queue: held_set.queue.inner, held_set: held_set.inner)
 }
 
 rule ReleaseEndedHeldSet {
@@ -630,9 +644,10 @@ rule ExitWithBlockOpen {
     when: ExitBlock(held_set, block, block_error?)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     ensures: held_set.exit_block = block
     ensures: held_set.exit_block_error = block_error
-    ensures: core/End(held_set: held_set.inner)
+    ensures: core/End(queue: held_set.queue.inner, held_set: held_set.inner)
 }
 
 rule ExitWithBlockAlreadyEndedClean {
@@ -894,6 +909,8 @@ surface PyQueueAccess {
         --         held_set_ended    -> HeldSetEnded
         --         record_not_held   -> RecordNotHeld
         --         mark_conflict     -> MarkConflict
+        --         wrong_queue has no class: a PyHeldSet always passes its
+        --         own queue (CoreQueueMatches), so no caller meets it.
         --       PyRefusal (via PyRefused):
         --         rank_out_of_range -> RankOutOfRange
         --         held_set_open     -> HeldSetOpen
