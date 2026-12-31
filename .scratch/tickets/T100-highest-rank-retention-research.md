@@ -44,9 +44,9 @@ has emptied. Follow `.scratch/tickets/CONVENTIONS.md`.
   5. Handing out an unsettled record again at its own rank is not a new version and is
      allowed: "Strictly increasing then applies to each new version of a key. Handing back
      the same unfinished record isn't a new version."
-  6. "Ranks are not comparable between keys!" *(Under our reading — not the maintainer's
-     own words — no option may compare ranks of different keys or let two keys share one
-     rank value.)*
+  6. "Ranks are not comparable between keys!" No option may compare ranks of different
+     keys. *(Under our reading — not the maintainer's own words — two keys may not share
+     one stored rank either.)*
   7. **Correctness must not depend on a clock (ruled 2026-12-31):** "Absolutely not. This
      is a terrible idea. It completely misses the point of doing the version ranks ... we
      should avoid using the wall clock for anything that concerns correctness. If we ever
@@ -259,7 +259,7 @@ key; ephemeral-key and `idle`-pocket growth; operation complexity and latency;
 ## Hand-back notes
 
 Quoted outputs are from commit `48a6740`, the last change to the report, unless a line names
-another commit. The commit after it changes only this ticket.
+another commit. The commits after it change only this ticket.
 
 - **Outcome:** `.scratch/research/highest-rank/README.md` recommends one promise, the ranks of
   at least the last `N` different keys to leave, and two steps to it: remember every key, then
@@ -271,16 +271,16 @@ another commit. The commit after it changes only this ticket.
   three times. Run them one at a time (`--test-threads=1`): they share one memory counter.
 - **Corrected late:** the full rerun showed that one table came from a model with an unused field
   of 8 bytes a key. The report now has the figures of the saved code. The compact index takes 56
-  bytes for a 16-byte key, not 64. Every other byte count and count of different answers was the
-  same.
+  bytes for a 16-byte key, not 64. The other tables gave the same byte counts and the
+  same counts of different answers.
 - **Where this ticket's text was not followed:**
 
 | Asked | Done | Decided by |
 | --- | --- | --- |
-| Benchmark by `just bench` on a spike branch, committed before the run | A crate of its own with `run_all.sh`, run first and saved on the branch afterwards | The team lead |
-| All five question groups in one matrix | One short table; the rest is in prose and in `benchmark.md` | The team lead, by a limit of 2,000 words |
+| Benchmark by `just bench` on a spike branch, committed before the run | A crate of its own with `run_all.sh`, run first and saved on the branch afterwards | The team |
+| All five question groups in one matrix | One short table; the rest is in prose and in `benchmark.md` | The team, by a limit of 2,000 words |
 | A restart note for each option | One note for all options inside the queue, one for a guard outside | The team |
-| Measured rate of false rejections | Calculated for stored hashes, not measured; the other structures that reject wrongly were ruled out | The rulings, and the team for hashes |
+| Measured rate of false rejections | For stored hashes, the odds of a collision were estimated and false refusals were not measured; the other structures that reject wrongly were ruled out | The rulings, and the team for hashes |
 | LRU, clock and S3-FIFO | Named, with the reason why they cannot promise the last `N`; not measured | The team |
 | BullMQ, Oban, River and CRDT tombstones | Not surveyed | The team |
 
@@ -300,7 +300,7 @@ another commit. The commit after it changes only this ticket.
     Triage: a separate Claude Opus 5.6 session.
   - Breakage, 5 findings: 4 valid, 1 valid in part. The one given as high says that the rulings read
     as if a queue with a limit could always keep them. The report says that it cannot, so it was
-    judged medium; the ticket has one sentence more, and no ruling was reworded.
+    judged medium; the ticket has one sentence more, and no quotation was changed.
   - Conformance, 11 findings, all valid, none high. Two matter for the decisions: nobody had asked
     whether remembering is always on, and a stored hash needs an exception to the ruling on ranks
     of different keys. Both are in the report now.
