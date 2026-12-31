@@ -10,12 +10,16 @@ use record_queue::{HeldSet, HeldView, Mark, RecordQueue, Refusal, ShedReason};
 
 type Queue = RecordQueue<i64, &'static str>;
 
-/// Publishes each `(key, rank, arrival)`. A version's payload is its arrival.
-fn publish(queue: &mut Queue, versions: &[(&str, i64, i64)]) {
+/// Publishes each `(key, rank, arrival)`, and returns the payloads this sheds. A version's payload
+/// is its arrival.
+fn publish(queue: &mut Queue, versions: &[(&str, i64, i64)]) -> Vec<i64> {
+    let mut shed = Vec::new();
     for &(key, rank, arrival) in versions {
         let result = queue.publish(key.to_owned(), rank, arrival, arrival);
         assert!(result.is_ok(), "{key:?} at {rank}");
+        shed.extend(result.ok().and_then(|result| result.shed));
     }
+    shed.into_iter().map(|shed| shed.payload).collect()
 }
 
 /// Pulls every queued record.
@@ -48,7 +52,11 @@ fn assert_refused(queue: &mut Queue, held_set: &HeldSet, refusal: Refusal) {
     for key in ["acked", "nacked", "unsettled", "queued", "never published"] {
         assert_eq!(queue.ack(held_set, key), Err(refusal), "{key}");
         assert_eq!(shown(queue), before, "{key}");
-        assert_eq!(queue.nack(held_set, key, None), Err(refusal), "{key}");
+        assert_eq!(
+            queue.nack(held_set, key, Some("late")),
+            Err(refusal),
+            "{key}"
+        );
         assert_eq!(shown(queue), before, "{key}");
     }
 }
@@ -141,7 +149,8 @@ fn its_mark_and_a_waiting_version_decide_what_becomes_of_a_held_version() {
         // The newer versions arrive after the mark, and the first one's arrival is their position.
         let mut versions = vec![("b", 1, 1), ("a", 2, 2), ("c", 1, 3), ("a", 3, 4)];
         versions.retain(|(key, ..)| newer || *key != "a");
-        publish(&mut queue, &versions);
+        let replaced = if newer { vec![2] } else { vec![] };
+        assert_eq!(publish(&mut queue, &versions), replaced);
 
         let shed = queue.end(&held_set).expect("the set is open");
         let shed: Vec<_> = shed

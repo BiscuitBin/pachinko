@@ -266,7 +266,8 @@ class Model:
             f"Refuse{call}MarkConflict": (mark is other, rq.MarkConflict),
         }
         rule = only_rule({name: applies for name, (applies, _) in rules.items()})
-        if rule == f"{call}MarksRecord" and record is not None:
+        if rule == f"{call}MarksRecord":
+            assert record is not None
             record.mark, record.note = new, note
             held.views = self.held_views()
         refusal_type = rules[rule][1]
@@ -317,7 +318,8 @@ class Model:
                 del self.records[key]
                 continue
             position = record.position
-            if rule.endswith("QueueDeferred") and record.deferred_position is not None:
+            if rule.endswith("QueueDeferred"):
+                assert record.deferred_position is not None
                 position = record.deferred_position
             self.records[key] = Record(record.rank, record.payload, position)
         return rq.Ended(tuple(dead_letters), tuple(superseded))
@@ -349,8 +351,8 @@ class Model:
             assert shown == [(key, record.rank, record.payload) for key, record in self.in_order()]
             return
         # The highest rank supersedes any lower version, and is refused by an equal one.
-        for index, key in enumerate(list(self.records), start=1):
-            self.publish(key, RANK_MAX, -index)
+        for key in list(self.records):
+            self.publish(key, RANK_MAX, -1)
 
 
 def run(steps: list[Step]) -> tuple[list[str], list[str]]:
