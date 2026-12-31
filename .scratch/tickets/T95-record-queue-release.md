@@ -118,6 +118,8 @@ assert [(r.key, r.rank) for r in again] == [("a", 2), ("b", 1)]  # a@2 kept old 
 - Rust `held_records` on an ended hold of the same queue returns `Ok(vec![])`
   (`EndedHasNoHeldRecords`, not `HeldSetEnded`), while a foreign handle returns
   `Err(Refusal::WrongQueue)`.
+- `end` on a queue cloned with an open hold works with the clone's own handle and leaves
+  the original's hold open.
 - Multiple unsettled deferred records shed in `(position, key)` order, including ties at
   equal arrival and falling arrivals in Rust.
 - An unsettled deferred version keeps its old position ahead of records that arrived later.

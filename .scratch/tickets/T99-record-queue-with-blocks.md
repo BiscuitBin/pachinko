@@ -90,7 +90,7 @@ When an open hold ends with `on_shed` set and non-empty `shed_list`, commit the 
 
 ### Full-spec closure (`ExceptionHierarchy` and cross-lane integration)
 
-- Verify the full 9-class exception tree (`ExceptionHierarchy`): `RecordQueueError(Exception)`,
+- Verify the full 10-class exception tree (`ExceptionHierarchy`): `RecordQueueError(Exception)`,
   `Refusal(RecordQueueError)` with subclasses `RankOutOfRange`, `EqualRank`, `AlreadyHeld`,
   `HeldSetEnded`, `RecordNotHeld`, `MarkConflict`, `HeldSetOpen` (none having built-in
   parents beyond `Exception`), `OnShedFailed(RecordQueueError)` (neither `Refusal` nor
@@ -121,7 +121,7 @@ When an open hold ends with `on_shed` set and non-empty `shed_list`, commit the 
 - Empty pull inside `with`: clean exit and error exit.
 - One release shedding both `NACKED` dead letters and `SUPERSEDED` versions delivers all of
   them to `on_shed` in core `(position, key)` order while `held.ended` partitions them.
-- Full 9-class `ExceptionHierarchy` MRO check (no built-in parents beyond `Exception`,
+- Full 10-class `ExceptionHierarchy` MRO check (no built-in parents beyond `Exception`,
   `OnShedFailed` neither `Refusal` nor `ExceptionGroup`, `UnicodeEncodeError` outside
   `RecordQueueError`).
 - Completed Hypothesis stateful model covering `with`-block exits (`returned`,
@@ -162,7 +162,7 @@ silent. Put Python tests in `crates/record-queue-py/tests/`.
   `record-queue-py` specification.
 - Passing tests for the Goal example, all seven `CallResult` rows, already-released and
   empty-pull `with` blocks, mixed dead-letter and superseded `on_shed` ordering, the full
-  9-class `ExceptionHierarchy`, and the Hypothesis stateful model reaching every outcome.
+  10-class `ExceptionHierarchy`, and the Hypothesis stateful model reaching every outcome.
 
 ## Review
 

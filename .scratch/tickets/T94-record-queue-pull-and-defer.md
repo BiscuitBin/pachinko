@@ -101,10 +101,11 @@ assert rec.rank == 1 and rec.payload == "b1"  # held view unchanged
   `held_records(&self, held_set: &HeldSet) -> Result<Vec<HeldView<P>>, Refusal>` (`P: Clone`).
   Following `HeldSetAccess` (updated in commit 1), `held_records` checks `Arc::ptr_eq` and
   returns `Err(Refusal::WrongQueue)` for a handle from another queue.
-- `RecordQueue::clone` mints a fresh `Arc<()>` token for the clone and rebinds the clone's
-  open `HeldSet` (if any) to that fresh token, so handles from the original queue are
-  refused with `Refusal::WrongQueue` on the clone while `cloned.open_held_set()` works on
-  the clone.
+- `RecordQueue::clone` mints a fresh `Arc<()>` token for the clone and rebinds to it
+  everything in the clone that names the open hold: its open `HeldSet` (if any), and each
+  held record's reference to that set where records store one (`HeldBelongsToQueue`). So
+  handles from the original queue are refused with `Refusal::WrongQueue` on the clone,
+  while the handle from `cloned.open_held_set()` works for every operation on the clone.
 - Remove the `dead_code` expect on `Record.position`. Order queued and held records by
   `(position, key)` smallest first (Unicode code point / UTF-8 byte order).
 - Implement `DeferBehindHeldVersion` and the deferred branch of `Supersede` in `publish`:
@@ -162,6 +163,9 @@ assert rec.rank == 1 and rec.payload == "b1"  # held view unchanged
 - `AlreadyHeld` fires whenever a hold is open, even if `limit < 1` or no records are queued.
 - Rust ordering: ties at equal arrival broken by Unicode code point, and falling/negative
   arrivals place records ahead of earlier ones.
+- A queue cloned with an open hold: `cloned.held_records` with the clone's own handle
+  returns the same views as the original, and publishing on the clone leaves the original
+  unchanged.
 - Handle identity: `HeldSet` handles from two queues (and across a cloned queue) are `!=`
   and trigger `Refusal::WrongQueue` on `held_records` without changing either queue.
 - Two newer publishes while held: the second sheds the waiting version at once, leaves the
