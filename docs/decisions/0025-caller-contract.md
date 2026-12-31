@@ -16,13 +16,23 @@ Accepted.
 
 Callers need one contract across the library and the HTTP wire. It must say what each
 action answers, which refusals it can meet and in what order, and what a lease id looks
-like. Allium 3 has no construct for a named rejection or an order of checks.
+like. Allium 3 has no construct for a named rejection or an order of checks, but ordinary
+rules can say both: one rule for each refusal, with guards written so that exactly one
+rule takes each call.
 
 ## Decision
 
-We will emit answers from accepting rules and name specification refusals in order inside
-surface `@guarantee` clauses with no firing rule. We will issue strictly rising RFC 9562
-UUID version 7 lease ids through the library's `LeaseIds` trait.
+We will emit answers from accepting rules and refusals from refusing rules. Each refusing
+rule emits `Refused` with the refusal's name and changes nothing. Its guards state the
+order of the checks. We will issue strictly rising RFC 9562 UUID version 7 lease ids
+through the library's `LeaseIds` trait.
+
+> **Changed on 2026-12-30.** Refusals were first named in order inside surface
+> `@guarantee` clauses, with no firing rule. No tool reads a `@guarantee`, so refusals
+> gave no test obligations. The two record-queue specifications use refusing rules now.
+> In the Python one, a rule that ends in a built-in Python error emits `Raised` instead.
+> [`pachinko.allium`](../specs/pachinko.allium) still uses guarantees, and will
+> change in a pull request of its own.
 
 | Action | Answers | Refusals in order checked |
 | --- | --- | --- |
@@ -68,7 +78,11 @@ id can be told so.
 | A lease id is neither a secret nor a permission | Neutral |
 | Until a log restores the last id, a restart makes a repeated lease id unlikely, not impossible | Bad |
 | A future log must guarantee that no lease id repeats across restarts; how is open | Neutral |
-| Allium 3.6.1 reads no `@guarantee`, so tests must verify every guarantee and refusal order | Bad |
+| Each refusal is declared in an enum and gives test obligations from `just plan-spec` | Good |
+| Refusing rules make a specification longer | Bad |
+| Allium 3.6.1 reads no `@guarantee`, so tests must verify every guarantee | Bad |
+| No tool reports which refusal wins, or a call that no rule or two rules take, so tests must verify the refusal order | Bad |
+| Allium 3.6.1 accepts a misspelt enum value such as `Refusal.equal_rnk`, so review must check each name | Bad |
 | Allium 3.6.1 misses overlapping guards, dead rules, omitted `created()` fields, and missing fields; review and tests must check them | Bad |
 | Allium defines no clause order, so tests must show an unknown lease id is refused rather than an error | Bad |
 
