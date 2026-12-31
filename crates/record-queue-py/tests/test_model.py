@@ -113,8 +113,8 @@ class Model:
         """Pull, check the answer, and return the rule that fired."""
         try:
             answer = self.queue.pull(limit)
-        except rq.AlreadyHeld:
-            answer = None
+        except rq.AlreadyHeld as refusal:
+            answer = refusal.args
         queued = [record for _, record in self.in_order() if record.held is None]
         rule = only_rule(
             {
@@ -128,15 +128,15 @@ class Model:
         )
         match rule:
             case "PullOpensHeldSet":
-                assert answer is not None
+                assert isinstance(answer, rq.HeldSet)
                 self.held, self.held_records = answer, list(answer)
                 for record in queued[:limit]:
                     record.held = record.rank, record.payload
             case "PullFindsNothing":
-                assert answer is not None
+                assert isinstance(answer, rq.HeldSet)
                 assert (len(answer), bool(answer), list(answer)) == (0, False, [])
             case _:
-                assert answer is None
+                assert answer == ()
         return rule
 
     def check(self) -> None:

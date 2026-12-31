@@ -111,10 +111,14 @@ fn rank_from_python(rank: &Bound<'_, PyAny>) -> PyResult<i64> {
 /// Converts a limit of any size. One too large for the core is more than a queue can store.
 fn limit_from_python(limit: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
     let limit = limit.cast::<PyInt>()?;
-    if limit.le(0)? {
-        return Ok(Some(0));
+    // An `int` fails to convert only when it does not fit.
+    if let Ok(limit) = limit.extract() {
+        return Ok(Some(limit));
     }
-    Ok(limit.extract().ok())
+    // `int`'s own comparison, because a subclass can replace `<`.
+    let int = limit.py().get_type::<PyInt>();
+    let negative = int.call_method1("__lt__", (limit, 0))?.is_truthy()?;
+    Ok(negative.then_some(0))
 }
 
 fn refusal_to_python(refusal: Refusal) -> PyErr {
@@ -269,6 +273,24 @@ mod tests {
             let queue = queue.borrow();
             assert_eq!(keys_around(&queue, "b", 0, py), ["", "b", "z"]);
             assert_eq!(keys_around(&queue, "a", 2, py), ["", "a", "z"]);
+        });
+    }
+
+    #[test]
+    fn each_accepted_publish_spends_an_arrival_while_a_held_set_is_open() {
+        Python::attach(|py| {
+            let queue = queue_of(&[("k1", 1)], py);
+            queue.call_method1("pull", (1,)).expect("no hold");
+            // Deferred, deferred again, stale and a new key.
+            let accepted = [("k1", 2), ("k1", 3), ("k1", 1), ("k2", 1)];
+            for ((key, rank), arrivals) in accepted.into_iter().zip(2..) {
+                let answer = queue.call_method1("publish", (key, rank, "x"));
+                answer.expect("accepted");
+                assert_eq!(queue.borrow().next_arrival, arrivals, "{key} at {rank}");
+            }
+            let equal = queue.call_method1("publish", ("k1", 3, "x"));
+            assert_eq!(refused(equal, py), "_NativeRefusal: equal_rank");
+            assert_eq!(queue.borrow().next_arrival, 5);
         });
     }
 

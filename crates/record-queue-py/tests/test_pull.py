@@ -55,6 +55,23 @@ def test_a_limit_below_one_holds_nothing(limit: int) -> None:
     assert len(q.pull()) == 1
 
 
+def test_each_empty_pull_returns_its_own_held_set() -> None:
+    q = queue()
+    first, second = q.pull(), q.pull()
+    assert first is not second
+    assert q.held is None
+
+
+def test_a_limit_is_compared_as_an_int_whatever_its_class_does() -> None:
+    class Limit(int):
+        def __lt__(self, other: int) -> bool:
+            raise AssertionError
+
+        __le__ = __gt__ = __ge__ = __lt__
+
+    assert len(queue("a").pull(Limit(-(2**63) - 1))) == 0
+
+
 @pytest.mark.parametrize("limit", [None, 1, 0, -1, 10**100])
 @pytest.mark.parametrize("keys", ["a", "ab"])
 def test_a_pull_is_refused_while_a_held_set_is_open(limit: int | None, keys: str) -> None:

@@ -105,16 +105,15 @@ def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
 @pytest.mark.parametrize("state", ["queued", "held", "deferred"])
 def test_a_queue_that_its_own_payload_references_is_collected(state: str) -> None:
     class Payload:
-        queue: rq.RecordQueue[Payload | None]
+        queue: rq.RecordQueue[Payload]
 
     payload = Payload()
     payload.queue = rq.RecordQueue()
-    if state == "deferred":
-        payload.queue.publish("k1", rank=0, payload=None)
-        payload.queue.pull()
     payload.queue.publish("k1", rank=1, payload=payload)
-    if state == "held":
+    if state != "queued":
         payload.queue.pull()
+    if state == "deferred":
+        payload.queue.publish("k1", rank=2, payload=payload)
     collected = weakref.ref(payload)
     del payload
     gc.collect()
