@@ -48,6 +48,18 @@ def test_an_ended_held_set_keeps_its_result_and_leaves_a_later_one_open(limit: i
     assert len(later.release().superseded) == 1
 
 
+def test_a_release_ends_only_the_hold_of_its_own_queue() -> None:
+    first: rq.RecordQueue[str] = rq.RecordQueue()
+    second: rq.RecordQueue[str] = rq.RecordQueue()
+    first.publish("a", rank=1, payload="a1")
+    second.publish("a", rank=1, payload="a1")
+    held, other = first.pull(), second.pull()
+    held.release()
+    assert first.held is None and second.held is other
+    with pytest.raises(rq.AlreadyHeld):
+        second.pull()
+
+
 def test_an_ended_is_a_frozen_value() -> None:
     shed = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
     ended = rq.Ended((), (shed,))
