@@ -48,6 +48,10 @@ def test_an_ended_held_set_keeps_its_result_and_leaves_a_later_one_open(limit: i
     assert len(later.release().superseded) == 1
 
 
-def test_an_ended_result_is_frozen() -> None:
+def test_an_ended_is_a_frozen_value() -> None:
+    shed = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    ended = rq.Ended((), (shed,))
+    assert ended == rq.Ended((), (shed,))
+    assert ended != rq.Ended((), ()) and ended != rq.Ended((shed,), (shed,))
     with pytest.raises(FrozenInstanceError):
-        rq.Ended((), ()).superseded = ()  # type: ignore
+        ended.superseded = ()  # type: ignore
