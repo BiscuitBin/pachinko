@@ -20,11 +20,37 @@ has emptied. Follow `.scratch/tickets/CONVENTIONS.md`.
 
 - Cover both `record-queue` (with `record-queue-py`) and `libpachinko`
   (`docs/specs/pachinko.allium`).
-- Keep nacked keys and equal ranks open for the research to compare.
+- ~~Keep nacked keys and equal ranks open for the research to compare.~~ *(Replaced on
+  2026-12-31 by the six rulings below.)*
 - Deliver design analysis, a primary-source web survey of prior art, and a throwaway Rust
   memory benchmark that is never merged (`depends_on: [T97]`).
 - Leave false rejections open: cover structures that can wrongly reject a valid record
   beside exact ones, state the risk and its size for each, and do not decide.
+- **Promise, semantics, and rank comparability (ruled 2026-12-31):** "from the consumer's
+  perspective, and this is all consumers of a given queue, the ranks for a given key
+  should be strictly monotonically increasing."
+  1. One history per key across the whole queue (in `libpachinko`, one pocket) and all its
+     consumers.
+  2. A nacked record counts as provided.
+  3. After a key has left, publishing at an equal rank is refused (`EqualRank`), matching
+     live records; replaying a nacked payload therefore needs a higher rank.
+  4. After a key has left, publishing at a lower rank is shed as stale, matching live
+     records.
+  5. Handing out an unsettled record again at its own rank is not a new version and is
+     allowed: "Strictly increasing then applies to each new version of a key. Handing back
+     the same unfinished record isn't a new version."
+  6. "Ranks are not comparable between keys!" No option may compare ranks of different
+     keys or let two keys share one rank value.
+  7. **Correctness must not depend on a clock (ruled 2026-12-31):** "Absolutely not. This
+     is a terrible idea. It completely misses the point of doing the version ranks ... we
+     should avoid using the wall clock for anything that concerns correctness. If we ever
+     use the wall clock, it'll be purely for information purposes and maybe observability
+     only, not queue mechanics and correctness." *(Under the wider reading taken for this
+     research — not the maintainer's own words — forgetting by elapsed time is ruled out
+     too, leaving count- or byte-bounded retention driven solely by queue events.)*
+- **Lateness goal (2026-12-31; used as a planning estimate to choose the limit, not part
+  of the queue's promise):** "At min seconds/minutes. Ideally we would also handle days or
+  more, but we will need to consider trade offs." (No new-keys-per-second figure set.)
 
 **Ticket proposals (not rulings):** report path `.scratch/research/highest-rank/`; one
 research ticket (a separate ticket decides); a short restart-durability note per option
@@ -134,14 +160,21 @@ Proposed by this ticket — not a closed list and not a recommendation; add othe
 1. **Unbounded rank map (exact):** keep `key -> i64` forever; unbounded on ephemeral keys.
 2. **Count- or byte-bounded exact cache (LRU, FIFO, clock, S3-FIFO):** clock-free, zero
    false rejections, forgets old keys once full.
-3. **Time-bounded retention (TTL):** `Tick` in `libpachinko` (caller cutoff or prune in
-   `record-queue`); memory scales with unique-key rate times TTL.
-4. **TTL with cap or `NeverRefusedForCapacity`:** decay by TTL and reclaim oldest ranks
-   under memory pressure alongside `Discard` and `DeadLetter`.
-5. **Monotonic rank floor:** raise a single `floor: i64` on forgetting; O(1) memory, exact
-   only for globally monotonic ranks, causes false rejections otherwise.
-6. **Fixed-memory lossy structures:** hash-indexed max-rank array, max sketch, or
-   truncated-fingerprint table; constant memory, collision-driven false rejections.
+3. ~~**Time-bounded retention (TTL):** `Tick` in `libpachinko` (caller cutoff or prune in
+   `record-queue`); memory scales with unique-key rate times TTL.~~ *(Ruled out on
+   2026-12-31 under our wider reading of ruling 7 — not the maintainer's own words: wall
+   clock excluded from queue mechanics and correctness.)*
+4. ~~**TTL with cap**~~ **Cap or `NeverRefusedForCapacity`:** ~~decay by TTL and~~ reclaim
+   oldest ranks under memory pressure alongside `Discard` and `DeadLetter`. *(Time-decay
+   part ruled out on 2026-12-31 under our wider reading of ruling 7 — not the maintainer's
+   own words; capacity-based reclamation remains open.)*
+5. ~~**Monotonic rank floor:** raise a single `floor: i64` on forgetting; O(1) memory,
+   exact only for globally monotonic ranks, causes false rejections otherwise.~~ *(Ruled
+   out on 2026-12-31: ranks are not comparable between keys.)*
+6. ~~**Fixed-memory lossy structures:** hash-indexed max-rank array, max sketch, or
+   truncated-fingerprint table; constant memory, collision-driven false rejections.~~
+   *(Ruled out on 2026-12-31: ranks are not comparable between keys and two keys may not
+   share one rank slot.)*
 7. **Caller-controlled forgetting or external tracking:** explicit `prune`/`forget`/
    `set_floor`, or keep post-drain tracking outside `record-queue`.
 
