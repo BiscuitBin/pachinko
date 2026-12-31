@@ -1,0 +1,97 @@
+"""Pulling records into a `HeldSet`, and publishing while it is open."""
+
+from typing import Any
+
+import pytest
+import record_queue as rq
+
+
+def test_pull_and_defer_example() -> None:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    empty = q.pull()
+    assert len(empty) == 0 and not empty and list(empty) == [] and q.held is None
+
+    q.publish("b", rank=1, payload="b1")
+    q.publish("a", rank=1, payload="a1")
+    held = q.pull(limit=1)
+    assert q.held is held and len(held) == 1 and bool(held)
+    (rec,) = list(held)
+    assert (rec.key, rec.rank, rec.payload, rec.mark) == ("b", 1, "b1", rq.Mark.UNSETTLED)
+
+    d1 = q.publish("b", rank=2, payload="b2")
+    assert d1 == rq.Published(rq.Outcome.SUPERSEDED, None)
+    d2 = q.publish("b", rank=3, payload="b3")
+    assert d2 == rq.Published(
+        rq.Outcome.SUPERSEDED, rq.Shed("b", 2, "b2", rq.ShedReason.SUPERSEDED, None)
+    )
+    assert rec.rank == 1 and rec.payload == "b1"
+    with pytest.raises(rq.AlreadyHeld):
+        q.pull()
+    with pytest.raises(rq.EqualRank):
+        q.publish("b", rank=3, payload="b3")
+
+
+def queue(*keys: str) -> rq.RecordQueue[str]:
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    for key in keys:
+        q.publish(key, rank=1, payload=key)
+    return q
+
+
+@pytest.mark.parametrize(
+    ("limit", "count"),
+    [(None, 3), (1, 1), (2, 2), (4, 3), (2**63 - 1, 3), (2**63, 3), (10**100, 3)],
+)
+def test_a_limit_takes_that_many_records(limit: int | None, count: int) -> None:
+    held = queue("c", "b", "a").pull(limit)
+    assert [record.key for record in held] == ["c", "b", "a"][:count]
+
+
+@pytest.mark.parametrize("limit", [0, -1, -(2**63), -(10**100)])
+def test_a_limit_below_one_holds_nothing(limit: int) -> None:
+    q = queue("a")
+    assert len(q.pull(limit)) == 0
+    assert q.held is None
+    assert len(q.pull()) == 1
+
+
+@pytest.mark.parametrize("limit", [None, 1, 0, -1, 10**100])
+@pytest.mark.parametrize("keys", ["a", "ab"])
+def test_a_pull_is_refused_while_a_held_set_is_open(limit: int | None, keys: str) -> None:
+    q = queue(*keys)
+    held = q.pull(1)
+    with pytest.raises(rq.AlreadyHeld):
+        q.pull(limit)
+    assert q.held is held
+    assert [record.key for record in held] == ["a"]
+
+
+class Index:
+    """Converts to an int, but is not one."""
+
+    def __index__(self) -> int:
+        return 1
+
+
+@pytest.mark.parametrize("limit", ["1", 1.0, Index()])
+def test_a_limit_that_is_no_int_is_a_type_error(limit: Any) -> None:
+    q = queue("a", "b")
+    with pytest.raises(TypeError):
+        q.pull(limit)
+    assert q.held is None
+    q.pull(1)
+    with pytest.raises(TypeError):
+        q.pull(limit)
+
+
+def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    payload = object()
+    q.publish("a", rank=1, payload=payload)
+    held = q.pull()
+    [record] = held
+    assert record.payload is payload
+    assert next(iter(held)) is record
+    for name in ("key", "rank", "payload", "mark"):
+        with pytest.raises(AttributeError):
+            setattr(record, name, None)

@@ -7,7 +7,7 @@ use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::PyInt;
-use record_queue::{PublishOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
+use record_queue::{PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
 
 pyo3::create_exception!(
     _native,
@@ -27,6 +27,9 @@ impl Clone for PyObj {
 
 /// The key, rank, payload, reason tag and note of a shed version.
 type ShedRow = (String, i64, Py<PyAny>, &'static str, Option<Py<PyAny>>);
+
+/// The key, rank and payload of a held record. A record is unsettled when it is handed out.
+type HeldRow = (String, i64, Py<PyAny>);
 
 #[pyclass(name = "_NativeQueue")]
 #[derive(Default)]
@@ -58,6 +61,19 @@ impl NativeQueue {
         self.next_arrival += 1;
         let shed = result.shed.map(shed_to_python).transpose()?;
         Ok((outcome_tag(result.outcome)?, shed))
+    }
+
+    /// Returns the records a pull holds, or none if it opened no held set.
+    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
+        let limit = limit.map(limit_from_python).transpose()?.flatten();
+        match self.queue.pull(limit).map_err(refusal_to_python)? {
+            PullOutcome::Held { records, .. } => Ok(records
+                .into_iter()
+                .map(|view| (view.key, view.rank, view.payload.0))
+                .collect()),
+            PullOutcome::NothingHeld => Ok(Vec::new()),
+            _ => Err(PyRuntimeError::new_err("unexpected pull outcome")),
+        }
     }
 
     fn __len__(&self) -> usize {
@@ -92,9 +108,19 @@ fn rank_from_python(rank: &Bound<'_, PyAny>) -> PyResult<i64> {
         .map_err(|_| _NativeRefusal::new_err("rank_out_of_range"))
 }
 
+/// Converts a limit of any size. One too large for the core is more than a queue can store.
+fn limit_from_python(limit: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
+    let limit = limit.cast::<PyInt>()?;
+    if limit.le(0)? {
+        return Ok(Some(0));
+    }
+    Ok(limit.extract().ok())
+}
+
 fn refusal_to_python(refusal: Refusal) -> PyErr {
     match refusal {
         Refusal::EqualRank => _NativeRefusal::new_err("equal_rank"),
+        Refusal::AlreadyHeld => _NativeRefusal::new_err("already_held"),
         _ => PyRuntimeError::new_err(refusal.to_string()),
     }
 }
@@ -136,6 +162,16 @@ mod tests {
         let payload = |payload: PyObj| payload.0.extract(py).expect("a str payload");
         let stored = shed.map(|shed| (shed.rank, payload(shed.payload)));
         (queue.next_arrival, stored)
+    }
+
+    /// A queue after it accepts each `(key, rank)`.
+    fn queue_of<'py>(publishes: &[(&str, i64)], py: Python<'py>) -> Bound<'py, NativeQueue> {
+        let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
+        for &(key, rank) in publishes {
+            let answer = queue.call_method1("publish", (key, rank, "x"));
+            answer.expect("accepted");
+        }
+        queue
     }
 
     /// The whole text of a native refusal, or the type name of a built-in exception.
@@ -210,6 +246,62 @@ mod tests {
             let keys: Vec<Bound<'_, PyAny>> = keys.expect("a list").extract().expect("keys");
             let held = keys.iter().map(|key| queue.contains(key).expect("a bool"));
             assert!(held.eq([true, false, false, false]));
+        });
+    }
+
+    #[test]
+    fn a_new_key_is_stored_at_the_arrival_its_publish_spent() {
+        // Probes at the same arrival, with keys on both sides, go around `key` only if it is stored
+        // at that arrival.
+        let keys_around = |queue: &NativeQueue, key: &str, arrival, py: Python<'_>| {
+            let mut core = queue.queue.clone();
+            for probe in ["", "z"] {
+                let result = core.publish(probe.to_owned(), 1, arrival, PyObj(py.None()));
+                result.expect("a new key");
+            }
+            core.pull(None).expect("no held set is open");
+            let keys = core.held_records().into_iter().map(|view| view.key);
+            keys.filter(|stored| ["", key, "z"].contains(&stored.as_str()))
+                .collect::<Vec<_>>()
+        };
+        Python::attach(|py| {
+            let queue = queue_of(&[("b", 5), ("b", 6), ("a", 1)], py);
+            let queue = queue.borrow();
+            assert_eq!(keys_around(&queue, "b", 0, py), ["", "b", "z"]);
+            assert_eq!(keys_around(&queue, "a", 2, py), ["", "a", "z"]);
+        });
+    }
+
+    #[test]
+    fn a_pull_answers_in_rows_and_takes_a_limit_of_any_size() {
+        Python::attach(|py| {
+            let both = "[('b', 1, 'x'), ('a', 1, 'x')]";
+            for (limit, expected) in [
+                (c"None", both),
+                (c"1", "[('b', 1, 'x')]"),
+                (c"2**63 - 1", both),
+                (c"2**63", both),
+                (c"0", "[]"),
+                (c"-1", "[]"),
+                (c"-2**63 - 1", "[]"),
+            ] {
+                let queue = queue_of(&[("b", 1), ("a", 1)], py);
+                let limit = py.eval(limit, None, None).expect("a limit");
+                let rows = queue.call_method1("pull", (limit,)).expect("no hold");
+                assert_eq!(rows.to_string(), expected);
+            }
+        });
+    }
+
+    #[test]
+    fn a_limit_is_checked_before_the_open_held_set() {
+        Python::attach(|py| {
+            let queue = queue_of(&[("k1", 1)], py);
+            assert_eq!(refused(queue.call_method1("pull", ("1",)), py), "TypeError");
+            queue.call_method1("pull", (1,)).expect("no hold");
+            assert_eq!(refused(queue.call_method1("pull", ("1",)), py), "TypeError");
+            let open = refused(queue.call_method1("pull", (0,)), py);
+            assert_eq!(open, "_NativeRefusal: already_held");
         });
     }
 

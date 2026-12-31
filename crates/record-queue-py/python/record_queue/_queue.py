@@ -1,10 +1,15 @@
 """The record queue."""
 
-from record_queue._exceptions import EqualRank, RankOutOfRange
+from record_queue._exceptions import AlreadyHeld, EqualRank, RankOutOfRange
+from record_queue._held import HeldRecord, HeldSet
 from record_queue._native import _NativeQueue, _NativeRefusal
 from record_queue._types import Outcome, Published, Shed, ShedReason
 
-_REFUSALS = {"equal_rank": EqualRank, "rank_out_of_range": RankOutOfRange}
+_REFUSALS = {
+    "already_held": AlreadyHeld,
+    "equal_rank": EqualRank,
+    "rank_out_of_range": RankOutOfRange,
+}
 
 
 class RecordQueue[T]:
@@ -15,12 +20,16 @@ class RecordQueue[T]:
 
     def __init__(self) -> None:
         self._native: _NativeQueue[T] = _NativeQueue()
+        self._held: HeldSet[T] | None = None
 
     def publish(self, key: str, *, rank: int, payload: T) -> Published[T]:
         """Publish a version of `key`, which replaces the stored one only if its rank is higher.
 
+        A stored version that is held stays held, and the new version waits behind it.
+
         Raises `UnicodeEncodeError` if `key` holds a lone surrogate, `RankOutOfRange` if `rank`
-        does not fit in a signed 64-bit integer, and `EqualRank` if it equals the stored rank.
+        does not fit in a signed 64-bit integer, and `EqualRank` if it equals the newest
+        stored rank.
         """
         try:
             outcome, row = self._native.publish(key, rank, payload)
@@ -31,6 +40,26 @@ class RecordQueue[T]:
         shed_key, shed_rank, shed_payload, reason, note = row
         shed = Shed(shed_key, shed_rank, shed_payload, ShedReason(reason), note)
         return Published(Outcome(outcome), shed)
+
+    def pull(self, limit: int | None = None) -> HeldSet[T]:
+        """Hold up to `limit` queued records, or all of them, oldest first.
+
+        If that is no record, the held set is empty and the queue has no open one. Raises
+        `AlreadyHeld` if a held set is open.
+        """
+        try:
+            rows = self._native.pull(limit)
+        except _NativeRefusal as refusal:
+            raise _REFUSALS[refusal.args[0]] from None
+        held = HeldSet([HeldRecord(*row) for row in rows])
+        if held:
+            self._held = held
+        return held
+
+    @property
+    def held(self) -> HeldSet[T] | None:
+        """The open held set that `pull` returned, if there is one."""
+        return self._held
 
     def __len__(self) -> int:
         return len(self._native)
