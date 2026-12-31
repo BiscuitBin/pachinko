@@ -5,10 +5,8 @@
 -- Scope
 --   One pocket's records, its held set, and the six ways a held record
 --   can end. Pure and deterministic (no clock or other effect). Settled
---   by the maintainer on 2026-12-30 (including refusing Pull as
---   already_held whatever the limit, 0 included; signed 64-bit rank
---   bounds from 2026-12-05, docs/specs/pachinko.allium); the name End
---   and Unicode code-point key comparison are specification details.
+--   by the maintainer on 2026-12-30 (signed 64-bit rank bounds from
+--   2026-12-05, docs/specs/pachinko.allium).
 --
 -- Includes
 --   RecordQueue, HeldSet, Record; publish (new key, supersede, defer,
@@ -571,11 +569,11 @@ rule RefuseNackMarkConflict {
 rule EndHeldSet {
     when: End(held_set)
     requires: held_set.status = open
-    let held = take_ordered(held_set.held_records, null)
-    let shed = shed_from_end(held)
+    let held_in_order = take_ordered(held_set.held_records, null)
+    let shed = shed_from_end(held_in_order)
     ensures: held_set.status = ended
     ensures:
-        for record in held:
+        for record in held_in_order:
             Freed(held_set: held_set, record_key: record.key)
     ensures: Ended(held_set: held_set, shed: shed)
 }
