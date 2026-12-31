@@ -445,6 +445,8 @@ impl<P, N> RecordQueue<P, N> {
             .collect();
         held.sort_by(|(a, x), (b, y)| (x.position, a).cmp(&(y.position, b)));
         let mut shed = Vec::new();
+        // Dropped only after every record is back, because dropping a payload can panic.
+        let mut consumed = Vec::new();
         for (key, record) in held {
             let State::Held {
                 mark,
@@ -463,7 +465,10 @@ impl<P, N> RecordQueue<P, N> {
                     Some((newer.version, position)),
                     Some((version, ShedReason::Superseded)),
                 ),
-                (Mark::Acked, newer) => (newer.map(arrived), None),
+                (Mark::Acked, newer) => {
+                    consumed.push(version);
+                    (newer.map(arrived), None)
+                }
                 (Mark::Nacked, newer) => (newer.map(arrived), Some((version, ShedReason::Nacked))),
             };
             if let Some((version, reason)) = leaving {

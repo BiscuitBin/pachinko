@@ -4,6 +4,8 @@
     reason = "an integration test file is its own test module"
 )]
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use record_queue::{HeldSet, HeldView, Mark, RecordQueue, Refusal, ShedReason};
 
 type Queue = RecordQueue<i64, &'static str>;
@@ -163,6 +165,7 @@ fn versions_are_shed_by_position_and_then_by_key_whatever_the_reason() {
     let records = [
         ("d", 1, 5),
         ("a", 1, 5),
+        ("A", 1, 5),
         ("c", 1, -1),
         ("b", 1, 7),
         ("f", 1, 6),
@@ -172,8 +175,9 @@ fn versions_are_shed_by_position_and_then_by_key_whatever_the_reason() {
     let held_set = pull(&mut queue).expect("a held set");
     assert_eq!(queue.nack(&held_set, "e", None), Ok(()));
     assert_eq!(queue.nack(&held_set, "d", Some("bad")), Ok(()));
+    assert_eq!(queue.nack(&held_set, "A", None), Ok(()));
     assert_eq!(queue.ack(&held_set, "f"), Ok(()));
-    // Nothing waits behind "e". The arrivals of the newer versions do not count.
+    // Nothing waits behind "e" or "A". The arrivals of the newer versions do not count.
     let newer = [
         ("b", 2, 8),
         ("a", 2, 9),
@@ -192,11 +196,45 @@ fn versions_are_shed_by_position_and_then_by_key_whatever_the_reason() {
         [
             ("c", -1, Superseded, None),
             ("e", 0, Nacked, None),
+            ("A", 5, Nacked, None),
             ("a", 5, Superseded, None),
             ("d", 5, Nacked, Some("bad")),
             ("b", 7, Superseded, None),
         ]
     );
+}
+
+#[test]
+fn a_consumed_payload_that_panics_when_dropped_loses_no_record() {
+    #[derive(Debug)]
+    struct Payload {
+        panics: bool,
+    }
+    impl Clone for Payload {
+        fn clone(&self) -> Self {
+            Self { panics: false }
+        }
+    }
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            assert!(!self.panics, "this payload cannot be dropped");
+        }
+    }
+    let mut queue: RecordQueue<Payload> = RecordQueue::new();
+    let publish = |queue: &mut RecordQueue<Payload>, key: &str, rank, panics| {
+        let result = queue.publish(key.to_owned(), rank, rank, Payload { panics });
+        result.expect("a higher rank");
+    };
+    publish(&mut queue, "a", 1, true);
+    publish(&mut queue, "b", 1, false);
+    queue.pull(None).expect("no held set is open");
+    let held_set = queue.open_held_set().expect("a held set");
+    queue.ack(&held_set, "a").expect("a is held");
+    publish(&mut queue, "a", 2, false);
+    catch_unwind(AssertUnwindSafe(|| queue.end(&held_set))).expect_err("the drop panics");
+    assert_eq!(queue.open_held_set(), None);
+    assert!(queue.held_records().is_empty());
+    assert!(queue.keys().eq(["a", "b"]));
 }
 
 #[test]
