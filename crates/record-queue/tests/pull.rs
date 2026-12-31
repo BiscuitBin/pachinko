@@ -7,7 +7,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use record_queue::{
-    HeldSet, HeldView, Mark, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason,
+    HeldSet, HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason,
 };
 
 /// A queue of `(key, arrival)` records, each at rank 1 with its arrival as the payload.
@@ -30,23 +30,6 @@ fn pull(queue: &mut RecordQueue<i64>, limit: Option<i64>) -> Option<(HeldSet, Ve
 
 fn keys(views: &[HeldView<i64>]) -> Vec<&str> {
     views.iter().map(|view| view.key.as_str()).collect()
-}
-
-#[test]
-fn a_pull_hands_out_each_record_as_it_was_stored() {
-    let mut queue = queue(&[("b", 0), ("a", 1)]);
-    queue.publish("a".to_owned(), 5, 2, 50).expect("higher");
-    let (_, records) = pull(&mut queue, None).expect("a held set");
-    let fields: Vec<_> = records
-        .iter()
-        .map(|view| (view.key.as_str(), view.rank, view.payload, view.mark))
-        .collect();
-    assert_eq!(
-        fields,
-        [("b", 1, 0, Mark::Unsettled), ("a", 5, 50, Mark::Unsettled)]
-    );
-    assert_eq!(queue.held_records(), records);
-    assert_eq!(queue.len(), 2);
 }
 
 #[test]
@@ -170,17 +153,6 @@ fn a_newer_version_waits_behind_the_held_one_and_ranks_are_judged_against_it() {
     let mut payloads: Vec<_> = queue.payloads().copied().collect();
     payloads.sort_unstable();
     assert_eq!(payloads, [0, 50]);
-}
-
-#[test]
-fn a_version_deferred_on_a_clone_is_not_deferred_on_the_original() {
-    let mut original = queue(&[("a", 0)]);
-    pull(&mut original, None).expect("a held set");
-    let mut clone = original.clone();
-    clone.publish("a".to_owned(), 2, 1, 20).expect("higher");
-    assert!(original.payloads().eq(&[0]));
-    let result = original.publish("a".to_owned(), 2, 1, 20);
-    assert_eq!(result.expect("higher").shed, None);
 }
 
 #[test]

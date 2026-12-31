@@ -382,10 +382,8 @@ impl<P, N> RecordQueue<P, N> {
     /// ```
     pub fn payloads(&self) -> impl Iterator<Item = &P> {
         self.records.values().flat_map(|record| {
-            let deferred = record.deferred().map(|deferred| &deferred.version);
-            iter::once(&record.version)
-                .chain(deferred)
-                .map(|version| &version.payload)
+            let deferred = record.deferred().map(|deferred| &deferred.version.payload);
+            iter::once(&record.version.payload).chain(deferred)
         })
     }
 }

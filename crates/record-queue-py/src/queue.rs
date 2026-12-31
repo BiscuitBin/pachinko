@@ -63,7 +63,7 @@ impl NativeQueue {
         Ok((outcome_tag(result.outcome)?, shed))
     }
 
-    /// Returns the records a pull holds, or none if it opened no held set.
+    /// Returns the records a pull holds, or an empty list if it opened no held set.
     fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
         match self.queue.pull(limit).map_err(refusal_to_python)? {
@@ -112,8 +112,8 @@ fn rank_from_python(rank: &Bound<'_, PyAny>) -> PyResult<i64> {
 fn limit_from_python(limit: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
     let limit = limit.cast::<PyInt>()?;
     // An `int` fails to convert only when it does not fit.
-    if let Ok(limit) = limit.extract() {
-        return Ok(Some(limit));
+    if let Ok(limit) = limit.extract::<i64>() {
+        return Ok(Some(limit.max(0)));
     }
     // `int`'s own comparison, because a subclass can replace `<`.
     let int = limit.py().get_type::<PyInt>();
