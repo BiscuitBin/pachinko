@@ -50,9 +50,9 @@ class HeldSet[T]:
     """
 
     def __init__(self, queue: RecordQueue[T], records: list[HeldRecord[T]]) -> None:
-        self._queue = queue
         self._records = records
-        self._ended: Ended[T] | None = None if records else Ended((), ())
+        # The queue while the set is open, and then the result.
+        self._queue_or_ended: RecordQueue[T] | Ended[T] = queue if records else Ended((), ())
 
     def release(self) -> Ended[T]:
         """End the set, queue its records again, and return the versions it shed.
@@ -60,17 +60,17 @@ class HeldSet[T]:
         A held version with a newer one waiting behind it is shed, and the newer one is queued.
         Releasing an ended set changes nothing and returns the same result again.
         """
-        if self._ended is None:
-            self._ended = self._queue._end()
+        if not isinstance(self._queue_or_ended, Ended):
+            self._queue_or_ended = self._queue_or_ended._end()
             self._records = []
-        return self._ended
+        return self._queue_or_ended
 
     @property
     def ended(self) -> Ended[T]:
         """What `release` returned. Raises `HeldSetOpen` if the set is still open."""
-        if self._ended is None:
+        if not isinstance(self._queue_or_ended, Ended):
             raise HeldSetOpen
-        return self._ended
+        return self._queue_or_ended
 
     def __len__(self) -> int:
         return len(self._records)
