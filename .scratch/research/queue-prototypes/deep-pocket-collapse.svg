@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 524" width="760" height="524" role="img" aria-labelledby="title desc">
+<title id="title">The compact log held its consume rate in deep pockets</title>
+<desc id="desc">Horizontal paired bar chart of in-process consume throughput (pull 16, acknowledge all, release; 200,000 records of 64 bytes; Apple M5 Pro; median of 5 repeats) on a linear axis from 0 to 3.5 million records consumed per second, comparing 200 records per pocket (1,000 pockets) against 20,000 records per pocket (10 pockets). On 31 October 2026, HTTP (PR 39) dropped 79 times from 1.98M to 25k, Worker pool (PR 36, direct calls) dropped 53 times from 1.56M to 29k, Flight (PR 38, Arrow) dropped 30 times from 460k to 15k, and Flight (PR 38, map) dropped 16 times from 2.55M to 160k. In a separate run on 3 November 2026, the compact log (PR 56) held its rate and rose from 2.86M to 3.20M, while re-measured Flight (PR 38, map) dropped 15 times (2.37M to 157k) and Flight (PR 38, Arrow) dropped 31 times (501k to 16k).</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #747d86; --grid: #89939d; --shallow: #0969da; --deep: #cf222e; --deep-ok: #1a7f37; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #7d8791; --grid: #65707c; --shallow: #4493f8; --deep: #f85149; --deep-ok: #3fb950; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.rule { stroke: var(--line); stroke-width: 1; }
+.grid { stroke: var(--grid); stroke-width: 1; stroke-dasharray: 2 3; }
+.bar-shallow { fill: var(--shallow); }
+.bar-deep { fill: var(--deep); }
+.bar-deep-ok { fill: var(--deep-ok); }
+</style>
+<rect width="760" height="524" rx="8" class="bg"/>
+<text x="16" y="24" font-size="15" font-weight="600">The compact log held its consume rate in deep pockets</text>
+<text x="16" y="44" font-size="12" class="muted">In-process consume (200,000 records of 64 bytes, Apple M5 Pro, median of 5)</text>
+
+<rect x="16" y="56" width="12" height="12" rx="2" class="bar-shallow"/>
+<text x="34" y="66" font-size="12">200 records per pocket</text>
+<rect x="206" y="56" width="12" height="12" rx="2" class="bar-deep"/>
+<text x="224" y="66" font-size="12">20,000 records per pocket (slowed)</text>
+<rect x="466" y="56" width="12" height="12" rx="2" class="bar-deep-ok"/>
+<text x="484" y="66" font-size="12">20,000 records per pocket (held rate)</text>
+
+<text x="16" y="96" font-size="12" font-weight="600">31 October 2026</text>
+<line x1="204" y1="106" x2="204" y2="286" class="rule"/>
+<line x1="318.3" y1="106" x2="318.3" y2="286" class="grid"/>
+<line x1="432.6" y1="106" x2="432.6" y2="286" class="grid"/>
+<line x1="546.9" y1="106" x2="546.9" y2="286" class="grid"/>
+
+<text x="196" y="132" font-size="12" text-anchor="end">HTTP (PR 39, map)</text>
+<rect x="204" y="114" width="226.8" height="13" rx="2" class="bar-shallow"/>
+<rect x="435" y="113" width="44" height="15" class="bg"/>
+<text x="438" y="125" font-size="12">1.98M</text>
+<rect x="204" y="130" width="2.9" height="13" rx="1" class="bar-deep"/>
+<rect x="211" y="129" width="120" height="15" class="bg"/>
+<text x="214" y="141" font-size="12">25k (79× slower)</text>
+
+<text x="196" y="176" font-size="12" text-anchor="end">Worker pool (PR 36, direct)</text>
+<rect x="204" y="158" width="178.4" height="13" rx="2" class="bar-shallow"/>
+<rect x="387" y="157" width="44" height="15" class="bg"/>
+<text x="390" y="169" font-size="12">1.56M</text>
+<rect x="204" y="174" width="3.4" height="13" rx="1" class="bar-deep"/>
+<rect x="211" y="173" width="120" height="15" class="bg"/>
+<text x="214" y="185" font-size="12">29k (53× slower)</text>
+
+<text x="196" y="220" font-size="12" text-anchor="end">Flight (PR 38, Arrow)</text>
+<rect x="204" y="202" width="52.6" height="13" rx="2" class="bar-shallow"/>
+<rect x="261" y="201" width="38" height="15" class="bg"/>
+<text x="264" y="213" font-size="12">460k</text>
+<rect x="204" y="218" width="1.7" height="13" rx="1" class="bar-deep"/>
+<rect x="210" y="217" width="120" height="15" class="bg"/>
+<text x="213" y="229" font-size="12">15k (30× slower)</text>
+
+<text x="196" y="264" font-size="12" text-anchor="end">Flight (PR 38, map)</text>
+<rect x="204" y="246" width="291.4" height="13" rx="2" class="bar-shallow"/>
+<rect x="499" y="245" width="44" height="15" class="bg"/>
+<text x="502" y="257" font-size="12">2.55M</text>
+<rect x="204" y="262" width="18.3" height="13" rx="2" class="bar-deep"/>
+<rect x="226" y="261" width="124" height="15" class="bg"/>
+<text x="229" y="273" font-size="12">160k (16× slower)</text>
+
+<line x1="16" y1="296" x2="744" y2="296" class="rule"/>
+<text x="16" y="318" font-size="12" font-weight="600">3 November 2026 (separate run)</text>
+
+<line x1="204" y1="328" x2="204" y2="466" class="rule"/>
+<line x1="318.3" y1="328" x2="318.3" y2="466" class="grid"/>
+<line x1="432.6" y1="328" x2="432.6" y2="466" class="grid"/>
+<line x1="546.9" y1="328" x2="546.9" y2="466" class="grid"/>
+
+<text x="196" y="352" font-size="12" text-anchor="end">Compact log (PR 56)</text>
+<rect x="204" y="334" width="326.5" height="13" rx="2" class="bar-shallow"/>
+<rect x="535" y="333" width="44" height="15" class="bg"/>
+<text x="538" y="345" font-size="12">2.86M</text>
+<rect x="204" y="350" width="365.2" height="13" rx="2" class="bar-deep-ok"/>
+<rect x="573" y="349" width="134" height="15" class="bg"/>
+<text x="576" y="361" font-size="12">3.20M (1.1× faster)</text>
+
+<text x="196" y="396" font-size="12" text-anchor="end">Flight (PR 38, map)</text>
+<rect x="204" y="378" width="271.3" height="13" rx="2" class="bar-shallow"/>
+<rect x="479" y="377" width="44" height="15" class="bg"/>
+<text x="482" y="389" font-size="12">2.37M</text>
+<rect x="204" y="394" width="17.9" height="13" rx="2" class="bar-deep"/>
+<rect x="226" y="393" width="124" height="15" class="bg"/>
+<text x="229" y="405" font-size="12">157k (15× slower)</text>
+
+<text x="196" y="440" font-size="12" text-anchor="end">Flight (PR 38, Arrow)</text>
+<rect x="204" y="422" width="57.3" height="13" rx="2" class="bar-shallow"/>
+<rect x="265" y="421" width="38" height="15" class="bg"/>
+<text x="268" y="433" font-size="12">501k</text>
+<rect x="204" y="438" width="1.9" height="13" rx="1" class="bar-deep"/>
+<rect x="210" y="437" width="120" height="15" class="bg"/>
+<text x="213" y="449" font-size="12">16k (31× slower)</text>
+
+<line x1="204" y1="466" x2="604" y2="466" class="rule"/>
+<text x="204" y="484" font-size="12" text-anchor="middle" class="muted">0</text>
+<text x="318.3" y="484" font-size="12" text-anchor="middle" class="muted">1M</text>
+<text x="432.6" y="484" font-size="12" text-anchor="middle" class="muted">2M</text>
+<text x="546.9" y="484" font-size="12" text-anchor="middle" class="muted">3M</text>
+<text x="404" y="506" font-size="12" text-anchor="middle" class="muted">records consumed per second</text>
+</svg>
