@@ -57,8 +57,11 @@ class HeldSet[T]:
 
     def __init__(self, queue: RecordQueue[T], rows: list[tuple[str, int, T]]) -> None:
         self._records = [HeldRecord(*row) for row in rows]
-        # The queue while the set is open, and then the result.
-        self._queue_or_ended: RecordQueue[T] | Ended[T] = queue if rows else Ended((), ())
+        # The queue while the set is open.
+        self._queue: RecordQueue[T] | None = queue if rows else None
+        # What the end shed, in order, and the result that `ended` builds from it.
+        self._shed: list[tuple[str, int, T, str, object]] = []
+        self._ended: Ended[T] | None = None
 
     def pull(self, limit: int | None = None) -> list[HeldRecord[T]]:
         """Hold up to `limit` more queued records, or all of them, oldest first; return only those.
@@ -66,8 +69,8 @@ class HeldSet[T]:
         If that is no record, the list is empty and the set stays open. Raises `HeldSetEnded` if
         the set has ended.
         """
-        queue = self._queue_or_ended
-        if isinstance(queue, Ended):
+        queue = self._queue
+        if queue is None:
             raise HeldSetEnded
         # Arrivals only rise, so the new records go after those held now. A finalizer that runs
         # while they are built can pull later ones, or release the set, which replaces `_records`.
@@ -83,22 +86,27 @@ class HeldSet[T]:
         A held version with a newer one waiting behind it is shed, and the newer one is queued.
         Releasing an ended set changes nothing and returns the same result again.
         """
-        # This keeps the queue alive until both fields are set. Freeing it, or a record, can run
-        # the caller's code, which may look at this set.
-        queue = self._queue_or_ended
-        if isinstance(queue, Ended):
-            return queue
-        ended = queue._end()
-        self._queue_or_ended = ended
-        self._records = []
-        return ended
+        queue = self._queue
+        if queue is not None:
+            # A finalizer can look at this set as soon as the native call returns, or when a record
+            # is freed. So the set ends first, the native call stores the result in it, and
+            # `records` keeps each payload until then.
+            records, self._records = self._records, []
+            self._queue = queue._held = None
+            queue._native.end(self._shed)
+            del records
+        return self.ended
 
     @property
     def ended(self) -> Ended[T]:
         """What `release` returned. Raises `HeldSetOpen` if the set is still open."""
-        if not isinstance(self._queue_or_ended, Ended):
+        if self._queue is not None:
             raise HeldSetOpen
-        return self._queue_or_ended
+        if self._ended is None:
+            ended = Ended((), tuple(_shed(*row) for row in self._shed))
+            # A finalizer that ran meanwhile may have read it, and that one stands.
+            self._ended = self._ended or ended
+        return self._ended
 
     def __len__(self) -> int:
         return len(self._records)
@@ -147,12 +155,6 @@ class RecordQueue[T]:
         if held:
             self._held = held
         return held
-
-    def _end(self) -> Ended[T]:
-        """End the open held set, which there must be."""
-        rows = self._native.end()
-        self._held = None
-        return Ended((), tuple(_shed(*row) for row in rows))
 
     @property
     def held(self) -> HeldSet[T] | None:

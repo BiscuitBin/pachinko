@@ -1,5 +1,6 @@
 """Releasing a `HeldSet`, and reading what its end shed."""
 
+import gc
 import weakref
 from dataclasses import FrozenInstanceError
 
@@ -65,6 +66,53 @@ def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None
     del q
     held.release()
     assert record() is None and seen == [(rq.Ended((), ()), 0)] * 2
+
+
+# The first collection runs as the queue ends the set, and the second as its result is built.
+@pytest.mark.parametrize("collection", [1, 2])
+def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: int) -> None:
+    seen: list[object] = []
+
+    class Garbage:
+        def __init__(self, collection: int) -> None:
+            self.collection = collection
+            self.cycle = self
+
+        def __del__(self) -> None:
+            if self.collection > 1:
+                Garbage(self.collection - 1)
+                return
+            seen.extend([q.held, len(held), q.pull(1)])
+            try:
+                held.pull()
+            except rq.HeldSetEnded as refusal:
+                seen.append(refusal.args)
+            seen.extend([held.release(), held.ended])
+
+    q: rq.RecordQueue[None] = rq.RecordQueue()
+    # Enough versions to shed that the collector runs again while the result is built.
+    count = 2 * gc.get_threshold()[0]
+    for rank in (1, 2):
+        for key in range(count):
+            q.publish(str(key), rank=rank, payload=None)
+        held = q.held or q.pull()
+    # More objects than the threshold make the collector due while it is off. Once it is on, it
+    # runs as soon as a call has allocated another one, and the native call is the first to do so.
+    gc.collect()
+    gc.disable()
+    Garbage(collection)
+    due = [[] for _ in range(count)]
+    gc.enable()
+    ended = held.release()
+    assert due and len(ended.superseded) == count
+
+    was_held, length, later, refused, *results = seen
+    assert (was_held, length, refused) == (None, 0, ())
+    assert len(results) == 2 and all(result is ended for result in results)
+    # The later hold is still open.
+    assert isinstance(later, rq.HeldSet)
+    assert q.held is later and [record.key for record in later] == ["0"]
+    assert later.release() == rq.Ended((), ())
 
 
 def test_an_ended_is_a_frozen_value() -> None:

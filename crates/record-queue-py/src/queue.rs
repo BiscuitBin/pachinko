@@ -6,7 +6,7 @@
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
-use pyo3::types::PyInt;
+use pyo3::types::{PyInt, PyList};
 use record_queue::{
     HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
 };
@@ -85,13 +85,16 @@ impl NativeQueue {
         records.map(held_to_python).map_err(refusal_to_python)
     }
 
-    /// Ends the open held set, and returns the versions it shed in the core's order.
-    fn end(&mut self) -> PyResult<Vec<ShedRow>> {
+    /// Ends the open held set, and appends the versions this sheds to `rows` in the core's order.
+    ///
+    /// The caller's code can run before Python stores what a call returns, so nothing is returned.
+    fn end(&mut self, rows: &Bound<'_, PyList>) -> PyResult<()> {
         let Some(held_set) = self.queue.open_held_set() else {
             return Err(PyRuntimeError::new_err("no held set is open"));
         };
         let shed = self.queue.end(&held_set).map_err(refusal_to_python)?;
-        shed.into_iter().map(shed_to_python).collect()
+        shed.into_iter()
+            .try_for_each(|shed| rows.append(shed_to_python(shed)?))
     }
 
     fn __len__(&self) -> usize {
@@ -175,7 +178,7 @@ fn shed_to_python(shed: ShedVersion<PyObj, PyObj>) -> PyResult<ShedRow> {
 #[cfg(test)]
 mod tests {
     use pyo3::prelude::*;
-    use pyo3::types::PyDict;
+    use pyo3::types::{PyDict, PyList};
 
     use super::{_NativeRefusal, NativeQueue, PyObj};
 
@@ -381,16 +384,17 @@ mod tests {
     fn an_end_answers_in_rows_by_position_and_queues_at_the_arrivals_spent() {
         Python::attach(|py| {
             let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
-            let end = || queue.call_method0("end");
+            let shed = PyList::empty(py);
+            let end = || queue.call_method1("end", (&shed,));
             queue.call_method1("pull", (2,)).expect("no hold");
             // "b" and "c" are deferred. "Z" is new, and sorts before the keys that arrived first.
             for (key, rank) in [("b", 2), ("c", 2), ("Z", 1)] {
                 let answer = queue.call_method1("publish", (key, rank, "y"));
                 answer.expect("accepted");
             }
-            let rows = end().expect("an open hold").to_string();
+            end().expect("an open hold");
             assert_eq!(
-                rows,
+                shed.to_string(),
                 "[('c', 1, 'x', 'superseded', None), ('b', 1, 'x', 'superseded', None)]"
             );
             assert_eq!(refused(end(), py), "RuntimeError");
