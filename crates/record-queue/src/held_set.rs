@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-/// The handle of a held set: the records one pull handed out, until the set ends.
+/// The handle of a held set: the records its pulls handed out, until the set ends.
 ///
 /// Two handles are equal only if they name the same held set of the same queue.
 ///
