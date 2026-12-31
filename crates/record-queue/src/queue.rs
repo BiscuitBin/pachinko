@@ -293,32 +293,29 @@ impl<P, N> RecordQueue<P, N> {
         if self.open_held_set().as_ref() != Some(held_set) {
             return Err(Refusal::HeldSetEnded);
         }
-        let mut held: Vec<_> = self
+        let mut shed: Vec<_> = self
             .records
             .iter_mut()
-            .filter(|(_, record)| !record.is_queued())
-            .collect();
-        held.sort_by_key(|(key, record)| (record.position, *key));
-        let shed = held
-            .into_iter()
             .filter_map(|(key, record)| {
                 let state = mem::replace(&mut record.state, State::Queued);
                 let State::Held { deferred } = state else {
                     return None;
                 };
                 let version = mem::replace(&mut record.version, deferred?.version);
-                Some(ShedVersion {
+                let shed = ShedVersion {
                     key: key.clone(),
                     rank: version.rank,
                     payload: version.payload,
                     reason: ShedReason::Superseded,
                     note: None,
-                })
+                };
+                Some((record.position, shed))
             })
             .collect();
+        shed.sort_by(|(a, x), (b, y)| (a, &x.key).cmp(&(b, &y.key)));
         self.open = false;
         self.generation += 1;
-        Ok(shed)
+        Ok(shed.into_iter().map(|(_, shed)| shed).collect())
     }
 
     /// Returns the handle of the open held set, if there is one.
