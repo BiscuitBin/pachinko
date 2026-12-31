@@ -61,8 +61,10 @@ class HeldSet[T]:
         Releasing an ended set changes nothing and returns the same result again.
         """
         if not isinstance(self._queue_or_ended, Ended):
-            self._queue_or_ended = self._queue_or_ended._end()
+            ended = self._queue_or_ended._end()
             self._records = []
+            # Last, because it can free the queue, and a payload's finalizer may look at this set.
+            self._queue_or_ended = ended
         return self._queue_or_ended
 
     @property

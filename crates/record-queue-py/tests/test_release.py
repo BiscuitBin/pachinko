@@ -47,6 +47,22 @@ def test_a_release_ends_only_the_hold_of_its_own_queue() -> None:
         second.pull()
 
 
+def test_a_payload_that_a_release_frees_sees_the_set_ended_and_empty() -> None:
+    seen = []
+
+    class Payload:
+        def __del__(self) -> None:
+            seen.append((held.ended, len(held)))
+
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    q.publish("a", rank=1, payload=None)
+    q.publish("b", rank=1, payload=Payload())
+    held = q.pull(1)
+    del q
+    held.release()
+    assert seen == [(rq.Ended((), ()), 0)]
+
+
 def test_an_ended_is_a_frozen_value() -> None:
     shed = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
     ended = rq.Ended((), (shed,))
