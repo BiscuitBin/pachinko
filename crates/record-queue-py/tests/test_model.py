@@ -7,6 +7,7 @@ import pytest
 import record_queue as rq
 from hypothesis import given
 from hypothesis import strategies as st
+from shed_cases import Stop
 
 RANK_MIN, RANK_MAX = -(2**63), 2**63 - 1
 KEYS = ["", "a", "\u00e9", "e\u0301", "\ud800"]
@@ -17,10 +18,6 @@ ENDINGS = {
     "raised_error": "CallbackStepRaisesError",
     "raised_stop": "CallbackStepRaisesStop",
 }
-
-
-class Stop(BaseException):
-    """A non-`Exception` stop signal."""
 
 
 @dataclass(frozen=True)
@@ -58,7 +55,7 @@ class WithExit:
     """A `with` block over a held set, ending as `block` says."""
 
     back: int
-    block: str = "returned"
+    block: str
     endings: tuple[str, ...] = ()
     release_inside: bool = False
 
@@ -122,10 +119,14 @@ def view(record: rq.HeldRecord[int]) -> View:
     return record.key, record.rank, record.payload, record.mark
 
 
-def assert_unchanged(answer: object, expected: BaseException | None) -> None:
-    assert expected is not None and answer is expected
-    assert answer.__cause__ is None and answer.__context__ is None
-    assert not answer.__suppress_context__ and not hasattr(answer, "__notes__")
+def assert_undisturbed(answer: object, expected: object, block_error: BaseException | None) -> None:
+    """Check that the call returned `expected`, or that the block's error came out unchanged."""
+    if block_error is None:
+        assert answer == expected
+        return
+    assert answer is block_error
+    assert block_error.__cause__ is None and block_error.__context__ is None
+    assert not block_error.__suppress_context__ and not hasattr(block_error, "__notes__")
 
 
 class Model:
@@ -176,18 +177,15 @@ class Model:
         expected: object,
         shed_list: list[rq.Shed[int]],
         endings: tuple[str, ...],
-        block: str | None = None,
+        block: str = "returned",
         block_error: BaseException | None = None,
     ) -> None:
         """Walk the `Delivery` rules, and check each call and the answer."""
-        no_block = block in (None, "returned")
+        no_block = block == "returned"
         if not self.with_callback or not shed_list:
             self.delivery.append(f"{start}WithoutCallback")
             assert not self._calls
-            if no_block:
-                assert answer == expected
-            else:
-                assert_unchanged(answer, block_error)
+            assert_undisturbed(answer, expected, block_error)
             return
         self.delivery.append(f"{start}StartsDelivery")
         ran = [*endings, *["returned"] * len(shed_list)][: len(shed_list)]
@@ -216,10 +214,8 @@ class Model:
         )
         self.delivery.append(rule)
         match rule:
-            case "DeliveryClean":
-                assert answer == expected
-            case "DeliveryCleanReraisesBlock":
-                assert_unchanged(answer, block_error)
+            case "DeliveryClean" | "DeliveryCleanReraisesBlock":
+                assert_undisturbed(answer, expected, block_error)
             case "DeliveryFailedNoBlockError" | "DeliveryFailedOverBlockError":
                 assert type(answer) is rq.OnShedFailed and answer.failures == failed
                 assert answer.__cause__ is block_error and answer.__context__ is block_error
@@ -227,8 +223,6 @@ class Model:
                 assert answer.__notes__ == [
                     f"{shed.key!r}@{shed.rank}: ValueError: {error}" for shed, error in failed
                 ]
-                if block_error is not None:
-                    assert not hasattr(block_error, "__notes__")
             case "DeliveryFailedUnderBlockStop":
                 assert block_error is not None and answer is block_error
                 assert answer.__cause__ is None and answer.__context__ is None
@@ -243,8 +237,8 @@ class Model:
                 assert not stop.__suppress_context__
                 notes = [f"on_shed failed for {len(failed)} shed version(s)"] if failed else []
                 assert getattr(stop, "__notes__", []) == notes
-                if block_error is not None:
-                    assert not hasattr(block_error, "__notes__")
+        if block_error is not None and answer is not block_error:
+            assert_undisturbed(block_error, None, block_error)
 
     def open_set(self) -> Set | None:
         return next((held for held in self.sets if held.result is None), None)
@@ -427,46 +421,41 @@ class Model:
         return rule
 
     def with_exit(
-        self, back: int, block: str, endings: tuple[str, ...], release_inside: bool = False
+        self, back: int, block: str, endings: tuple[str, ...], release_inside: bool
     ) -> str:
         """Enter and exit a `with` block over a held set, and return the exit rule that fired."""
         held = self.set(back)
         errors = {"raised_error": LookupError("block"), "raised_stop": Stop("block")}
         block_error = errors.get(block)
-        rule = ""
+        is_open = held.result is None and not release_inside
+        rule = only_rule(
+            {
+                "ExitWithBlockOpen": is_open,
+                "ExitWithBlockAlreadyEndedClean": not is_open and block == "returned",
+                "ExitWithBlockAlreadyEndedError": not is_open and block != "returned",
+            }
+        )
         shed_list: list[rq.Shed[int]] = []
+        if is_open:
+            held.result, shed_list = self.free()
 
         def enter_and_exit() -> None:
-            nonlocal rule, shed_list
             with held.handle as entered:
                 assert entered is held.handle
                 if release_inside:
                     self.release(back, endings)
                     self._calls = []
-                is_open = held.result is None
-                rule = only_rule(
-                    {
-                        "ExitWithBlockOpen": is_open,
-                        "ExitWithBlockAlreadyEndedClean": not is_open and block == "returned",
-                        "ExitWithBlockAlreadyEndedError": not is_open and block != "returned",
-                    }
-                )
-                if is_open:
-                    held.result, shed_list = self.free()
                 if block_error is not None:
                     raise block_error
 
         answer = self._answer(enter_and_exit, endings)
-        if rule == "ExitWithBlockOpen":
+        if is_open:
             self._check_delivery(
                 "OnCoreEnded", answer, None, shed_list, endings, block, block_error
             )
-            return rule
-        assert not self._calls
-        if rule == "ExitWithBlockAlreadyEndedClean":
-            assert answer is None
         else:
-            assert_unchanged(answer, block_error)
+            assert not self._calls
+            assert_undisturbed(answer, None, block_error)
         return rule
 
     def free(self) -> tuple[rq.Ended[int], list[rq.Shed[int]]]:

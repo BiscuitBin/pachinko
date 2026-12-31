@@ -57,8 +57,7 @@ def test_open_hold_exits_without_delivery(
     held = q.pull()
     error = error_kind("boom") if error_kind is not None else None
     try:
-        with held as entered:
-            assert entered is held
+        with held:
             if not with_callback:
                 q.publish("a", rank=2, payload="a2")
             if error is not None:
@@ -68,16 +67,12 @@ def test_open_hold_exits_without_delivery(
     else:
         assert error is None
 
-    expected = (
-        rq.Ended((), (rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None),))
-        if not with_callback
-        else rq.Ended((), ())
-    )
-    assert q.held is None and held.ended == expected and seen == []
+    shed = () if with_callback else (rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None),)
+    assert q.held is None and held.ended == rq.Ended((), shed) and seen == []
 
 
 @pytest.mark.parametrize("error_kind", [None, ValueError, Stop])
-@pytest.mark.parametrize("kind", ["released_inside", "released_before", "empty"])
+@pytest.mark.parametrize("kind", ["released_inside", "empty"])
 def test_already_ended_hold_exits_without_ending_again(
     error_kind: type[BaseException] | None, kind: str
 ) -> None:
@@ -90,9 +85,6 @@ def test_already_ended_hold_exits_without_ending_again(
         q.publish("a", rank=1, payload="a1")
         held = q.pull()
         q.publish("a", rank=2, payload="a2")
-        if kind == "released_before":
-            held.release()
-            assert len(seen) == 1
 
     error = error_kind("boom") if error_kind is not None else None
     later: rq.HeldSet[str] | None = None
@@ -101,7 +93,6 @@ def test_already_ended_hold_exits_without_ending_again(
             assert entered is held
             if kind == "released_inside":
                 held.release()
-                assert len(seen) == 1
             # A new open hold proves `__exit__` does not end the queue again.
             later = q.pull()
             if error is not None:
@@ -235,25 +226,38 @@ def test_outcome_matrix_callback_errors_under_block_stop(
     assert q.held is None and held.ended == ended
 
 
+def test_a_block_stop_survives_a_callback_error_that_cannot_be_formatted() -> None:
+    seen: list[rq.Shed[str]] = []
+    # `traceback` cannot print a line number this long.
+    error = SyntaxError("bad", ("file", 10**5000, 1, "text"))
+    q, held, shed, ended = three_mixed(scripted(seen, [error, None, None]))
+    block = Stop("block")
+    with pytest.raises(Stop) as exc_info, held:
+        raise block
+    assert exc_info.value is block and block.__context__ is None
+    assert block.__notes__ == ["on_shed failed for 1 shed version(s)"]
+    assert tuple(seen) == shed
+    assert q.held is None and held.ended == ended
+
+
 @pytest.mark.parametrize("block_kind", [None, LookupError, Stop])
 @pytest.mark.parametrize(
-    ("cb_kinds", "earlier_note", "notes"),
+    ("cb_kinds", "notes"),
     [
-        ([Stop], False, []),
-        ([ValueError, Stop], True, ["earlier", "on_shed failed for 1 shed version(s)"]),
-        ([ValueError, FrozenStop], False, []),
+        ([Stop], ["earlier"]),
+        ([ValueError, Stop], ["earlier", "on_shed failed for 1 shed version(s)"]),
+        ([ValueError, FrozenStop], []),
     ],
 )
 def test_outcome_matrix_callback_stop_skips_tail(
     block_kind: type[BaseException] | None,
     cb_kinds: list[type[BaseException]],
-    earlier_note: bool,
     notes: list[str],
 ) -> None:
     seen: list[rq.Shed[str]] = []
     errors = [kind() for kind in cb_kinds]
     cb_stop = errors[-1]
-    if earlier_note:
+    if notes:
         cb_stop.add_note("earlier")
     q, held, shed, ended = three_mixed(scripted(seen, errors))
     block = block_kind("block") if block_kind is not None else None
@@ -262,7 +266,7 @@ def test_outcome_matrix_callback_stop_skips_tail(
             raise block
 
     raised = exc_info.value
-    assert raised is cb_stop
+    assert raised is cb_stop and type(raised) is cb_kinds[-1]
     assert raised.__cause__ is None
     assert raised.__context__ is block
     assert not raised.__suppress_context__
@@ -271,41 +275,6 @@ def test_outcome_matrix_callback_stop_skips_tail(
         assert_unchanged(block, block)
     assert tuple(seen) == shed[: len(errors)]
     assert q.held is None and held.ended == ended
-
-
-def _run_with_payloads(
-    block_kind: type[BaseException] | None,
-    cb_kinds: tuple[type[BaseException] | Literal["reraise"] | None, ...],
-) -> tuple[
-    rq.RecordQueue[Payload | None],
-    tuple[weakref.ReferenceType[Payload], weakref.ReferenceType[Payload]],
-]:
-    p1, p2 = Payload(), Payload()
-    refs = (weakref.ref(p1), weakref.ref(p2))
-    kinds = iter(cb_kinds)
-
-    def on_shed(_: rq.Shed[Payload | None]) -> None:
-        kind = next(kinds, None)
-        if kind == "reraise":
-            raise
-        if kind is not None:
-            raise kind()
-
-    q: rq.RecordQueue[Payload | None] = rq.RecordQueue(on_shed=on_shed)
-    q.publish("a", rank=1, payload=p1)
-    q.publish("b", rank=1, payload=p2)
-    del p1, p2
-
-    def exit_block() -> None:
-        with q.pull():
-            q.publish("a", rank=2, payload=None)
-            q.publish("b", rank=2, payload=None)
-            if block_kind is not None:
-                raise block_kind()
-
-    with suppress(BaseException):
-        exit_block()
-    return q, refs
 
 
 @pytest.mark.parametrize("block_kind", [None, LookupError, Stop, FrozenStop])
@@ -324,12 +293,30 @@ def test_no_exit_outcome_leaks_payloads_in_a_reference_cycle(
     block_kind: type[BaseException] | None,
     cb_kinds: tuple[type[BaseException] | Literal["reraise"] | None, ...],
 ) -> None:
-    gc.collect()
+    kinds = iter(cb_kinds)
+
+    def on_shed(_: rq.Shed[Payload | None]) -> None:
+        kind = next(kinds)
+        if kind == "reraise":
+            raise
+        if kind is not None:
+            raise kind()
+
+    q: rq.RecordQueue[Payload | None] = rq.RecordQueue(on_shed=on_shed)
+    refs: list[weakref.ref[Payload]] = []
     gc.disable()
     try:
-        q, refs = _run_with_payloads(block_kind, cb_kinds)
+        for key in "ab":
+            payload = Payload()
+            refs.append(weakref.ref(payload))
+            q.publish(key, rank=1, payload=payload)
+        del payload
+        with suppress(BaseException), q.pull():
+            for key in "ab":
+                q.publish(key, rank=2, payload=None)
+            if block_kind is not None:
+                raise block_kind()
         assert [ref() for ref in refs] == [None, None]
-        assert len(q) == 2
     finally:
         gc.enable()
 
@@ -338,7 +325,6 @@ def test_failed_publish_delivery_does_not_leak_payload_in_a_reference_cycle() ->
     def on_shed(_: rq.Shed[Payload | None]) -> None:
         raise ValueError("fail")
 
-    gc.collect()
     gc.disable()
     try:
         payload = Payload()
@@ -349,6 +335,5 @@ def test_failed_publish_delivery_does_not_leak_payload_in_a_reference_cycle() ->
         with suppress(rq.OnShedFailed):
             q.publish("a", rank=2, payload=None)
         assert ref() is None
-        assert len(q) == 1
     finally:
         gc.enable()

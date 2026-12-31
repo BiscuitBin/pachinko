@@ -37,7 +37,7 @@ def _note_stop(stop: BaseException, count: int) -> None:
         BaseException.add_note(stop, f"on_shed failed for {count} shed version(s)")
 
 
-def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> None:
+def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]], wrap: bool) -> int:
     failures: list[tuple[Shed[T], Exception]] = []
     try:
         for version in shed:
@@ -49,8 +49,9 @@ def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> 
                 if failures:
                     _note_stop(stop, len(failures))
                 raise
-        if failures:
+        if failures and wrap:
             raise OnShedFailed(failures)
+        return len(failures)
     finally:
         # `failures` holds errors whose tracebacks point back to this frame.
         del failures
@@ -184,6 +185,11 @@ class HeldSet[T]:
         `on_shed` runs after the queue change commits. Raises `OnShedFailed` if it raises an
         `Exception`. Do not retry after that or a stop: `ended` has the result.
         """
+        self._end()
+        return self.ended
+
+    def _end(self, *, wrap: bool = True) -> int:
+        """End the set, and return how many `on_shed` calls failed, unless `wrap` raises that."""
         queue = self._hold.queue
         if queue is not None:
             # A finalizer can look at this set as soon as the native call returns, or when a record
@@ -195,8 +201,8 @@ class HeldSet[T]:
             queue._native.end(rows)
             del records
             if queue._on_shed is not None:
-                _deliver(queue._on_shed, (_shed(*row) for row in rows))
-        return self.ended
+                return _deliver(queue._on_shed, (_shed(*row) for row in rows), wrap)
+        return 0
 
     @property
     def ended(self) -> Ended[T]:
@@ -232,15 +238,18 @@ class HeldSet[T]:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        """Release the set, combining any `on_shed` failure or stop with the block's ending."""
+        """Release the set. If `on_shed` failed, raise `OnShedFailed` from the block's error, or
+        add a note to the block's stop.
+        """
         try:
-            self.release()
+            if exc is None or isinstance(exc, Exception):
+                self.release()
+            elif failed := self._end(wrap=False):
+                _note_stop(exc, failed)
         except OnShedFailed as error:
             if exc is None:
                 raise
-            if isinstance(exc, Exception):
-                raise error from exc
-            _note_stop(exc, len(error.failures))
+            raise error from exc
         finally:
             # If `on_shed` re-raises `exc`, its traceback points back to this frame.
             del exc
@@ -285,7 +294,7 @@ class RecordQueue[T]:
             raise _REFUSALS[refusal.args[0]](key) from None
         shed = _shed(*row) if row is not None else None
         if shed is not None and self._on_shed is not None:
-            _deliver(self._on_shed, (shed,))
+            _deliver(self._on_shed, (shed,), wrap=True)
         return Published(Outcome(outcome), shed)
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
