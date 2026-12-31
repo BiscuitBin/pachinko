@@ -16,8 +16,8 @@ service and supplies real effects; `record-queue` (working placeholder name) hol
 queue within a single pocket with no effects; and `record-queue-py` exposes
 `record-queue` to Python via PyO3. `pachinko` depends on `libpachinko` and
 `record-queue-py` depends on `record-queue`, never the reverse. The
-[specification](../specs/pachinko.allium) and `crates/record-queue/specs/` decide
-behaviour.
+[specification](../specs/pachinko.allium), `crates/record-queue/specs/` and
+`crates/record-queue-py/specs/` decide behaviour.
 
 All four crates are stubs today. `libpachinko` and `record-queue` export `version()`,
 `record-queue-py` exposes `record_queue.version()`, and the `pachinko` binary prints

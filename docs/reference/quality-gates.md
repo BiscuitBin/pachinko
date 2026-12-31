@@ -36,7 +36,7 @@ first error.
 | 15 | `deps-unused` | No crate declares an unused dependency | Remove it |
 | 16 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
 | 17 | `check-agents` | The agent contract, Justfile metadata, recipe links and script unit tests pass | [Agent contract](agent-contract.md) |
-| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/` and `crates/record-queue/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
+| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
 | 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
 | 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
 | 21 | `py-lint` | Python bindings and tests pass `ruff` lint and format checks | `just fix` |

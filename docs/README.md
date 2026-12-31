@@ -19,8 +19,9 @@ within a single pocket, working placeholder name), and `crates/record-queue-py` 
 Python bindings). The handbook describes them and the machinery around them.
 
 Behaviour is specified separately, in Allium, under `docs/specs/` (the root
-[`pachinko.allium`](specs/pachinko.allium)) and `crates/record-queue/specs/` (the isolated
-specification for `record-queue`). Each behaviour arrives in its specification before any
+[`pachinko.allium`](specs/pachinko.allium)), `crates/record-queue/specs/` (the isolated
+specification for `record-queue`) and `crates/record-queue-py/specs/` (what the Python
+interface adds to it). Each behaviour arrives in its specification before any
 code implements it. Specification files are not part of this handbook; they are its
 subject. Start at Specifications, under Understand, to see how the two relate.
 

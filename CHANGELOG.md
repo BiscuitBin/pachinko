@@ -35,6 +35,8 @@ They stay in Git history at commit `aa5ca5b`.
 - Scaffolding for the single-pocket record queue library (working placeholder name), with
   an isolated specification directory under `crates/record-queue/specs/` and a `version()`
   stub.
+- The specification of the queue: publish and supersede, the held set, ack and nack, and
+  the six ways a held record can end. No code implements it yet.
 
 ## record-queue-py [Unreleased][record-queue-py-unreleased]
 
@@ -42,6 +44,8 @@ They stay in Git history at commit `aa5ca5b`.
 
 - Scaffolding for PyO3 Python bindings (`record_queue`), PEP 484 stubs, `pytest` smoke
   tests, and `just` recipes (`py-build`, `py-shell`, `py-lint`, `py-typecheck`, `py-test`).
+- The specification of what the Python interface adds to the queue. No code implements it
+  yet.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

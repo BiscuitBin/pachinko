@@ -69,10 +69,16 @@ class CheckSpecsTests(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_real_record_queue_specs_passes(self) -> None:
-        errors = check_specs.check_specs(
-            REPO_ROOT / "crates" / "record-queue" / "specs", display_root=REPO_ROOT
+        gate_set = (
+            REPO_ROOT / "crates" / "record-queue" / "specs",
+            REPO_ROOT / "crates" / "record-queue-py" / "specs",
         )
-        self.assertEqual(errors, [])
+        for specs_dir in gate_set:
+            with self.subTest(specs_dir=specs_dir.relative_to(REPO_ROOT).as_posix()):
+                errors = check_specs.check_specs(
+                    specs_dir, display_root=REPO_ROOT, gate_set=gate_set
+                )
+                self.assertEqual(errors, [])
 
     def test_valid_spec_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -395,6 +401,63 @@ class CheckSpecsTests(unittest.TestCase):
             )
             self.assertEqual(bad.returncode, 1)
             self.assertIn("no .allium specification files found", bad.stderr)
+
+    def test_cross_directory_active_waiver_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write(root, "docs/specs/ok.allium", "-- allium: 3\n")
+            write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
+            write(
+                root,
+                "crates/record-queue-py/specs/wrapper.allium",
+                "-- allium: 3\n"
+                'use "../../record-queue/specs/core.allium" as core\n'
+                "-- Synthetic unused entity testing a cross-module waiver.\n"
+                "-- allium-ignore allium.entity.unused\n"
+                "entity Wrapper {\n"
+                "    -- Active cross-module diagnostic only reported when core resolves.\n"
+                "    -- allium-ignore allium.field.unused, allium.reference.unknownName\n"
+                "    x: core/MissingType\n"
+                "}\n",
+            )
+            res = subprocess.run(
+                [sys.executable, "-B", str(REPO_ROOT / "scripts" / "check_specs.py")],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_cross_directory_stale_unresolved_path_waiver_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write(root, "docs/specs/ok.allium", "-- allium: 3\n")
+            write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
+            write(
+                root,
+                "crates/record-queue-py/specs/wrapper.allium",
+                "-- allium: 3\n"
+                "-- Stale waiver: relative import resolves in the gate set.\n"
+                "-- allium-ignore allium.use.unresolvedPath\n"
+                'use "../../record-queue/specs/core.allium" as core\n'
+                "-- Unused entity keeps wrapper non-empty.\n"
+                "-- allium-ignore allium.entity.unused\n"
+                "entity Wrapper {\n"
+                "    -- Unused field referencing core/Entry.\n"
+                "    -- allium-ignore allium.field.unused\n"
+                "    e: core/Entry\n"
+                "}\n",
+            )
+            res = subprocess.run(
+                [sys.executable, "-B", str(REPO_ROOT / "scripts" / "check_specs.py")],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("stale waiver for 'allium.use.unresolvedPath'", res.stderr)
 
 
 if __name__ == "__main__":
