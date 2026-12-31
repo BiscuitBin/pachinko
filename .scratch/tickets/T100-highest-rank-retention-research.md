@@ -1,7 +1,7 @@
 ---
 id: T100
 title: "Research options for retaining a key's highest rank after its record leaves"
-status: todo
+status: done
 depends_on: [T97]
 parallel_with: []
 branch: ticket/t100-highest-rank-retention-research
@@ -258,4 +258,59 @@ key; ephemeral-key and `idle`-pocket growth; operation complexity and latency;
 
 ## Hand-back notes
 
-None yet.
+Quoted outputs are from commit `48a6740`, the last change to the report, unless a line names
+another commit. The commit after it changes only this ticket.
+
+- **Outcome:** `.scratch/research/highest-rank/README.md` recommends one promise, the ranks of
+  at least the last `N` different keys to leave, and two steps to it: remember every key, then
+  add the limit. Nothing is decided. Its last section lists the maintainer's four decisions and
+  what would change our answer.
+- **Benchmark:** local branch `spike/t100-highest-rank-bench`, commit `be9b66b`, folder
+  `spikes/highest-rank/bench/`; not pushed and never to be merged. `sh run_all.sh` rebuilds every
+  table (exit 0, 16 minutes, 8 of 8 tests). A clean copy of that commit passed the same 8 tests
+  three times. Run them one at a time (`--test-threads=1`): they share one memory counter.
+- **Corrected late:** the full rerun showed that one table came from a model with an unused field
+  of 8 bytes a key. The report now has the figures of the saved code. The compact index takes 56
+  bytes for a 16-byte key, not 64. Every other byte count and count of different answers was the
+  same.
+- **Where this ticket's text was not followed:**
+
+| Asked | Done | Decided by |
+| --- | --- | --- |
+| Benchmark by `just bench` on a spike branch, committed before the run | A crate of its own with `run_all.sh`, run first and saved on the branch afterwards | The team lead |
+| All five question groups in one matrix | One short table; the rest is in prose and in `benchmark.md` | The team lead, by a limit of 2,000 words |
+| A restart note for each option | One note for all options inside the queue, one for a guard outside | The team |
+| Measured rate of false rejections | Calculated for stored hashes, not measured; the other structures that reject wrongly were ruled out | The rulings, and the team for hashes |
+| LRU, clock and S3-FIFO | Named, with the reason why they cannot promise the last `N`; not measured | The team |
+| BullMQ, Oban, River and CRDT tombstones | Not surveyed | The team |
+
+- **Verification output:** at `48a6740`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; "47 tests run: 47 passed, 0 skipped"; line coverage 98.28%, floor 90%; Python "80 passed" |
+| `git diff --name-only a12b13c..HEAD` | 0 | The three files in `.scratch/research/highest-rank/` and this ticket |
+| `just check-links-online` | not run | A `network` recipe: it needs the maintainer's leave. Two readers read the sources, and the second opened every URL on 2026-12-31 |
+
+- **Review record:**
+  - Before the review of §14, one agent attacked every claim behind the report, partly with its own
+    programs, and compared each edit of the report with those claims.
+  - One round of §14 at `c3e719c` (`ai_tmp/review/T100-1/verdicts.md`). Written by Antigravity CLI
+    with Gemini Neon. Breakage: Codex CLI with Sol. Conformance: Claude Code with Claude Opus 5.6.
+    Triage: a separate Claude Opus 5.6 session.
+  - Breakage, 5 findings: 4 valid, 1 valid in part. The one given as high says that the rulings read
+    as if a queue with a limit could always keep them. The report says that it cannot, so it was
+    judged medium; the ticket has one sentence more, and no ruling was reworded.
+  - Conformance, 11 findings, all valid, none high. Two matter for the decisions: nobody had asked
+    whether remembering is always on, and a stored hash needs an exception to the ruling on ranks
+    of different keys. Both are in the report now.
+  - No finding stayed high, so there was no second round.
+- **Open points:**
+  - The branch stands on `T97`, and `origin/main` is not merged into it. So `git diff origin/main..HEAD`
+    also lists the files of `T94` to `T97`; the table above compares with the ticket's own base.
+    Merge or rebase and run `just check` again before a push. Nothing was pushed.
+  - Every stream was invented, and `libpachinko` was read, not run. The next best measurement is
+    memory against the share of different answers on real publishes.
+  - No figure was given for new keys a second, so the report gives reach at several rates.
+  - A drained `RecordQueue` keeps 808 bytes more than a new one. This has nothing to do with the
+    question here and has no ticket.
