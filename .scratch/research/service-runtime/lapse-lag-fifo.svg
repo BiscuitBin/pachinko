@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 368" width="760" height="368" role="img" aria-labelledby="title desc">
+<title id="title">Time from expiry to detection (upper bound) across three Flight stores</title>
+<desc id="desc">Horizontal bar chart showing upper bounds on time from lease expiry to client detection across three Flight prototype runs on Apple M5 Pro macOS (3 November 2026): 64 concurrent publishers, 1,024 records per batch, 64 bytes per record, 1,000 pockets, one 20-sample run per store with a 1 s lease and tick interval. Map store (a PR 38 variant) had 439 ms median and 999 ms max (poll round-trip median 48 ms). Compact log had 560 ms median and 2,216 ms max (poll round-trip median 35 ms). Arrow store (PR 38) had 2,411 ms median and 3,228 ms max (poll round-trip median 2,459 ms). All 20 Arrow store lower bounds were 0 ms.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #57606a; --line: #d1d9e0; --info: #ddf4ff; --warn: #fff8c5; --bad: #ffebe9; --info-stroke: #0969da; --warn-stroke: #9a6700; --bad-stroke: #cf222e; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --info: #0c2d6b; --warn: #3b2e00; --bad: #5d0f12; --info-stroke: #4493f8; --warn-stroke: #d29922; --bad-stroke: #f85149; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+text.bold { font-weight: 600; }
+.bg { fill: var(--bg); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.ref-timer { stroke: var(--info-stroke); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.bar-median { fill: var(--info); stroke: var(--info-stroke); stroke-width: 1.2; }
+.bar-max { fill: var(--warn); stroke: var(--warn-stroke); stroke-width: 1.2; }
+.bar-max-over { fill: var(--bad); stroke: var(--bad-stroke); stroke-width: 1.2; }
+</style>
+<rect width="760" height="368" rx="8" class="bg"/>
+<text x="20" y="26" font-size="15" class="bold">Time from expiry to detection (upper bound)</text>
+<text x="20" y="46" font-size="12" class="muted">64 concurrent publishers, 1,024 records per batch, 64 bytes per record, 1,000 pockets.</text>
+<text x="20" y="63" font-size="12" class="muted">One 20-sample Flight run per store (Map store is a PR 38 variant), 1 s lease and tick interval.</text>
+
+<!-- Legend -->
+<rect x="404" y="76" width="14" height="12" rx="2" class="bar-median"/>
+<text x="424" y="86" font-size="12">median</text>
+<rect x="486" y="76" width="14" height="12" rx="2" class="bar-max"/>
+<text x="506" y="86" font-size="12">max ≤ 1,000 ms</text>
+<rect x="616" y="76" width="14" height="12" rx="2" class="bar-max-over"/>
+<text x="636" y="86" font-size="12">max &gt; 1,000 ms</text>
+
+<!-- Tick interval reference label cleanly above dashed line -->
+<text x="356" y="106" font-size="12" text-anchor="middle" class="bold">1,000 ms tick interval</text>
+
+<!-- Grid lines: 0 ms=216, 1000 ms=356, 2000 ms=496, 3000 ms=636 -->
+<line x1="216" y1="114" x2="216" y2="306" class="grid"/>
+<line x1="356" y1="114" x2="356" y2="306" class="ref-timer"/>
+<line x1="496" y1="114" x2="496" y2="306" class="grid"/>
+<line x1="636" y1="114" x2="636" y2="306" class="grid"/>
+
+<!-- Row 1: Map store -->
+<text x="16" y="132" font-size="12" class="bold">Map store</text>
+<text x="16" y="148" font-size="12" class="muted">Poll round-trip</text>
+<text x="16" y="164" font-size="12" class="muted">median: 48 ms</text>
+<text x="208" y="136" font-size="12" text-anchor="end" class="muted">median</text>
+<rect x="216" y="122" width="61.5" height="20" rx="3" class="bar-median"/>
+<text x="285" y="136" font-size="12">439 ms</text>
+<text x="208" y="160" font-size="12" text-anchor="end" class="muted">max</text>
+<rect x="216" y="146" width="139.9" height="20" rx="3" class="bar-max"/>
+<text x="364" y="160" font-size="12">999 ms</text>
+
+<!-- Row 2: Compact log -->
+<text x="16" y="198" font-size="12" class="bold">Compact log</text>
+<text x="16" y="214" font-size="12" class="muted">Poll round-trip</text>
+<text x="16" y="230" font-size="12" class="muted">median: 35 ms</text>
+<text x="208" y="202" font-size="12" text-anchor="end" class="muted">median</text>
+<rect x="216" y="188" width="78.4" height="20" rx="3" class="bar-median"/>
+<text x="302" y="202" font-size="12">560 ms</text>
+<text x="208" y="226" font-size="12" text-anchor="end" class="muted">max</text>
+<rect x="216" y="212" width="310.2" height="20" rx="3" class="bar-max-over"/>
+<text x="534" y="226" font-size="12" class="bold">2,216 ms</text>
+
+<!-- Row 3: Arrow store (PR 38) -->
+<text x="16" y="264" font-size="12" class="bold">Arrow store (PR 38)</text>
+<text x="16" y="280" font-size="12" class="muted">Poll round-trip</text>
+<text x="16" y="296" font-size="12" class="muted">median: 2,459 ms</text>
+<text x="208" y="268" font-size="12" text-anchor="end" class="muted">median</text>
+<rect x="216" y="254" width="337.5" height="20" rx="3" class="bar-median"/>
+<text x="561" y="268" font-size="12" class="bold">2,411 ms</text>
+<text x="208" y="292" font-size="12" text-anchor="end" class="muted">max</text>
+<rect x="216" y="278" width="451.9" height="20" rx="3" class="bar-max-over"/>
+<text x="676" y="292" font-size="12" class="bold">3,228 ms</text>
+
+<!-- X-axis labels -->
+<text x="216" y="324" font-size="12" text-anchor="middle" class="muted">0 ms</text>
+<text x="356" y="324" font-size="12" text-anchor="middle" class="muted">1,000 ms</text>
+<text x="496" y="324" font-size="12" text-anchor="middle" class="muted">2,000 ms</text>
+<text x="636" y="324" font-size="12" text-anchor="middle" class="muted">3,000 ms</text>
+<text x="20" y="352" font-size="12" class="muted">Bars start at 0 ms (macOS, 3 Nov 2026). All 20 Arrow store lower bounds were 0 ms.</text>
+</svg>

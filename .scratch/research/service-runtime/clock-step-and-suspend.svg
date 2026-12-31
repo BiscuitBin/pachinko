@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 326" width="760" height="326" role="img" aria-labelledby="title desc">
+<title id="title">When leases become eligible to lapse under a clock step or suspend</title>
+<desc id="desc">Two-panel worked comparison for a 30-second lease TTL. Panel A: the wall clock starts 40 s fast and is corrected back at t = 100 s for a lease granted at t = 90 s. Under wall clock plus hold, now freezes for 40 s and the lease is eligible at t = 160 s (70 s after grant). Under decision 0026 anchored monotonic, the lease is eligible at t = 120 s (30 s after grant) while stamps keep the initial 40 s offset. Panel B: a 1-hour host suspend from t = 10 to 3,610 s for a lease granted at t = 0 s. Under wall clock plus hold, the lease is already past its deadline on resume, so it is eligible at t = 3,610 s, having used only 10 s of awake time. Under anchored monotonic on Linux or macOS Rust, the monotonic clock pauses during suspend so the lease is eligible at t = 3,630 s (30 s awake) and stamps stay 1 hour behind wall time. t is elapsed time since startup. The first tick that sees the lease due ends it.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #57606a; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --info-stroke: #0969da; --ok-stroke: #1a7f37; --warn-stroke: #9a6700; --bad-stroke: #cf222e; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --info-stroke: #4493f8; --ok-stroke: #3fb950; --warn-stroke: #d29922; --bad-stroke: #f85149; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+text.bold { font-weight: 600; }
+.bg { fill: var(--bg); }
+.panel { fill: var(--box); stroke: var(--line); stroke-width: 1.2; }
+.card-bad { fill: var(--bad); stroke: var(--bad-stroke); stroke-width: 1.2; }
+.card-ok { fill: var(--ok); stroke: var(--ok-stroke); stroke-width: 1.2; }
+.card-warn { fill: var(--warn); stroke: var(--warn-stroke); stroke-width: 1.2; }
+.card-info { fill: var(--info); stroke: var(--info-stroke); stroke-width: 1.2; }
+</style>
+<rect width="760" height="326" rx="8" class="bg"/>
+<text x="20" y="26" font-size="15" class="bold">When leases become eligible to lapse under a clock step or suspend</text>
+<text x="20" y="46" font-size="12" class="muted">Worked examples for a 30-second lease TTL; decision 0026 adopts anchored monotonic</text>
+
+<!-- Left panel -->
+<rect x="20" y="62" width="350" height="232" rx="6" class="panel"/>
+<text x="34" y="84" font-size="13" class="bold">A. Clock starts 40 s fast, corrected at t = 100 s</text>
+<text x="34" y="102" font-size="12" class="muted">Lease granted at t = 90 s (30 s TTL)</text>
+
+<rect x="34" y="114" width="322" height="76" rx="5" class="card-bad"/>
+<text x="46" y="134" font-size="12" class="bold">Wall clock + hold (pull requests 38, 39)</text>
+<text x="46" y="154" font-size="12">now freezes for 40 s after correction</text>
+<text x="46" y="174" font-size="12" class="bold">Eligible at t = 160 s (70 s after grant)</text>
+
+<rect x="34" y="202" width="322" height="78" rx="5" class="card-ok"/>
+<text x="46" y="222" font-size="12" class="bold">Anchored monotonic (decision 0026)</text>
+<text x="46" y="242" font-size="12">Ignores step; keeps +40 s start offset</text>
+<text x="46" y="262" font-size="12" class="bold">Eligible at t = 120 s (30 s after grant)</text>
+
+<!-- Right panel -->
+<rect x="390" y="62" width="350" height="232" rx="6" class="panel"/>
+<text x="404" y="84" font-size="13" class="bold">B. 1-hour host suspend (t = 10 to 3,610 s)</text>
+<text x="404" y="102" font-size="12" class="muted">Lease granted at t = 0 s (30 s TTL)</text>
+
+<rect x="404" y="114" width="322" height="76" rx="5" class="card-warn"/>
+<text x="416" y="134" font-size="12" class="bold">Wall clock + hold (CLOCK_REALTIME)</text>
+<text x="416" y="154" font-size="12">now jumps +3,600 s on resume</text>
+<text x="416" y="174" font-size="12" class="bold">Eligible on resume, t = 3,610 s (10 s awake)</text>
+
+<rect x="404" y="202" width="322" height="78" rx="5" class="card-info"/>
+<text x="416" y="222" font-size="12" class="bold">Anchored monotonic (Linux / macOS Rust)</text>
+<text x="416" y="242" font-size="12">Instant pauses; stamps stay 1 h behind</text>
+<text x="416" y="262" font-size="12" class="bold">Eligible at t = 3,630 s (30 s awake)</text>
+
+<text x="20" y="314" font-size="12" class="muted">t is elapsed time since startup. The first tick that sees the lease due ends it.</text>
+</svg>

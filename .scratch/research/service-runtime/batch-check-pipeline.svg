@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 518" width="760" height="518" role="img" aria-labelledby="title desc">
+<title id="title">Order of checks on POST /records and two traps that break it</title>
+<desc id="desc">Eight-step pipeline for POST /records. A failure in steps 1 through 7 rejects the whole batch before any row applies, and each row-level check finishes across all rows before the next check starts. 1: Body size (--max-body-bytes), 413 body_too_large. 2: JSON content type, shape and rank, 400; batch must contain rows and row errors use records[n] (zero-based). 3: Row count (--max-batch-rows), 413 too_many_rows. 4: Record names across all rows, 400 bad_request (row N, 1-based). 5: Base64 payload decode across all rows, 400 bad_request (row N, 1-based). 6: Decoded payload size, 413 payload_too_large (row N, 1-based). 7: Trace byte length and characters, 400 (first bad row, 1-based). 8: Apply rows in one command, 200 with one outcome per row. Two callouts highlight traps: axum-core 0.5.6 supplied a 2 MiB cap and Pachinko mapped the size rejection to 400 whereas the rebuild's API calls for 413 body_too_large; validating trace bounds during JSON deserialisation pulls step 7 into step 2 ahead of steps 3 through 6.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #57606a; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --info-stroke: #0969da; --ok-stroke: #1a7f37; --warn-stroke: #9a6700; --bad-stroke: #cf222e; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --info-stroke: #4493f8; --ok-stroke: #3fb950; --warn-stroke: #d29922; --bad-stroke: #f85149; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+text.bold { font-weight: 600; }
+.bg { fill: var(--bg); }
+.box-plain { fill: var(--box); stroke: var(--line); stroke-width: 1.2; }
+.box-info { fill: var(--info); stroke: var(--info-stroke); stroke-width: 1.2; }
+.box-warn { fill: var(--warn); stroke: var(--warn-stroke); stroke-width: 1.2; }
+.box-ok { fill: var(--ok); stroke: var(--ok-stroke); stroke-width: 1.2; }
+.box-trap { fill: var(--bad); stroke: var(--bad-stroke); stroke-width: 1.2; stroke-dasharray: 5 3; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge-trap { fill: none; stroke: var(--bad-stroke); stroke-width: 1.4; stroke-dasharray: 5 3; }
+.head { fill: var(--fg); }
+.head-trap { fill: var(--bad-stroke); }
+</style>
+<rect width="760" height="518" rx="8" class="bg"/>
+<text x="20" y="26" font-size="15" class="bold">Order of checks on POST /records (steps 1–7 reject whole batch)</text>
+<text x="20" y="46" font-size="12" class="muted">Each row-level check finishes across all rows before the next check starts</text>
+
+<!-- Step 1 -->
+<rect x="20" y="62" width="430" height="42" rx="5" class="box-plain"/>
+<text x="32" y="79" font-size="12" class="bold">1. Body size (--max-body-bytes)</text>
+<text x="32" y="96" font-size="12" class="muted">413 body_too_large</text>
+<line x1="235" y1="104" x2="235" y2="114" class="edge"/>
+<polygon points="235,114 231,108 239,108" class="head"/>
+
+<!-- Step 2 (3 lines, generous box padding) -->
+<rect x="20" y="114" width="430" height="62" rx="5" class="box-info"/>
+<text x="32" y="131" font-size="12" class="bold">2. JSON content type, shape and rank</text>
+<text x="32" y="149" font-size="12" class="muted">400. Batch must contain rows.</text>
+<text x="32" y="166" font-size="12" class="muted">Row errors use records[n] (zero-based).</text>
+<line x1="235" y1="176" x2="235" y2="186" class="edge"/>
+<polygon points="235,186 231,180 239,180" class="head"/>
+
+<!-- Step 3 -->
+<rect x="20" y="186" width="430" height="42" rx="5" class="box-plain"/>
+<text x="32" y="203" font-size="12" class="bold">3. Row count (--max-batch-rows)</text>
+<text x="32" y="220" font-size="12" class="muted">413 too_many_rows</text>
+<line x1="235" y1="228" x2="235" y2="238" class="edge"/>
+<polygon points="235,238 231,232 239,232" class="head"/>
+
+<!-- Step 4 -->
+<rect x="20" y="238" width="430" height="42" rx="5" class="box-plain"/>
+<text x="32" y="255" font-size="12" class="bold">4. Record names (all rows)</text>
+<text x="32" y="272" font-size="12" class="muted">400 bad_request (row N, 1-based)</text>
+<line x1="235" y1="280" x2="235" y2="290" class="edge"/>
+<polygon points="235,290 231,284 239,284" class="head"/>
+
+<!-- Step 5 -->
+<rect x="20" y="290" width="430" height="42" rx="5" class="box-plain"/>
+<text x="32" y="307" font-size="12" class="bold">5. Base64 decode (all rows)</text>
+<text x="32" y="324" font-size="12" class="muted">400 bad_request (row N, 1-based)</text>
+<line x1="235" y1="332" x2="235" y2="342" class="edge"/>
+<polygon points="235,342 231,336 239,336" class="head"/>
+
+<!-- Step 6 -->
+<rect x="20" y="342" width="430" height="42" rx="5" class="box-plain"/>
+<text x="32" y="359" font-size="12" class="bold">6. Decoded payload size</text>
+<text x="32" y="376" font-size="12" class="muted">413 payload_too_large (row N, 1-based)</text>
+<line x1="235" y1="384" x2="235" y2="394" class="edge"/>
+<polygon points="235,394 231,388 239,388" class="head"/>
+
+<!-- Step 7 -->
+<rect x="20" y="394" width="430" height="42" rx="5" class="box-warn"/>
+<text x="32" y="411" font-size="12" class="bold">7. Trace byte length and characters</text>
+<text x="32" y="428" font-size="12" class="muted">400 (first bad row, 1-based)</text>
+<line x1="235" y1="436" x2="235" y2="446" class="edge"/>
+<polygon points="235,446 231,440 239,440" class="head"/>
+
+<!-- Step 8 -->
+<rect x="20" y="446" width="430" height="42" rx="5" class="box-ok"/>
+<text x="32" y="463" font-size="12" class="bold">8. Apply rows in one command</text>
+<text x="32" y="480" font-size="12" class="muted">200 with one outcome per row</text>
+
+<!-- Trap 1 callout -->
+<path d="M486 83 L450 83" class="edge-trap"/>
+<polygon points="450,83 457,79 457,87" class="head-trap"/>
+<rect x="486" y="62" width="254" height="114" rx="6" class="box-trap"/>
+<text x="498" y="82" font-size="12" class="bold">Trap 1: old 400 size mapping</text>
+<text x="498" y="102" font-size="12">axum-core 0.5.6 supplied a 2 MiB</text>
+<text x="498" y="120" font-size="12">cap. Pachinko mapped the size</text>
+<text x="498" y="138" font-size="12">rejection to 400. The rebuild's API</text>
+<text x="498" y="156" font-size="12">calls for 413 body_too_large.</text>
+
+<!-- Trap 2 callout (step 7 -> step 2) -->
+<path d="M450 415 L468 415 L468 145 L450 145" class="edge-trap"/>
+<polygon points="450,145 457,141 457,149" class="head-trap"/>
+<path d="M486 336 L468 336" class="edge-trap"/>
+<rect x="486" y="270" width="254" height="132" rx="6" class="box-trap"/>
+<text x="498" y="290" font-size="12" class="bold">Trap 2: bounds in deserialisation</text>
+<text x="498" y="310" font-size="12">Checking trace bounds during</text>
+<text x="498" y="328" font-size="12">JSON deserialisation pulls step 7</text>
+<text x="498" y="346" font-size="12">into step 2, outranking 413</text>
+<text x="498" y="364" font-size="12">too_many_rows, record names,</text>
+<text x="498" y="382" font-size="12">base64 and 413 payload_too_large.</text>
+</svg>

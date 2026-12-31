@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 356" width="760" height="356" role="img" aria-labelledby="title desc">
+<title id="title">Removed socket wrapper: observed reply and close times</title>
+<desc id="desc">Elapsed time since the request's first byte was sent against hyper 1.12.0 on macOS with a 100 ms request timeout. In five pipelined trickle runs the connection closed at 285.1 to 291.3 ms after an 80 ms pause following the previous reply and one byte every 20 ms. In 20 runs with a complete buffered request head and no body, the reply was 400 Bad Request at 100.9 to 103.5 ms. In 45 runs with Expect: 100-continue, the rest of the head arrived at 150 ms with no body; 100 Continue arrived at about 156 to 162 ms and 408 Request Timeout at about 257 to 264 ms, where either timer could win.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #57606a; --line: #d1d9e0; --track: #8c959f; --info: #ddf4ff; --warn: #fff8c5; --bad: #ffebe9; --bad-stroke: #cf222e; --warn-stroke: #9a6700; --info-stroke: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --track: #6e7681; --info: #0c2d6b; --warn: #3b2e00; --bad: #5d0f12; --bad-stroke: #f85149; --warn-stroke: #d29922; --info-stroke: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+text.bold { font-weight: 600; }
+.bg { fill: var(--bg); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.axis { stroke: var(--fg); stroke-width: 1.2; }
+.track { stroke: var(--track); stroke-width: 2; }
+.bar-info { fill: var(--info); stroke: var(--info-stroke); stroke-width: 1.5; }
+.bar-warn { fill: var(--warn); stroke: var(--warn-stroke); stroke-width: 1.5; }
+.bar-bad { fill: var(--bad); stroke: var(--bad-stroke); stroke-width: 1.5; }
+</style>
+<rect width="760" height="356" rx="8" class="bg"/>
+<text x="20" y="26" font-size="15" class="bold">Removed socket wrapper: observed reply and close times</text>
+<text x="20" y="46" font-size="12" class="muted">Elapsed time since the request's first byte was sent (macOS, hyper 1.12.0, 100 ms timeout)</text>
+
+<!-- Row 1: Pipelined trickle (285.1-291.3 ms => 609.14-617.82 at 210 + 1.4*t) -->
+<text x="20" y="84" font-size="13" class="bold">Pipelined trickle</text>
+<text x="20" y="102" font-size="12" class="muted">5 runs</text>
+<line x1="210" y1="70" x2="210" y2="96" class="grid"/>
+<line x1="350" y1="70" x2="350" y2="96" class="grid"/>
+<line x1="490" y1="70" x2="490" y2="96" class="grid"/>
+<line x1="630" y1="70" x2="630" y2="96" class="grid"/>
+<line x1="210" y1="83" x2="609.14" y2="83" class="track"/>
+<rect x="609.14" y="73" width="8.68" height="20" rx="2" class="bar-bad"/>
+<text x="210" y="116" font-size="12">Closed at 285.1–291.3 ms (80 ms pause after prior reply, then 1 byte per 20 ms)</text>
+
+<!-- Row 2: Buffered full head (100.9-103.5 ms => 351.26-354.90) -->
+<text x="20" y="156" font-size="13" class="bold">Buffered full head</text>
+<text x="20" y="174" font-size="12" class="muted">20 runs · no body</text>
+<line x1="210" y1="142" x2="210" y2="168" class="grid"/>
+<line x1="350" y1="142" x2="350" y2="168" class="grid"/>
+<line x1="490" y1="142" x2="490" y2="168" class="grid"/>
+<line x1="630" y1="142" x2="630" y2="168" class="grid"/>
+<line x1="210" y1="155" x2="351.26" y2="155" class="track"/>
+<rect x="351.26" y="145" width="3.64" height="20" rx="1.5" class="bar-warn"/>
+<text x="210" y="188" font-size="12">400 Bad Request at 100.9–103.5 ms (head already buffered in hyper; never 408)</text>
+
+<!-- Row 3: Expect: 100-continue (156-162 ms => 428.4-436.8; 257-264 ms => 569.8-579.6) -->
+<text x="20" y="228" font-size="13" class="bold">Expect: 100-continue</text>
+<text x="20" y="246" font-size="12" class="muted">45 runs · no body</text>
+<line x1="210" y1="214" x2="210" y2="240" class="grid"/>
+<line x1="350" y1="214" x2="350" y2="240" class="grid"/>
+<line x1="490" y1="214" x2="490" y2="240" class="grid"/>
+<line x1="630" y1="214" x2="630" y2="240" class="grid"/>
+<line x1="210" y1="227" x2="569.8" y2="227" class="track"/>
+<rect x="428.4" y="217" width="8.4" height="20" rx="2" class="bar-info"/>
+<rect x="569.8" y="217" width="9.8" height="20" rx="2" class="bar-bad"/>
+<text x="210" y="260" font-size="12">Rest of head at 150 ms; 100 Continue ~156–162 ms; 408 ~257–264 ms (timer race)</text>
+
+<!-- X-axis -->
+<line x1="210" y1="284" x2="630" y2="284" class="axis"/>
+<line x1="210" y1="280" x2="210" y2="288" class="axis"/>
+<line x1="350" y1="280" x2="350" y2="288" class="axis"/>
+<line x1="490" y1="280" x2="490" y2="288" class="axis"/>
+<line x1="630" y1="280" x2="630" y2="288" class="axis"/>
+<text x="210" y="304" font-size="12" text-anchor="middle" class="muted">0 ms</text>
+<text x="350" y="304" font-size="12" text-anchor="middle" class="muted">100 ms</text>
+<text x="490" y="304" font-size="12" text-anchor="middle" class="muted">200 ms</text>
+<text x="630" y="304" font-size="12" text-anchor="middle" class="muted">300 ms</text>
+<text x="20" y="328" font-size="12" class="muted">Elapsed time starts at 0 ms (first byte sent). Shaded markers show observed ranges.</text>
+<text x="20" y="344" font-size="12" class="muted">Either timer could win after 100 Continue.</text>
+</svg>
