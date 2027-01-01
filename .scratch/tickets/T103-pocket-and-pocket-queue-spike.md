@@ -5,7 +5,7 @@ status: todo
 depends_on: []
 parallel_with: []
 branch: ticket/t103-pocket-and-pocket-queue-spike
-estimated_size: M
+estimated_size: L
 ---
 
 # T103: Pocket and pocket-queue spike: interface, specifications, and open questions
@@ -21,12 +21,14 @@ governs the full deployment queue. `T101` and `T102` are done (pull requests 152
 153). Every line number below refers to commit `d4e6535`.
 
 This spike follows the workflow that produced `record-queue`: a throwaway Python sketch
-first (commits `c4110c0` and `3b0a899` on branch `prototype/record-queue-py`, never merged
-to `main`), then Allium specifications (pull request 136, refined in pull requests 137 to
-139), then implementation tickets `T93` to `T99` (pull request 140), followed by `T101`
-and `T102` (pull requests 152 and 153). Unlike the `record-queue` sketch, which had empty
-method bodies (`...  # TODO`), this spike's throwaway Python sketch must run so the
-interface and behaviour can be tried out. Follow `.scratch/tickets/CONVENTIONS.md`.
+first (commits `c4110c0` and `3b0a899` on local branch `prototype/record-queue-py` in the
+maintainer's clone, never pushed and never merged to `main`, so those two commits cannot
+be fetched from a remote), then Allium specifications (pull request 136, refined in pull
+requests 137 to 139), then implementation tickets `T93` to `T99` (pull request 140),
+followed by `T101` and `T102` (pull requests 152 and 153). Unlike the `record-queue`
+sketch, which had empty method bodies (`...  # TODO`), this spike's throwaway Python
+sketch must run so the interface and behaviour can be tried out. Follow
+`.scratch/tickets/CONVENTIONS.md`.
 
 ## Goal
 
@@ -78,9 +80,10 @@ point by itself.
   name "pocket queue" is accepted, and it is distinct from the record queue.
 - **Layer above (the outer queue):** the layer above is the outer queue (called `Queue` in
   `docs/specs/pachinko.allium`, lines 199 to 207; question 8 re-examines that name). It
-  keeps the shared counter, the latest time, the last lease id, and the shed queues; it
   checks the lease facility first (matching `docs/decisions/0025-caller-contract.md`,
   lines 42 to 43), asks the pocket queue which pocket is next, and then calls the pocket.
+  In the design shown to the maintainer (not ruled separately; see question 3), it also
+  keeps the shared counter, the latest time, the last lease id, and the shed queues.
 - **Position:** position stays on the pocket, as in `docs/decisions/0023-pocket-order.md`
   (lines 22 to 23 and 27 to 28) and `docs/specs/pachinko.allium` (lines 218 to 221). A
   leased pocket keeps its position in line, while a release with records left gives it a
@@ -102,10 +105,11 @@ The maintainer also set or reaffirmed these limits:
 - Do not reopen `T101`'s rank-memory rulings (2027-01-01,
   `.scratch/tickets/T101-pachinko-rank-memory-spec.md`); only where remembered ranks live
   is in scope here (question 9).
-- Standing rulings: ranks are never compared between keys
-  (`crates/record-queue/specs/record-queue.allium`, line 44;
-  `.scratch/tickets/T102-record-queue-rank-memory.md`, lines 92 to 93), and no clock
-  decides correctness (the same lines of `T102`).
+- Standing rulings: ranks are never compared between keys, and no wall clock decides
+  correctness (`crates/record-queue/specs/record-queue.allium`, line 44;
+  `.scratch/tickets/T102-record-queue-rank-memory.md`, lines 92 to 93, applies both to rank
+  memory). In this spike, the pocket and the pocket queue therefore read no clock; time
+  reaches only the lease facility, as a value passed in.
 - `docs/decisions/0019-service-runtime-tokio-and-http.md` (lines 28 to 29 and 37) assigns
   all actions and ticks to one owner task in one order without a mutex. Separating state
   must not turn into separate tasks (2027-01-01).
@@ -161,13 +165,15 @@ The spike investigates these nine questions and leaves decisions to the maintain
    release or below-threshold lapse with no records left idles the pocket and clears its
    position (lines 1411 to 1413 and 1533 to 1542), and lapse at the threshold parks the
    pocket and clears its position even if it is empty when `max_consecutive_expiries` is 1
-   (lines 1483 to 1491 and 1523 to 1524). Lease end and its `Freed` record updates are one
-   outcome (`docs/specs/pachinko.allium`, lines 1545 to 1554;
-   `docs/decisions/0026-clock-model.md`, lines 43 to 44 require applying each lapse whole).
-   Because `nacked_by` comes from the lease (`docs/specs/pachinko.allium`, line 1674), a
-   lease-unaware pocket cannot supply it, while `nacked_at` can travel in `RecordQueue`'s
-   opaque nack note (`crates/record-queue/specs/record-queue.allium`, lines 93 to 95). It
-   also remains open which part answers `created` on a publish into a new pocket
+   (lines 1483 to 1491 and 1523 to 1524). Lease end, its `Freed` record updates, and any
+   `KeyLeft` remembered-rank updates are one outcome (`docs/specs/pachinko.allium`, lines
+   1545 to 1554; `docs/decisions/0026-clock-model.md`, lines 43 to 44 require applying each
+   lapse whole). Because `nacked_by` comes from the lease (`docs/specs/pachinko.allium`,
+   line 1674), a lease-unaware pocket cannot supply it, while `nacked_at` can travel in
+   `RecordQueue`'s opaque nack note (`crates/record-queue/specs/record-queue.allium`, lines
+   93 to 95). It also remains open which part keeps each of the shared counter, the latest
+   time, the last lease id (the most likely to move, because leases have their own state),
+   and the shed queues, and which part answers `created` on a publish into a new pocket
    (`crates/record-queue/specs/record-queue.allium`, line 107 leaves `created` to
    `docs/specs/pachinko.allium`).
 
@@ -206,7 +212,7 @@ The spike investigates these nine questions and leaves decisions to the maintain
    (`git show 2ea0c5f:crates/libpachinko/src/records.rs`, lines 1 to 13) took single store
    steps while `Queue` enforced the rules, whereas `RecordQueue`
    (`crates/record-queue/src/queue.rs`, line 28;
-   `docs/decisions/0041-record-queue-crate-and-python-bindings.md`, lines 29 to 34) is a
+   `docs/decisions/0041-record-queue-crate-and-python-bindings.md`, lines 41 to 44) is a
    concrete in-memory struct that enforces the single-pocket rules itself.
 
 8. **What should the outer queue be named?**
@@ -234,9 +240,10 @@ The spike investigates these nine questions and leaves decisions to the maintain
      (`crates/record-queue/src/queue.rs`, line 30), and
      `RecordQueue::with_rank_memory(RankMemoryKind)` (`crates/record-queue/src/queue.rs`,
      line 152) selects a built-in memory only; layout (c) would therefore need
-     `record-queue` to accept a memory from outside. The trait also requires that a copy of
-     a memory shares nothing with the original (`crates/record-queue/src/rank_memory.rs`,
-     lines 43 to 44), which a view of a shared store would not meet as it stands.
+     `record-queue` to accept a memory from outside. The trait also documents that a copy
+     of a memory shares nothing with the original
+     (`crates/record-queue/src/rank_memory.rs`, lines 43 to 44). *Inference, not a ruling:*
+     a view of a shared store would not meet that requirement as it stands.
    - `docs/decisions/0019-service-runtime-tokio-and-http.md` (lines 28 to 29 and 37) keeps
      one owner task with no mutex. *Inference from Rust's ownership rules, not a ruling:*
      several `RecordQueue` values cannot each own one mutable store, so layout (c) must
@@ -283,8 +290,8 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 | 2 | Claim the front pocket while an earlier pocket is leased | `PullClaimsFrontPocket` (`978 to 1018`) |
 | 3 | Two lapses in either order keep the pocket order | `LeaseExpiryKeepsPocketAtFront` (`1494 to 1511`); `docs/decisions/0023-pocket-order.md` (`27 to 28`) |
 | 4 | Release with records left moves the pocket to the back | `ReleaseRequeuesPocket` (`1366 to 1390`) |
-| 5 | Idle an empty pocket, then revive it with a publish | `ReleaseIdlesEmptyPocket` (`1395 to 1416`), `ReviveIdlePocket` (`889 to 899`) |
-| 6 | Park a pocket at the expiry limit, then revive it with a publish | `LeaseExpiryParksPocket` (`1473 to 1492`), `ReviveParkedPocket` (`901 to 911`) |
+| 5 | Idle an empty pocket, then revive it with a publish of a new key or a rank higher than remembered or stored | `ReleaseIdlesEmptyPocket` (`1395 to 1416`), `ReviveIdlePocket` (`889 to 899`) |
+| 6 | Park a pocket at the expiry limit, then revive it with a publish of a new key or a rank higher than remembered or stored | `LeaseExpiryParksPocket` (`1473 to 1492`), `ReviveParkedPocket` (`901 to 911`) |
 | 7 | An acked record stays held through a pull and a newer publish, then the lease lapses | `AckMarksRecord` (`1088 to 1111`), `PullWithinLease` (`954 to 976`), `DeferBehindHeldVersion` (`791 to 813`), `LeaseExpiryKeepsPocketAtFront` (`1494 to 1511`), `ConsumeAckedVersionQueueDeferred` (`1641 to 1656`) |
 | 8 | An ack naming the wrong pocket is refused before the pocket is called | `RefuseAckNotHeld` (`1164 to 1180`); `docs/decisions/0025-caller-contract.md` (`42`) |
 | 9 | A supersede on a queued record spends no counter value | `Supersede` (`752 to 783`); `crates/record-queue/specs/record-queue.allium` (`327 to 329`) |
@@ -329,14 +336,17 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 
 1. **Pickup:** start from `main` (`.scratch/tickets/CONVENTIONS.md` §11), run
    `just initialize`, run `just check` and quote its last line as baseline, and create
-   branch `prototype/pocket-and-pocket-queue` from the same base commit.
+   branch `prototype/pocket-and-pocket-queue` in a second worktree from the same base
+   commit.
 2. **Runnable sketch:** on `prototype/pocket-and-pocket-queue`, build `prototype/pocket/`
-   using the standard library only and run
-   `.pixi/envs/default/bin/python prototype/pocket/scenarios.py`, which exits with `0`
+   using the standard library only (commits there still run the repository's general text
+   hooks such as `editorconfig-checker` and `typos`; `py-lint` and `py-typecheck` cover
+   only `crates/record-queue-py/`, per `.pre-commit-config.yaml`, lines 138 to 150) and
+   run `.pixi/envs/default/bin/python prototype/pocket/scenarios.py`, which exits with `0`
    only when all ten scenarios pass. Temporarily break one rule in the sketch on purpose,
    run that command to prove it fails with a non-zero exit status, quote the failure, and
    restore the rule.
-3. **Stop for maintainer rulings:** show the maintainer the drawings, what the scenarios
+3. **Stop for maintainer rulings:** show the maintainer draft drawings, what the scenarios
    did, and side-by-side options for each of the nine questions, then wait for rulings.
 4. **Draft specifications:** on `prototype/pocket-and-pocket-queue`, write
    `docs/specs/pocket.allium` and `docs/specs/pocket-queue.allium` from those rulings
