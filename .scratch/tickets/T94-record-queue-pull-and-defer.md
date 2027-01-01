@@ -201,8 +201,8 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `0ee6fe1`, the last change to code, tests and docs, unless a
-line names another commit. The commit after it changes only this ticket.
+Quoted outputs are from commit `0ee6fe1`, the last change before the pull request, unless a
+line names another commit. "Pull request review" below covers the later fixes.
 
 - **Baseline:** `just check` at `9560072`, before any edit: "All checks passed and the
   worktree is unchanged."
@@ -324,12 +324,31 @@ line names another commit. The commit after it changes only this ticket.
     faults, and three small edits. Rejected, and withdrawn by Neon: cutting the equality test for
     `HeldView`, which has an obligation, and dropping the filter on queued records in `pull`,
     which states the rule. Fixed in `0ee6fe1`.
+- **Pull request review:** Copilot reviewed `bac84ba` and made three comments on pull request 142.
+  The builder reproduced each one, and all three were valid.
+  - The changelog said that any second pull is refused. Fixed in `1d07e14`.
+  - A shallow copy of a queue shared its records but not its held set. Copying or pickling a
+    `RecordQueue` or a `HeldSet` now raises `TypeError` (`077ed32`).
+  - A failure between the core's pull and the Python `HeldSet`, such as a `RecursionError`, left a
+    held set that nobody could reach. `_NativeQueue.pull` now returns nothing, and `queue.held`
+    builds the set from a new `_NativeQueue.held()` when it has none (`235c755`). The team, not the
+    maintainer, chose this over the design above, where `pull` returns the rows and a second lookup
+    is banned: `OpenHoldMatchesCore` and `PyQueueAccess` need the held set to stay reachable.
+  - `just check` at `235c755`: exit 0, "All checks passed and the worktree is unchanged."; 33 Rust
+    tests and 60 Python tests passed, and line coverage is 97.66%. `just mutants -p
+    record-queue-py` misses the same three mutants. The obligation counts are unchanged.
 - **Open points:**
   - `T95` must advance `generation`, with a test: nothing can end a held set before then, so it is
     always 0 now. It should also test the position of a record published while a set is open, and
-    remove "A held set cannot be released yet" from the changelog.
+    remove "A held set cannot be released yet" from the changelog. `release` must clear
+    `RecordQueue._held`, and a failure between the core's `end` and that step needs care.
   - `T96` must show that a loop over a `HeldSet` takes a snapshot. The copy is made now, but no
-    test can see it.
+    test can see it. A failure after `HeldSet.pull` adds records can lose them in the same way
+    as above; `_NativeQueue.held()` can supply them.
   - `T97` reads `Deferred.position`, which has a `dead_code` expect until then. It also stores the
     mark and adds `HeldRecord.held_set`. It should test the arrival that the bridge passes for a
     deferred version: a bridge that passed 0 while a set is open would pass every test now.
+    It should also decide whether a `HeldRecord` can be copied, and keep the marks if a held set is
+    rebuilt: a rebuilt record is always unsettled now.
+  - `T98`: a failure after the core accepts a publish can lose the shed version before the caller or
+    `on_shed` gets it. The queue stays correct, so this ticket leaves it.
