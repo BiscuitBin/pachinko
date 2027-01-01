@@ -38,11 +38,12 @@ Every field is required unless marked optional.
 - `POST /records` applies rows in order as one command: no other request runs between
   rows, and `equal_rank` undoes nothing. Single `PUT` answers `409`.
 - `created` means a new pocket and record; `new_key`, a new record in an existing pocket;
-  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so nothing stored
-  changes.
+  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so the publish
+  becomes a discard and the key's record and remembered rank stay as they are.
 - A key leaves when it was acked or nacked and its lease ends with no newer version waiting.
   While it has no record, the rank at which it last left judges a publish: a higher rank
-  answers `new_key`, a lower one `stale`, and an equal one is refused.
+  answers `new_key`, a lower one `stale`, and an equal one is refused. A key that left at
+  `2^63 - 1` accepts no newer version.
 - Publishing above stored rank returns `superseded` even when a consumer holds the key,
   without telling the publisher.
 
