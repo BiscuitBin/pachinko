@@ -16,7 +16,7 @@ from record_queue._exceptions import (
     RecordNotHeld,
 )
 from record_queue._native import _NativeQueue, _NativeRefusal
-from record_queue._types import Ended, Mark, Outcome, Published, Shed, ShedReason
+from record_queue._types import Ended, Mark, Outcome, Published, RankMemory, Shed, ShedReason
 
 _REFUSALS = {
     "already_held": AlreadyHeld,
@@ -289,10 +289,16 @@ class HeldSet[T]:
 class RecordQueue[T]:
     """One pocket's records, at most one for each key.
 
-    `len(queue)` is the number of keys that have a record.
+    `len(queue)` is the number of keys that have a record. A key that has left the queue comes back
+    only at a rank above the remembered one, which is the rank it last left at.
     """
 
-    def __init__(self, *, on_shed: Callable[[Shed[T]], None] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        on_shed: Callable[[Shed[T]], None] | None = None,
+        rank_memory: RankMemory | None = None,
+    ) -> None:
         """Create an empty queue.
 
         If `on_shed` is given, it is normally called once for each shed version after the queue
@@ -304,11 +310,20 @@ class RecordQueue[T]:
         callback should record its own failures.
         Calling back into the queue from it is neither prevented nor supported, and nothing is
         promised.
-        Raises `TypeError` if `on_shed` is neither `None` nor callable.
+
+        `rank_memory` says which ranks the queue remembers of the keys that leave it. `None` means
+        `RankMemory.EVERY_KEY`.
+
+        Raises `TypeError` if `on_shed` is neither `None` nor callable, or if `rank_memory` is
+        neither `None` nor a `RankMemory`.
         """
         if on_shed is not None and not callable(on_shed):
             raise TypeError("on_shed must be callable or None")
-        self._native: _NativeQueue[T] = _NativeQueue()
+        if rank_memory is not None and not isinstance(rank_memory, RankMemory):
+            raise TypeError("rank_memory must be a RankMemory or None")
+        self._native: _NativeQueue[T] = _NativeQueue(
+            None if rank_memory is None else rank_memory.value
+        )
         self._on_shed = on_shed
 
     def publish(self, key: str, *, rank: int, payload: T) -> Published[T]:
@@ -317,8 +332,8 @@ class RecordQueue[T]:
         A stored version that is held stays held, and the new version waits behind it.
 
         Raises `UnicodeEncodeError` if `key` holds a lone surrogate, `RankOutOfRange` if `rank`
-        does not fit in a signed 64-bit integer, and `EqualRank` if it equals the newest
-        stored rank.
+        does not fit in a signed 64-bit integer, and `EqualRank` if it equals the newest stored
+        rank or, when `key` has no record, the remembered rank.
 
         `on_shed` runs after the queue change commits. Raises `OnShedFailed` if it raises an
         `Exception`. Do not retry after that or a stop.
@@ -351,6 +366,11 @@ class RecordQueue[T]:
     def held(self) -> HeldSet[T] | None:
         """The open held set, if there is one, even if the `pull` that opened it raised."""
         return self._native.open_set()
+
+    @property
+    def remembered_key_count(self) -> int:
+        """The number of keys whose rank is remembered, whether or not they have a record now."""
+        return self._native.remembered_key_count
 
     def __reduce__(self) -> NoReturn:
         raise TypeError("a RecordQueue cannot be copied or pickled")

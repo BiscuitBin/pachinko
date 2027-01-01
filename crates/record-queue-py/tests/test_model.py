@@ -136,7 +136,9 @@ class Model:
         self.with_callback = on_shed
         self._endings: Iterator[str] = iter(())
         self._calls: list[tuple[rq.Shed[int], BaseException | None]] = []
-        self.queue: rq.RecordQueue[int] = rq.RecordQueue(on_shed=self._on_shed if on_shed else None)
+        self.queue: rq.RecordQueue[int] = rq.RecordQueue(
+            on_shed=self._on_shed if on_shed else None, rank_memory=rq.RankMemory.EVERY_KEY
+        )
         self.records: dict[str, Record] = {}
         self.remembered: dict[str, int] = {}
         self.next_arrival = 0
@@ -526,6 +528,7 @@ class Model:
         assert len(self.queue) == len(self.records)
         stored = [key for key in KEYS if key in self.records]
         assert [key for key in KEYS if key in self.queue] == stored
+        assert self.queue.remembered_key_count == len(self.remembered)
         open_set = self.open_set()
         assert self.queue.held is (open_set and open_set.handle)
         for held in self.sets:
@@ -671,6 +674,43 @@ def test_every_rule_of_a_mark_and_of_a_held_version_fires() -> None:
         "SupersedeUnsettledHeldVersion",
         "DeadLetterNackedVersionQueueDeferred",
         "ConsumeAckedVersionQueueDeferred",
+    ]
+
+
+def test_every_rule_of_a_remembered_rank_fires() -> None:
+    nothing_shed = "OnPublishWithoutCallback"
+    delivered = ["OnPublishStartsDelivery", "CallbackStepReturns", "DeliveryClean"]
+    steps: list[tuple[Step, str, list[str]]] = [
+        (Publish("a", 1), "PublishNewKey", [nothing_shed]),
+        (Publish("", 1), "PublishNewKey", [nothing_shed]),
+        (Pull(None), "PullOpensHeldSet", []),
+        (Ack(0, "a"), "AckMarksRecord", []),
+        (Release(0), "ReleaseOpenHeldSet", ["OnCoreEndedWithoutCallback"]),
+        (Publish("a", 0), "DropStalePublish", delivered),
+        (Publish("a", 1), "RefusePublishEqualRank", []),
+        (Publish("a", 3), "PublishNewKey", [nothing_shed]),
+        # Now the record decides, not the remembered rank.
+        (Publish("a", 1), "DropStalePublish", delivered),
+        (Publish("a", 3), "RefusePublishEqualRank", []),
+        # "a" returned at a new arrival, so it comes after "".
+        (Pull(1), "PullOpensHeldSet", []),
+        (Ack(0, "a"), "RefuseAckNotHeld", []),
+        (PullMore(0, None), "PyPullMore", []),
+        (Ack(0, "a"), "AckMarksRecord", []),
+        (Release(0), "ReleaseOpenHeldSet", ["OnCoreEndedWithoutCallback"]),
+        (Publish("a", 2), "DropStalePublish", delivered),
+        (Publish("a", 3), "RefusePublishEqualRank", []),
+    ]
+    fired, freed, delivery = run([step for step, _, _ in steps], on_shed=True)
+    assert fired == [rule for _, rule, _ in steps]
+    assert delivery == [rule for _, _, rules in steps for rule in rules]
+    assert freed == [
+        "ConsumeAckedRecord",
+        "RememberLeavingKey",
+        "RequeueUnsettledRecord",
+        "RequeueUnsettledRecord",
+        "ConsumeAckedRecord",
+        "RaiseRememberedRank",
     ]
 
 

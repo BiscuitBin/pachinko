@@ -1,14 +1,16 @@
 //! The native half of `record_queue.RecordQueue`.
 //!
 //! Outcomes, marks and shed reasons cross to Python as string tags, and a refusal as a
-//! [`_NativeRefusal`] that carries one. The Python package turns each tag into its public type.
+//! [`_NativeRefusal`] that carries one. The Python package turns each tag into its public type. It
+//! names a rank memory by a tag too.
 
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList, PyString};
 use record_queue::{
-    HeldSet, HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
+    HeldSet, HeldView, PublishOutcome, PullOutcome, RankMemoryKind, RecordQueue, Refusal,
+    ShedReason, ShedVersion,
 };
 
 pyo3::create_exception!(
@@ -43,8 +45,17 @@ pub(crate) struct NativeQueue {
 #[pymethods]
 impl NativeQueue {
     #[new]
-    fn new() -> Self {
-        Self::default()
+    #[pyo3(signature = (rank_memory = None))]
+    fn new(rank_memory: Option<&str>) -> PyResult<Self> {
+        let queue = match rank_memory {
+            None => RecordQueue::new(),
+            Some("every_key") => RecordQueue::with_rank_memory(RankMemoryKind::EveryKey),
+            Some(_) => return Err(PyRuntimeError::new_err("unexpected rank memory")),
+        };
+        Ok(Self {
+            queue,
+            ..Self::default()
+        })
     }
 
     // `key` is converted before the body runs, so a broken key is refused before `rank` is read.
@@ -155,6 +166,11 @@ impl NativeQueue {
             .into_iter()
             .try_for_each(|version| shed.append(shed_to_python(version)?))?;
         Ok(true)
+    }
+
+    #[getter]
+    fn remembered_key_count(&self) -> usize {
+        self.queue.remembered_key_count()
     }
 
     fn __len__(&self) -> usize {
@@ -272,7 +288,7 @@ mod tests {
 
     /// A queue after it accepts each `(key, rank)`.
     fn queue_of<'py>(publishes: &[(&str, i64)], py: Python<'py>) -> Bound<'py, NativeQueue> {
-        let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
+        let queue = Bound::new(py, NativeQueue::default()).expect("a queue");
         for &(key, rank) in publishes {
             let answer = queue.call_method1("publish", (key, rank, "x"));
             answer.expect("accepted");
@@ -318,7 +334,7 @@ mod tests {
                 )
                 .and_then(|refusals| refusals.extract())
                 .expect("a list of refusals");
-            let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
+            let queue = Bound::new(py, NativeQueue::default()).expect("a queue");
             assert_eq!(state(&queue), (0, None));
             for (key, rank, expected) in &refusals {
                 let answer = queue.call_method1("publish", (key, rank, "x"));
@@ -343,7 +359,7 @@ mod tests {
     #[test]
     fn an_accepted_publish_spends_an_arrival_and_answers_in_tags() {
         Python::attach(|py| {
-            let queue = Bound::new(py, NativeQueue::new()).expect("a queue");
+            let queue = Bound::new(py, NativeQueue::default()).expect("a queue");
             let steps = [
                 (2, "new", "('new_key', None)"),
                 (1, "low", "('stale', ('k1', 1, 'low', 'stale', None))"),
@@ -544,6 +560,31 @@ mod tests {
                 rows.to_string(),
                 "[('b', 2, 'y'), ('a', 1, 'x'), ('d', 1, 'y'), ('c', 2, 'y'), ('Z', 1, 'y')]"
             );
+        });
+    }
+
+    #[test]
+    fn a_rank_memory_comes_from_its_tag_and_counts_keys() {
+        Python::attach(|py| {
+            let class = py.get_type::<NativeQueue>();
+            let unknown = refused(class.call1(("no such memory",)), py);
+            assert_eq!(unknown, "RuntimeError");
+            let (every_key, default) = (class.call1(("every_key",)), class.call0());
+            for queue in [every_key, default] {
+                let queue = queue.expect("a queue").cast_into::<NativeQueue>();
+                let queue = queue.expect("its type");
+                queue
+                    .call_method1("publish", ("k1", 1, "x"))
+                    .expect("a new key");
+                let set = PyDict::new(py);
+                pull(&queue, 1, &set).expect("no hold");
+                let acked = queue.call_method1("ack", ("k1", &set, PyDict::new(py)));
+                acked.expect("k1 is held");
+                assert_eq!(queue.borrow().remembered_key_count(), 0);
+                let ended = queue.call_method1("end", (&set, PyList::empty(py)));
+                ended.expect("an open hold");
+                assert_eq!(queue.borrow().remembered_key_count(), 1);
+            }
         });
     }
 
