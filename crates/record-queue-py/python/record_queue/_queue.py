@@ -265,7 +265,8 @@ class HeldSet[T]:
         traceback: TracebackType | None,
     ) -> None:
         """Release the set. If `on_shed` failed, raise `OnShedFailed` from the block's error, or
-        add a note to the block's stop.
+        add a note to the block's stop. An exception that interrupts the exit can replace that
+        outcome and skip `on_shed`, leaving the set either open or ended.
         """
         try:
             # `isinstance` reads `exc.__class__`, which can raise before the set ends.
@@ -292,8 +293,9 @@ class RecordQueue[T]:
         """Create an empty queue.
 
         If `on_shed` is given, it is normally called once for each shed version after the queue
-        change commits. That is not guaranteed: if an exception interrupts `publish` or `release`,
-        `on_shed` may not be called for a version, while the queue itself stays correct.
+        change commits. That is not guaranteed: if an exception interrupts `publish`, `release`, or
+        a `with` exit, `on_shed` may not be called for a version, while the queue itself stays
+        correct.
         An `Exception` from `on_shed` does not stop the later calls, and any other `BaseException`
         does. When a stop ends a block or a loop, a failure of `on_shed` can go unnoticed, so a
         callback should record its own failures.

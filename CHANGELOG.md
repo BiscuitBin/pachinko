@@ -84,7 +84,9 @@ They stay in Git history at commit `aa5ca5b`.
   set has already ended. If the block raised an `Exception` and `on_shed` also failed,
   `OnShedFailed` is raised with the block's error as its `__cause__`. If the block raised another
   `BaseException`, that stop is re-raised with a note when `on_shed` failed. A stop from `on_shed`
-  propagates instead, with any error of the block as its `__context__`.
+  propagates instead, with any error of the block as its `__context__`. As with `release()`, an
+  exception that interrupts the exit can replace that outcome and skip `on_shed`, while leaving
+  the set either open or ended.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
