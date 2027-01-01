@@ -319,8 +319,12 @@ style of the project better. The last notes, under "Redraft", describe them.
     `prior-art.md` have new introductions and lead-ins. A script compared every table row, code
     block and source link in those two files with the first version, and none had changed.
   - Written by Antigravity CLI with Gemini Neon in two drafts, and edited by Claude Code with Claude
-    Opus 5.6. Codex CLI with Sol checked the facts twice, with 20 and then 18 findings. None was
-    a wrong figure. Most were sentences that claimed more than the evidence shows. Three Claude
+    Opus 5.6. Codex CLI with Sol checked the facts three times, with 20, 19 and 10 findings. None
+    was a wrong figure. Most were sentences that claimed more than the evidence shows. Three Claude
     agents who had not followed the research read it for clarity.
   - Not taken over from the fact check: the detailed rules of the rank memory, because the
-    specifications hold them. Sol did not reread the last edit, which applied its second list.
+    specifications hold them. Sol did not reread the last edit, which applied its third list.
+  - At `9bf56ed`, `just check` passed ("All checks passed and the worktree is unchanged."; 47 Rust
+    and 230 Python tests). `just check-links-online` opened every link of this report. It failed on
+    12 links in three older reports: eight to pull requests of this private repository, and four to
+    `lib.rs`.

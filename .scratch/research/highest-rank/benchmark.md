@@ -66,17 +66,18 @@ published. Separate probes and derived estimates are identified where they appea
   publish: lower rank let in, equal rank let in, or good record refused. Delivered
   regressions are tracked by unique publish `version_id` so unsettled redeliveries count
   as zero faults.
-- **Steady-state replacement rule:** Steady-size memory measurements are recorded after
-  ten full replacements of the store (two full replacements for 256-byte and 1,024-byte
-  keys at one million entries) to expose hash-table tombstone doubling and verify stability.
+- **Steady-state replacement rule:** The oldest-first and packed-block sweeps in section 2 use ten
+  full replacements of the store for shorter keys, and two for 256-byte and 1,024-byte keys. This
+  exposes hash-table tombstone doubling and verifies stability. Two maps and blocks of maps use
+  separate turnover runs.
 
 ## Workloads and seeds
 
-All stochastic workloads use a deterministic `SplitMix64` PRNG (step
-`0x9e37_79b9_7f4a_7c15` with standard `mix64` finalizer), a precomputed discrete Zipf
-sampler (`s = 1.05` on returning streams), and a shifted Pareto Type II (Lomax) lateness
-sampler `scale * (u^(-1/alpha) - 1)` where `u in (0, 1)`. Simulated timestamps drive event
-arrival and lateness only; no retention option reads a clock.
+All random draws use a deterministic `SplitMix64` PRNG (step `0x9e37_79b9_7f4a_7c15` with standard
+`mix64` finalizer). The returning traces in section 6 pick busy keys with a precomputed discrete
+Zipf sampler (`s = 1.05`). Lateness varies by trace. Section 6 uses a shifted Pareto Type II (Lomax)
+sampler, `scale * (u^(-1/alpha) - 1)` where `u in (0, 1)`. Simulated timestamps drive event arrival
+and lateness only; no retention option reads a clock.
 
 - **Key generation (1M memory sweeps):** Rising keys are zero-padded sequential strings of
   exact byte length `L`. Random-order keys prefix each key with `mix64(id)` in hex (a
@@ -220,10 +221,10 @@ All instrument checks exited `0` (`all_passed: true`):
 
 ### 1. Baseline drained `RecordQueue` check
 
-An empty newly created `RecordQueue<(), ()>` requests **16 bytes** on the heap; after
-inserting and draining records via `end()`, it retains **824 bytes** (`+808 bytes` for an
-empty `BTreeMap` root leaf left by `BTreeMap::extract_if`). Over 100,000 drained queues
-that totals about **81 MB** before any rank history is added.
+An empty newly created `RecordQueue<(), ()>` requests **16 bytes** on the heap. After inserting and
+draining records via `end()`, it retains **824 bytes** (`+808 bytes` for an empty `BTreeMap` root
+leaf left by `BTreeMap::extract_if`). Over 100,000 drained queues those leaves total about **81 MB**
+before any rank history is added. Section 8 measured `91.20 MB` for its full drained setup.
 
 ### 2. One-million-key memory scaling and steady-state replacement
 
@@ -247,8 +248,8 @@ and blocks of maps used separate turnover runs. Rows mark peak or at-rest values
 | Blocks (`G = 10` closed `BTreeMap`s, rest / peak) | rising | — | 80.95 / 89.04 | — | 128.95 / 141.84 | — | — | Does not hold full `N` when keys return |
 | Packed blocks (`G = 10` closed, plain; rest / before / peak) | rising | 20.00 / 27.30 / 29.30 | 28.00 / 36.10 / 38.90 | 44.00 / 53.70 / 58.10 | 76.00 / 88.90 / 96.50 | 268.00 / 300.10 / 326.90 | 1,036.00 / 1,144.89 / 1,248.50 | 32 allocs at rest; 1,024 B peak exceeds oldest-first |
 
-Fixed-width stored-hash layouts at `1,000,000` keys in rising order after 10 replacements do not
-depend on input key length.
+These fixed-width stored-hash runs used 16-byte input keys in rising order, `1,000,000` keys of
+capacity and 10 full replacements. The stored width is the same for any input key length.
 
 | Option / hash width | At rest (B/key) | Before pack (B/key) | Peak (B/key) | Live allocs at rest |
 | --- | ---: | ---: | ---: | ---: |

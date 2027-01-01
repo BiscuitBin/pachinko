@@ -23,9 +23,9 @@ nothing is built yet. Whether Pachinko also remembers ranks is still open.
 - A **key leaves the queue** when its acked or nacked record is removed at the end of a hold and no
   newer version is waiting.
 - A **rank memory** holds the rank at which each key last left.
-- A publish is compared with the newest version in the queue or, if the key has left, with its
-  remembered rank. A lower rank is **stale**, and the record queue gives the record back. An
-  **equal rank** is refused with an error.
+- A publish is compared with the newest version of its key in the queue. If the key has no record
+  there, it is compared with the remembered rank, if any. A lower rank is **stale**, and the record
+  queue gives the published record back. An **equal rank** is refused with an error.
 - **`N`** is the number of keys that a limited rank memory is set up for.
 - A **pocket** is a named queue entry in Pachinko that owns its records.
 - **Heap** means the bytes that the program requested. In separate tests of the map that keeps
@@ -44,13 +44,13 @@ macOS and Rust 1.99.1, with generated keys and traffic. They used the record que
 - **Keeping every key fills 1 GB in 52 minutes to 14.5 days in these examples.** The first figure is
   for 1,000 new 256-byte keys a second, and the second is for 10 new 16-byte keys a second
   (**estimated**).
-- **Any limit can let old versions back in.** An old version of a forgotten key is accepted if the
-  key has no record in the queue, and nobody is told.
+- **Any limit can let old versions back in.** The tested limits accepted an old version as new when
+  its key was forgotten and had no record in the queue. They gave no warning.
 - **Forgetting the oldest key first never frees a whole map at once.** The two-map layout does.
   Freeing a map of one million 32-byte keys in random order took 34 to 44 ms on its own
   (**measured**).
-- **Packed blocks and stored hashes weaken the promise further.** Packed blocks remember fewer keys
-  when keys return. Stored hashes can mix up two keys (**measured**).
+- **Packed blocks and stored hashes weaken the promise further.** Packed blocks can remember fewer
+  keys when keys return. Stored hashes can mix up two keys (**measured**).
 
 ## Without a rank memory, an old version could follow a newer one
 
@@ -86,8 +86,9 @@ Fixed memory cannot hold exact ranks for an unlimited number of keys. This follo
 whatever the layout. Anyone who adds a limit must therefore say what the queue still promises, and
 what can happen to a forgotten key.
 
-For example, suppose that a key left at rank 5 and was forgotten. A publish at rank 3 is now
-accepted. When that record leaves, the memory holds rank 3, although rank 5 was handed out before.
+For example, suppose that a key left at rank 5, was forgotten, and has no record in the queue. A
+publish at rank 3 is now accepted as new. If its departure is remembered, the memory holds rank 3,
+although rank 5 was handed out before.
 
 Two rulings narrow the choice:
 
@@ -100,7 +101,8 @@ Two rulings narrow the choice:
 The researchers therefore looked only at limits on the number of keys or bytes. Four points are easy
 to miss:
 
-- One hold can end with more than `N` keys leaving. Some of them are then forgotten at once.
+- One hold can end with more than `N` keys leaving. A memory of exactly `N` keys then forgets some
+  of them in the same step.
 - A limit on keys limits bytes only if the length of a key is limited too.
 - A limit in bytes must allow for the peak, which can be higher than the normal size.
 - A memory inside the queue is empty after a restart, unless something restores it. This is also
@@ -114,11 +116,11 @@ days or more". It helps to choose `N`, and it is not a promise about time.
 | Layout | How it works | What it remembers | Main drawback |
 | --- | --- | --- | --- |
 | Every key | One sorted map from key to rank | Every key that has left | It grows without a limit |
-| Two maps | Keys go into the current map. At `N` keys it becomes the previous map, and the older map is freed. Lookups check the current map first | At least the last `N` keys, and up to `2N` | The queue stops while a whole map is freed |
+| Two maps | Keys go into the current map. At `N` keys it becomes the previous map, and the older map is freed. Lookups check the current map first | At least the last `N` keys. At its peak it has up to `2N` entries, and a key can be in both maps | The queue stops while a whole map is freed |
 | Oldest first, plainest | One map sorted by key, and one by order of leaving | Exactly the last `N` keys | Two entries for each key take more heap than in the next two layouts |
 | Oldest first, linked | One map sorted by key, and arrays that chain the keys in order of leaving | Exactly the last `N` keys | It needs more code than the plainest layout |
 | Oldest first, compact | The same chain, with a hash index in place of the sorted map | Exactly the last `N` keys | It needs the most code, and some sets of keys can make lookups slow |
-| Packed blocks | Keys collect in an open map. A full map is packed into a sorted block, and the oldest block is freed | The last `N` keys if no key returns. Otherwise it can be as few as one block holds | A key that returns can take up space in several blocks |
+| Packed blocks | Keys collect in an open map. A full map is packed into a sorted block, and the oldest block is freed when there are too many | At least the last `N` keys if no key returns. Otherwise it can be as few as one block holds | A key that returns can take up space in several blocks |
 
 When a key leaves again, the oldest-first layouts count it from its latest departure.
 
@@ -127,7 +129,9 @@ When a key leaves again, the oldest-first layouts count it from its latest depar
 ![Requested heap for five rank-memory layouts.](memory-per-key.svg)
 
 The two columns of bytes were **measured** with room for one million keys, added in sorted order.
-The other columns are **estimated** from the figures for 16-byte keys.
+The one exception is the 1,024-byte figure for stored hashes. It is **estimated** from the run with
+16-byte keys, because a stored hash always has the same width. The other columns are **estimated**
+from the figures for 16-byte keys.
 
 | Layout | 16-byte key | 1,024-byte key | Keys in 1 GB | Reach at 10 keys a second | Reach at 1,000 keys a second |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -139,10 +143,10 @@ The other columns are **estimated** from the figures for 16-byte keys.
 | Ten packed blocks, at peak | 39 B | 1,249 B | 25.7M | — | — |
 | Ten packed blocks with 128-bit hashes, at peak | 30 B | 30 B | 33.0M | — | — |
 
-**Reach** is how far back the memory goes when different keys leave at that steady rate. The map
-that keeps every key needs more than 1 GB after that time. For two maps it is the least that is
-guaranteed, and the memory can go back up to twice as far. Packed blocks have no figure, because
-their reach shrinks when keys return.
+**Reach** is how far back a layout remembers when different keys leave at that steady rate. For the
+map that keeps every key, it is the time until the map needs more than 1 GB. For two maps, it covers
+only the last `N` keys, which are guaranteed. Packed blocks have no figure, because their reach can
+shrink when keys return.
 
 ## The researchers would start with the plainest oldest-first layout
 
@@ -150,16 +154,17 @@ This is the researchers' view and not a decision. The plainest layout needs the 
 three that remember exactly the last `N` keys. A tighter one can replace it later without changing
 any answer, when `N` keys no longer fit in the memory available.
 
-The tests also gave four layouts about the same peak heap for ranks: 256 KiB with 16-byte keys and
-1 MiB with 256-byte keys. The table shows how many of the lower and equal ranks got in for keys that
-had left. A smaller share is better (**measured**, section 6 of [`benchmark.md`][benchmark]).
+The tests also compared four layouts at about the same peak heap for ranks. The peaks were
+estimated, and the targets were 256 KiB with 16-byte keys and 1 MiB with 256-byte keys. All the
+traffic included late and equal ranks. The table shows how many of those got in for keys that had
+left. A smaller share is better (**measured**, section 6 of [`benchmark.md`][benchmark]).
 
 | Generated traffic | Two maps | Plainest | Linked | Compact |
 | --- | ---: | ---: | ---: | ---: |
-| 16-byte keys, set to never return | 29.49% | 38.59% | 34.51% | 15.47% |
-| 16-byte keys, set to return 80% of the time | 2.43% | 4.02% | 3.43% | 0.43% |
-| 256-byte keys, set to never return | 30.35% | 27.72% | 25.11% | 21.49% |
-| 256-byte keys, set to return 80% of the time | 2.89% | 1.79% | 1.57% | 1.04% |
+| 16-byte keys, main stream always picks new keys | 29.49% | 38.59% | 34.51% | 15.47% |
+| 16-byte keys, main stream picks a busy key 80% of the time | 2.43% | 4.02% | 3.43% | 0.43% |
+| 256-byte keys, main stream always picks new keys | 30.35% | 27.72% | 25.11% | 21.49% |
+| 256-byte keys, main stream picks a busy key 80% of the time | 2.89% | 1.79% | 1.57% | 1.04% |
 
 Use this table only to compare the layouts within a row. The percentages do not predict real
 traffic, because the delays were invented. With 16-byte keys, the linked layout had about 7% more
@@ -169,9 +174,10 @@ heap than the target. No layout refused a good record.
 - **Two maps** was the second choice. It needs less code, and it let in fewer old versions than the
   plainest layout with 16-byte keys. The pause counted against it. When ending a hold of 1,000 keys
   also freed a map of one million 16-byte keys, it took a median of 50.42 ms (**measured**).
-- **Linked** takes less heap than the plainest layout and let in fewer old versions in every test.
-  Some of the researchers preferred it to the compact layout, because it needs no hashing.
-- **Compact** let in the fewest old versions in every test. But the record queue may not use random
+- **Linked** takes less heap than the plainest layout at the same `N`, and it let in fewer old
+  versions in all four tests. Some of the researchers preferred it to the compact layout, because it
+  needs no hashing.
+- **Compact** let in the fewest old versions in all four tests. But the record queue may not use random
   numbers, so its hashes are predictable, and some sets of keys can make lookups slow (**read in
   source**, not timed). It also reserves about 40 MB at once for one million keys (**measured**).
 
@@ -193,9 +199,9 @@ out old versions.
 ## One shared memory took less heap only when each pocket held few keys
 
 If Pachinko gets a rank memory, T101 asks whether pockets share it. The tests modelled 100,000
-pockets with 32-byte keys and maps that keep every key. The shared map adds a 33-byte pocket name to
-each key. The table shows the heap for the ranks alone (**measured**, section 8 of
-[`benchmark.md`][benchmark]).
+pockets with 32-byte keys and maps that keep every key. The shared map had 65-byte keys, to allow
+for a 33-byte pocket name in front of each key. The table shows the heap for the ranks alone
+(**measured**, section 8 of [`benchmark.md`][benchmark]).
 
 | Keys that left each pocket | One shared map | One map for each pocket |
 | ---: | ---: | ---: |
@@ -203,8 +209,8 @@ each key. The table shows the heap for the ranks alone (**measured**, section 8 
 | 10 | 128.62 MB | 71.20 MB |
 | 100 | 1,286.19 MB | 976.80 MB |
 
-One shared limit would bound the memory for all ranks. But a busy pocket could then push out the
-ranks of a quiet one.
+One shared limit in bytes could bound the memory for all ranks, if it covers the peak. But a busy
+pocket could then push out the ranks of a quiet one.
 
 ## Several other systems forget after a fixed time
 
@@ -226,8 +232,9 @@ the memory available.
   scale.
 - **Nobody measured how often stored hashes give a wrong answer.** Only the chance of a collision
   was estimated.
-- **The pause may not matter to you.** If keys are short and a stop of about 50 ms is acceptable,
-  two maps may suit you better than the plainest layout. One run stopped for 102 ms.
+- **The pause may not matter to you.** If keys are short and the pause is acceptable, two maps may
+  suit you better than the plainest layout. The pause was 50.42 ms at the median in one test, and
+  102 ms in a separate run.
 
 [benchmark]: ./benchmark.md
 [prior]: ./prior-art.md
