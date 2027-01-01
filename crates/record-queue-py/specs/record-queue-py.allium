@@ -974,7 +974,8 @@ surface PyQueueAccess {
         --                                       block_error (Python rule);
         --                                       stop note if failed non-empty
         -- A stop note records that on_shed had failed (no note when failed
-        -- is empty); held.ended still lists every version of an ended hold.
+        -- is empty); a stop that refuses its note still propagates without
+        -- one. held.ended still lists every version of an ended hold.
         -- OnShedFailed(RecordQueueError) is neither a Refusal nor an
         -- ExceptionGroup. Its failures attribute holds the (shed, error)
         -- pairs from delivery.failed, in delivery order, and it carries one

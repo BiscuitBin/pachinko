@@ -3,8 +3,10 @@
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from itertools import count
 
+import pytest
 import record_queue as rq
 
 
@@ -29,6 +31,24 @@ def scripted(
             raise error
 
     return on_shed
+
+
+def leave(block: type[BaseException] | None, held: rq.HeldSet[str]) -> None:
+    """Leave a `with` block over `held`, which raises a `block`; let only other errors out."""
+    error = block() if block is not None else None
+    try:
+        with held:
+            if error is not None:
+                raise error
+    except BaseException as caught:
+        if caught is not error:
+            raise
+
+
+# A release, and a `with` exit for each way that its block can end.
+each_end = pytest.mark.parametrize(
+    "end", [rq.HeldSet.release, *(partial(leave, block) for block in (None, LookupError, Stop))]
+)
 
 
 def queue(*keys: str) -> rq.RecordQueue[str]:

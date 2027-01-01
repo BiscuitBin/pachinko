@@ -83,10 +83,10 @@ They stay in Git history at commit `aa5ca5b`.
 - `HeldSet` is a context manager: a `with` block releases the set on exit, and skips release if the
   set has already ended. If the block raised an `Exception` and `on_shed` also failed,
   `OnShedFailed` is raised with the block's error as its `__cause__`. If the block raised another
-  `BaseException`, that stop is re-raised with a note when `on_shed` failed. A stop from `on_shed`
-  propagates instead, with any error of the block as its `__context__`. As with `release()`, an
-  exception that interrupts the exit can replace that outcome and skip `on_shed`, while leaving
-  the set either open or ended.
+  `BaseException`, that stop is re-raised, with a note when `on_shed` failed unless the stop
+  refuses one. A stop from `on_shed` propagates instead, chained over the block's error in
+  Python's usual way. As with `release()`, an exception that interrupts the exit can replace that
+  outcome and skip `on_shed`, while leaving the set either open or ended.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

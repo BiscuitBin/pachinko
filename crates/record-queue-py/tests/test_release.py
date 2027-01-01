@@ -11,7 +11,7 @@ from itertools import count, takewhile
 
 import pytest
 import record_queue as rq
-from helpers import interrupt, nested, queue, runs_during
+from helpers import Stop, each_end, interrupt, nested, queue, runs_during
 
 
 def test_release_example() -> None:
@@ -173,33 +173,56 @@ def test_records_read_during_a_pull_are_the_ones_that_stay() -> None:
     assert reads
 
 
-def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[str]) -> bool:
-    """Check a set of "a" and "b" that shed "a", and return whether it was still open."""
+def check_after_an_interrupted_release(
+    q: rq.RecordQueue[str],
+    held: rq.HeldSet[str],
+    seen: list[rq.Shed[str]] | None = None,
+) -> bool:
+    """Check a set that sheds "a" and a nacked "b", and return whether it was still open."""
     assert_agrees_with_core(q)
     was_open = q.held is held
     assert len(held) == (2 if was_open else 0)
-    assert [record.key for record in held] == (["a", "b"] if was_open else [])
-    ended = rq.Ended((), (rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None),))
+    marks = [("a", rq.Mark.UNSETTLED), ("b", rq.Mark.NACKED)]
+    assert [(record.key, record.mark) for record in held] == (marks if was_open else [])
+    superseded = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
+    nacked = rq.Shed("b", 1, "b", rq.ShedReason.NACKED, None)
+    ended = rq.Ended((nacked,), (superseded,))
     if not was_open:
         with pytest.raises(rq.HeldSetEnded):
             held.pull("1")  # type: ignore
-        assert held.ended == ended
+        if seen is None:
+            assert held.ended == ended
+    before = list(seen) if seen is not None else []
     assert held.release() == held.ended == ended
-    assert [(record.key, record.rank) for record in q.pull()] == [("a", 2), ("b", 1)]
+    if seen is not None:
+        assert seen == ([superseded, nacked] if was_open else before)
+    assert [(record.key, record.rank) for record in q.pull()] == [("a", 2)]
     return was_open
 
 
-def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
+@each_end
+def test_a_release_that_an_exception_interrupts_can_be_repeated(
+    end: Callable[[rq.HeldSet[str]], object],
+) -> None:
     was_open = set()
     for moment in count():
-        q = queue("a", "b")
+        seen: list[rq.Shed[str]] = []
+        q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=seen.append)
+        for key in ("a", "b"):
+            q.publish(key, rank=1, payload=key)
         held = q.pull()
+        held.nack("b")
         q.publish("a", rank=2, payload="newer")
         try:
-            runs_during(held.release, interrupt, moment)
-            break
-        except RecursionError:
-            was_open.add(check_after_an_interrupted_release(q, held))
+            ran = runs_during(partial(end, held), interrupt, moment)
+        except RecursionError, rq.OnShedFailed:
+            pass
+        else:
+            if not ran:
+                break
+            # Under a block stop, interrupting `on_shed` adds a stop note and `leave` returns.
+            assert isinstance(end, partial) and end.args == (Stop,) and seen and q.held is None
+        was_open.add(check_after_an_interrupted_release(q, held, seen))
     assert was_open == {True, False}
 
 
@@ -208,6 +231,7 @@ def test_a_release_that_ran_out_of_stack_can_be_repeated() -> None:
     for depth in count():
         q = queue("a", "b")
         held = q.pull()
+        held.nack("b")
         q.publish("a", rank=2, payload="newer")
         try:
             nested(held.release, depth)
