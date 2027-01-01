@@ -2,7 +2,8 @@
 
 import copy
 import pickle
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from itertools import count
 from typing import Any
 
 import pytest
@@ -124,3 +125,42 @@ def test_a_queue_or_held_set_cannot_be_duplicated(
 ) -> None:
     with pytest.raises(TypeError, match=f"{type(original).__name__} cannot be copied or pickled"):
         duplicate(original)
+
+
+def nested(call: Callable[[], object], depth: int) -> None:
+    if depth == 0:
+        call()
+    else:
+        nested(call, depth - 1)
+
+
+def queues_with_an_interrupted_pull() -> Iterator[rq.RecordQueue[str]]:
+    """Yield each queue whose pull opened a held set, then ran out of stack before returning it."""
+    for depth in count():
+        q = queue("a", "b")
+        try:
+            nested(q.pull, depth)
+        except RecursionError:
+            try:
+                q.pull()
+            except rq.AlreadyHeld:
+                yield q
+            else:
+                return  # The stack ran out before the held set opened, as it will from here on.
+
+
+def test_held_recovers_a_held_set_that_its_pull_did_not_return() -> None:
+    interrupted = list(queues_with_an_interrupted_pull())
+    assert interrupted
+    for q in interrupted:
+        # The rebuild comes after this, and still shows the version handed out.
+        q.publish("a", rank=2, payload="newer")
+        held = q.held
+        assert held is not None
+        assert [(record.key, record.rank, record.payload) for record in held] == [
+            ("a", 1, "a"),
+            ("b", 1, "b"),
+        ]
+        with pytest.raises(rq.AlreadyHeld):
+            q.pull()
+        assert q.held is held
