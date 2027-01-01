@@ -3,8 +3,9 @@
 - Layout a: each record queue owns an `OwnRanks`. The crate does this today.
 - Layout b: the outer queue asks one `RankStore`, and each record queue is given `NoRanks`. The crate
   has no such memory, so with today's crate each record queue would keep the ranks a second time.
-- Layout c: one `RankStore`, and each record queue is given a `View` of its own part. Python lets
-  several views share a store. The Rust check shows what that costs there.
+- Layout c: one `RankStore`, and each record queue is lent a `View` of its own part for each call that
+  needs it. Nothing below the outer queue stores a view. Python would allow that, but Rust does
+  not, with the bounds that the crate has today.
 """
 
 
@@ -20,6 +21,8 @@ class OwnRanks:
 
 
 class NoRanks:
+    """What a record queue has in layouts b and c, so a view that was not lent would be noticed."""
+
     def last_rank(self, key: str) -> None:
         return None
 

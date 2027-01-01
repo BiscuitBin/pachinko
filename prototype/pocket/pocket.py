@@ -10,7 +10,11 @@ from records import Published, RecordQueue, Shed
 
 
 class Pocket:
-    """A key, a place in the pocket order, and a record queue."""
+    """A key, a place in the pocket order, and a record queue.
+
+    Question 9, layout c: `publish` and the end of a hold are also `lent` a view of the remembered
+    ranks. The pocket only passes it on, and keeps none. In layouts a and b it is `None`.
+    """
 
     def __init__(self, key: str, position: int, memory) -> None:
         self.key = key
@@ -27,8 +31,8 @@ class Pocket:
             return "held"
         return "queued" if self.records.records else "idle"
 
-    def publish(self, key: str, rank: int, arrival: int, payload: object) -> Published:
-        return self.records.publish(key, rank, arrival, payload)
+    def publish(self, key: str, rank: int, arrival: int, payload: object, lent=None) -> Published:
+        return self.records.publish(key, rank, arrival, payload, lent)
 
     def revive(self, position: int) -> None:
         """Join the pocket order again. Separate from `publish`: the record's number comes first."""
@@ -43,12 +47,12 @@ class Pocket:
     def nack(self, key: str, note: object) -> None:
         self.records.mark(key, "nacked", note)
 
-    def end_hold(self, position: int | None) -> list[Shed]:
+    def end_hold(self, position: int | None, lent=None) -> list[Shed]:
         """End the hold, then stand at `position` if records are left.
 
         With none left the pocket idles. With `None` it parks, whether records are left or not.
         """
-        shed = self.records.end()
+        shed = self.records.end(lent)
         self.parked = position is None
         self.position = position if self.records.records else None
         return shed
@@ -75,14 +79,14 @@ class CountingPocket(Pocket):
         super().nack(key, note)
         self.consecutive_expiries = 0
 
-    def release(self, position: int) -> list[Shed]:
+    def release(self, position: int, lent=None) -> list[Shed]:
         self.consecutive_expiries = 0
-        return self.end_hold(position)
+        return self.end_hold(position, lent)
 
-    def lapse(self, max_consecutive_expiries: int) -> list[Shed]:
+    def lapse(self, max_consecutive_expiries: int, lent=None) -> list[Shed]:
         self.consecutive_expiries += 1
         parks = self.consecutive_expiries >= max_consecutive_expiries
-        return self.end_hold(None if parks else self.position)
+        return self.end_hold(None if parks else self.position, lent)
 
 
 class PocketQueue:

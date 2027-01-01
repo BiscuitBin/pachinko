@@ -57,15 +57,16 @@ class Record:
 
 
 class RecordQueue:
-    """One pocket's records. It is given its rank memory: see `ranks.py`."""
+    """One pocket's records. It owns a rank memory, or is `lent` one for a call: see `ranks.py`."""
 
     def __init__(self, memory) -> None:
         self.records: dict[str, Record] = {}
         self.memory = memory
 
-    def publish(self, key: str, rank: int, arrival: int, payload: object) -> Published:
+    def publish(self, key: str, rank: int, arrival: int, payload: object, lent=None) -> Published:
+        memory = lent or self.memory
         record = self.records.get(key)
-        newest = record.rank if record else self.memory.last_rank(key)
+        newest = record.rank if record else memory.last_rank(key)
         if newest is not None and rank == newest:
             raise Refused("equal_rank")
         if newest is not None and rank < newest:
@@ -106,8 +107,9 @@ class RecordQueue:
         found = [(r.position, key, r.held) for key, r in self.records.items() if r.held]
         return {key: held for _, key, held in sorted(found, key=lambda entry: entry[0])}
 
-    def end(self) -> list[Shed]:
+    def end(self, lent=None) -> list[Shed]:
         """End the hold. Like the crate, it does not report the versions that were acked."""
+        memory = lent or self.memory
         shed = []
         for key, held in self.held().items():
             record = self.records[key]
@@ -120,7 +122,7 @@ class RecordQueue:
                 shed.append(Shed(key, held.rank, held.payload, "nacked", held.note))
             if held.deferred_position is None:
                 del self.records[key]
-                self.memory.remember(key, held.rank)
+                memory.remember(key, held.rank)
             else:
                 record.position = held.deferred_position
         return shed

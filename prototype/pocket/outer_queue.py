@@ -9,7 +9,7 @@ the decay of shed versions, and refusing a bad configuration.
 from dataclasses import dataclass
 
 from pocket import CountingPocket, Pocket, PocketQueue
-from ranks import NoRanks, OwnRanks, RankStore
+from ranks import NoRanks, OwnRanks, RankStore, View
 from records import Published, Refused, Shed
 
 
@@ -88,6 +88,8 @@ class Discard:
 
 class Queue:
     """The deployment's queue. Only this part calls the others, and only it reads the time."""
+
+    pocket_kind = Pocket  # `questions.py` tries others
 
     def __init__(
         self,
@@ -168,13 +170,14 @@ class Queue:
     def _end_lease(self, lease: Lease, *, lapsed: bool) -> None:
         """Question 3. One call ends the hold and says where the pocket stands afterwards."""
         pocket = self.pockets[lease.pocket_key]
-        held = pocket.records.held()
+        held = pocket.records.held()  # only layout b needs it
+        lent = self._lent_ranks(pocket.key)
         if isinstance(pocket, CountingPocket):
             # The pocket compares its count with the limit, which it has to be given.
             if lapsed:
-                shed = pocket.lapse(self.max_consecutive_expiries)
+                shed = pocket.lapse(self.max_consecutive_expiries, lent)
             else:
-                shed = pocket.release(self.next_position)
+                shed = pocket.release(self.next_position, lent)
         else:
             # This queue compares the count with the limit. The pocket only hears where to stand.
             if not lapsed:
@@ -184,7 +187,7 @@ class Queue:
                 position = pocket.position
             else:
                 position = None
-            shed = pocket.end_hold(position)
+            shed = pocket.end_hold(position, lent)
         if pocket.position == self.next_position:
             self._take_position()  # a release that left records
         if pocket.position is not None:
@@ -205,11 +208,16 @@ class Queue:
                 raise Refused("equal_rank")
             if last is not None and rank < last:
                 return Published("stale", Shed(key, rank, None, "stale"))
-        return pocket.publish(key, rank, self.next_position, None)
+        lent = self._lent_ranks(pocket.key)
+        return pocket.publish(key, rank, self.next_position, None, lent)
+
+    def _lent_ranks(self, pocket_key: str) -> View | None:
+        """Layout c: made for one call, and dropped after it."""
+        return self.rank_store.view(pocket_key) if self.ranks == "c" else None
 
     def _new_pocket(self, key: str, position: int) -> Pocket:
-        memory = {"a": OwnRanks, "b": NoRanks, "c": lambda: self.rank_store.view(key)}[self.ranks]()
-        kind = CountingPocket if self.count_on == "pocket" else Pocket
+        memory = OwnRanks() if self.ranks == "a" else NoRanks()
+        kind = CountingPocket if self.count_on == "pocket" else self.pocket_kind
         pocket = self.pockets[key] = kind(key, position, memory)
         self.pocket_queue.add(pocket)
         return pocket
