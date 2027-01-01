@@ -305,3 +305,20 @@ def test_a_mark_and_a_release_that_overlap_agree(outer: str, call: MarkCall, mar
 
     assert list(takewhile(overlaps_at, count()))
     assert met == {rq.Mark.UNSETTLED, mark}
+
+
+@pytest.mark.parametrize("call", [rq.HeldSet.ack, rq.HeldSet.nack])
+def test_a_release_that_comes_first_refuses_any_key(
+    call: Callable[[rq.HeldSet[str], str], None],
+) -> None:
+    def too_late(key: str) -> int:
+        """Return the first moment at which a release no longer makes the set refuse `key`."""
+        for moment in count():
+            held = queue("a").pull()
+            with suppress(rq.HeldSetEnded):
+                with suppress(rq.RecordNotHeld):
+                    runs_during(partial(call, held, key), held.release, moment)
+                return moment
+        raise AssertionError
+
+    assert too_late("\ud800") == too_late("a") > 0

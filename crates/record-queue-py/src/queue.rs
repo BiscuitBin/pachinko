@@ -6,7 +6,7 @@
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyList};
+use pyo3::types::{PyDict, PyInt, PyList, PyString};
 use record_queue::{
     HeldSet, HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
 };
@@ -107,29 +107,31 @@ impl NativeQueue {
     }
 
     /// Acks `key` in `held_set`, and adds its tag to `marks`.
-    // Python need not do anything more, so a mark is in the core and in `marks`, or in neither.
+    // Python need not do anything more, so a mark is in the core and in `marks`, or in neither. The
+    // key is converted in the body, so an ended set is refused before a broken key.
     fn ack(
         &mut self,
-        key: &str,
+        key: &Bound<'_, PyString>,
         held_set: &Bound<'_, PyAny>,
         marks: &Bound<'_, PyDict>,
     ) -> PyResult<()> {
-        let core = self.open_core(held_set);
-        let answer = core.and_then(|core| self.queue.ack(&core, key));
-        answer.map_err(refusal_to_python)?;
+        let core = self.open_core(held_set)?;
+        let key = key.to_str()?;
+        self.queue.ack(&core, key).map_err(refusal_to_python)?;
         marks.set_item(key, "acked")
     }
 
     /// Nacks `key` in `held_set`, and adds its tag to `marks`, as `ack` does.
     fn nack(
         &mut self,
-        key: &str,
+        key: &Bound<'_, PyString>,
         note: Option<Py<PyAny>>,
         held_set: &Bound<'_, PyAny>,
         marks: &Bound<'_, PyDict>,
     ) -> PyResult<()> {
-        let core = self.open_core(held_set);
-        let answer = core.and_then(|core| self.queue.nack(&core, key, note.map(PyObj)));
+        let core = self.open_core(held_set)?;
+        let key = key.to_str()?;
+        let answer = self.queue.nack(&core, key, note.map(PyObj));
         answer.map_err(refusal_to_python)?;
         marks.set_item(key, "nacked")
     }
@@ -180,10 +182,11 @@ impl NativeQueue {
 }
 
 impl NativeQueue {
-    /// Returns the core's held set for `held_set`, which has to be the open one.
-    fn open_core(&self, held_set: &Bound<'_, PyAny>) -> Result<HeldSet, Refusal> {
+    /// Returns the core's held set for `held_set`, and refuses one that is not the open one.
+    fn open_core(&self, held_set: &Bound<'_, PyAny>) -> PyResult<HeldSet> {
         let open = self.open.as_ref().filter(|(_, open)| held_set.is(open));
-        open.map_or(Err(Refusal::HeldSetEnded), |(core, _)| Ok(core.clone()))
+        open.map(|(core, _)| core.clone())
+            .ok_or_else(|| _NativeRefusal::new_err("held_set_ended"))
     }
 }
 
@@ -211,7 +214,6 @@ fn refusal_to_python(refusal: Refusal) -> PyErr {
     match refusal {
         Refusal::EqualRank => _NativeRefusal::new_err("equal_rank"),
         Refusal::AlreadyHeld => _NativeRefusal::new_err("already_held"),
-        Refusal::HeldSetEnded => _NativeRefusal::new_err("held_set_ended"),
         Refusal::RecordNotHeld => _NativeRefusal::new_err("record_not_held"),
         Refusal::MarkConflict => _NativeRefusal::new_err("mark_conflict"),
         _ => PyRuntimeError::new_err(refusal.to_string()),
@@ -479,8 +481,10 @@ mod tests {
             assert_eq!(refused(ack(c"'a'", &set), py), ended);
             assert_eq!(refused(nack(c"'a'", &set), py), ended);
             pull(&queue, 2, &set).expect("no hold");
-            assert_eq!(refused(ack(c"'a'", &other), py), ended);
-            assert_eq!(refused(nack(c"'a'", &other), py), ended);
+            for name in [c"'a'", c"'\\ud800'"] {
+                assert_eq!(refused(ack(name, &other), py), ended);
+                assert_eq!(refused(nack(name, &other), py), ended);
+            }
             assert!(marks.is_empty());
             for _ in 0..2 {
                 ack(c"'a'", &set).expect("a is held");
