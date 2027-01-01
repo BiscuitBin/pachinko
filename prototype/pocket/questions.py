@@ -7,10 +7,9 @@ import random
 from collections import Counter
 from collections.abc import Callable
 
-from outer_queue import DeadLetter, Discard, Queue
+from outer_queue import DeadLetter, Lease, Queue
 from pocket import Pocket, PocketQueue
-from ranks import OwnRanks
-from records import Refused
+from records import Refused, Shed
 from scenarios import MIXES, Checked, check, consume, expiries, pocket_at, record_at, refused
 
 
@@ -20,6 +19,12 @@ def every_mix(**settings) -> list[Queue]:
 
 def pocket_state(q: Queue) -> dict[str, tuple[str, int | None]]:
     return {key: pocket_at(q, key) for key in q.pockets}
+
+
+def whole(q: Queue) -> tuple:
+    pockets = {key: (pocket_at(q, key), expiries(q, key)) for key in q.pockets}
+    records = {key: p.records.records for key, p in q.pockets.items()}
+    return pockets, records, q.discards, q.dead_letters, q.next_position, q.latest
 
 
 def lease_ends_that_no_scenario_covers() -> None:
@@ -122,6 +127,53 @@ def question_3_two_calls() -> None:
     print("   it works, but between the calls the pocket breaks the rule that idle has no position")
 
 
+KEEP, PARK = "keep", "park"
+
+
+class ToldPocket(Pocket):
+    """Is told to keep its place, to move to a number, or to park. Answers what became of it."""
+
+    def end_hold(self, place: int | str, lent=None) -> tuple[str, list[Shed]]:
+        position = {KEEP: self.position, PARK: None}.get(place, place)
+        shed = super().end_hold(position, lent)
+        return self.state, shed
+
+
+class TellingQueue(Queue):
+    """Never reads or compares `pocket.position` when a lease ends."""
+
+    pocket_kind = ToldPocket
+
+    def _end_lease(self, lease: Lease, *, lapsed: bool) -> None:
+        pocket = self.pockets[lease.pocket_key]
+        if not lapsed:
+            self.leases.reset_expiries(pocket.key)
+            place = self.next_position
+        else:
+            parks = self.leases.count_expiry(pocket.key) >= self.max_consecutive_expiries
+            place = PARK if parks else KEEP
+        fate, shed = pocket.end_hold(place)
+        if fate == "queued":
+            self.pocket_queue.add(pocket)
+            if not lapsed:
+                self._take_position()
+        del self.leases.active[lease.id]
+        for version in shed:
+            self._keep_shed(pocket.key, version, self.latest, lease.consumer)
+
+
+def question_3_say_keep_move_or_park() -> None:
+    """Question 3: say keep, move or park, and answer what became of the pocket"""
+    for seed in range(200):
+        limit = 1 + seed % 3
+        queues = [kind(max_consecutive_expiries=limit) for kind in (Queue, TellingQueue)]
+        for answers in walk(seed, queues):
+            assert answers[0] == answers[1]
+            assert whole(queues[0]) == whole(queues[1])
+            check(queues[1])
+    print("   the same answers in 200 random runs, and the lease end reads no position")
+
+
 def question_5_see_a_parked_pocket() -> None:
     """Question 5: see a parked pocket without changing it"""
 
@@ -153,11 +205,24 @@ class FirstServicePocket(Pocket):
         super().revive(position)
         self.goes_first = False
 
-    def end_hold(self, position: int | None):
-        kept_its_place = position is not None and position == self.position  # a lapse
-        shed = super().end_hold(position)
-        self.goes_first = self.goes_first and kept_its_place and self.position is not None
+    def end_hold(self, position: int | None, lent=None) -> list[Shed]:
+        lapsed = position is not None and position == self.position  # worked out from the number
+        shed = super().end_hold(position, lent)
+        self.goes_first = self.goes_first and lapsed and self.state == "queued"
         return shed
+
+
+class FirstServiceToldPocket(ToldPocket):
+    goes_first = True
+
+    def revive(self, position: int) -> None:
+        super().revive(position)
+        self.goes_first = False
+
+    def end_hold(self, place: int | str, lent=None) -> tuple[str, list[Shed]]:
+        fate, shed = super().end_hold(place, lent)
+        self.goes_first = self.goes_first and place == KEEP and fate == "queued"
+        return fate, shed
 
 
 class FirstServiceOrder(PocketQueue):
@@ -169,32 +234,23 @@ class FirstServiceOrder(PocketQueue):
         return self.heap.pop(0)[-1] if self.heap else None
 
 
-class FirstServiceQueue(Queue):
-    def __init__(self) -> None:
-        super().__init__()
-        self.pocket_queue = FirstServiceOrder()
-
-    def _new_pocket(self, key: str, position: int) -> Pocket:
-        pocket = self.pockets[key] = FirstServicePocket(key, position, OwnRanks())
-        self.pocket_queue.add(pocket)
-        return pocket
-
-
 def question_6_new_pocket_first() -> None:
     """Question 6: is there room for `new_pocket_first` (decision 0038)?"""
-    q = FirstServiceQueue()
-    for key in "ABCD":
-        q.publish(key, "k", 1)
-    # A is released and goes to the back. B idles and is revived. C and D stay new.
-    q.release("c1", q.pull("c1", 10, now=0).lease_id, now=0)
-    assert consume(q, "B", limit=10) == "idle"
-    q.publish("B", "k", 2)
-    q.pull("c1", 10, now=0)  # C
-    q.tick(30)  # a lapse keeps first service
-    q.publish("E", "k", 1)  # the newest position, and a new pocket
-    order = [q.pull(f"c{n}", 10, now=40).pocket_key for n in range(5)]
-    assert order == ["C", "D", "E", "A", "B"]
-    print("   yes: a flag on the pocket and one more field in the index. The outer queue's calls stay")
+    for q, kind in [(Queue(), FirstServicePocket), (TellingQueue(), FirstServiceToldPocket)]:
+        q.pocket_kind, q.pocket_queue = kind, FirstServiceOrder()
+        for key in "ABCD":
+            q.publish(key, "k", 1)
+        # A is released and goes to the back. B idles and is revived. C and D stay new.
+        q.release("c1", q.pull("c1", 10, now=0).lease_id, now=0)
+        assert consume(q, "B", limit=10) == "idle"
+        q.publish("B", "k", 2)
+        assert q.pull("c1", 10, now=0).pocket_key == "C"
+        q.tick(30)  # a lapse keeps first service
+        q.publish("E", "k", 1)  # the newest position, and a new pocket
+        order = [q.pull(f"c{n}", 10, now=40).pocket_key for n in range(5)]
+        assert order == ["C", "D", "E", "A", "B"]
+    print("   yes, in both forms of question 3: a flag on the pocket and one more field in the index.")
+    print("   Told keep, move or park, the pocket need not work out from a number that it lapsed")
 
 
 def question_9_if_a_pocket_were_deleted() -> None:
@@ -256,11 +312,6 @@ def the_six_mixes_agree() -> None:
     """Do the six mixes give the same answers? This compares them with each other only"""
     seen = Counter()
 
-    def whole(q: Queue) -> tuple:
-        pockets = {key: (pocket_at(q, key), expiries(q, key)) for key in q.pockets}
-        records = {key: p.records.records for key, p in q.pockets.items()}
-        return pockets, records, q.discards, q.dead_letters, q.next_position, q.latest
-
     for seed in range(300):
         queues = every_mix(max_consecutive_expiries=1 + seed % 3)
         for answers in walk(seed, queues):
@@ -278,6 +329,7 @@ TRIES: list[Callable[[], None]] = [
     question_1_when_to_clear_the_count,
     question_2_what_is_stored,
     question_3_two_calls,
+    question_3_say_keep_move_or_park,
     question_5_see_a_parked_pocket,
     question_6_new_pocket_first,
     question_9_if_a_pocket_were_deleted,
