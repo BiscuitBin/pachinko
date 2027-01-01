@@ -904,7 +904,10 @@ surface PyQueueAccess {
         -- copy.copy, copy.deepcopy and pickling raise TypeError for a
         -- PyQueue and for a PyHeldSet, because a copy would be a second
         -- one for the same core/RecordQueue or core/HeldSet
-        -- (OnePyQueuePerCore, OnePyHeldSetPerCore).
+        -- (OnePyQueuePerCore, OnePyHeldSetPerCore). They do so for a
+        -- HeldRecord too, whether its hold is open or ended, because a copy
+        -- would be a second one for the same key and hold
+        -- (OneHeldRecordPerKeyPerHold).
 
     @guarantee OnShedReentrancy
         -- Calling back into the queue from on_shed is neither prevented

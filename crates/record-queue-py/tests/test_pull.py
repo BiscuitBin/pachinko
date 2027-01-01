@@ -155,9 +155,18 @@ def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
             setattr(record, name, None)
 
 
+def a_record_of_an_ended_set() -> rq.HeldRecord[str]:
+    held = queue("a").pull()
+    [record] = held
+    held.release()
+    return record
+
+
 @pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, pickle.dumps])
-@pytest.mark.parametrize("original", [queue("a"), queue("a").pull()])
-def test_a_queue_or_held_set_cannot_be_duplicated(
+@pytest.mark.parametrize(
+    "original", [queue("a"), queue("a").pull(), *queue("a").pull(), a_record_of_an_ended_set()]
+)
+def test_a_queue_held_set_or_record_cannot_be_duplicated(
     original: object, duplicate: Callable[[object], object]
 ) -> None:
     with pytest.raises(TypeError, match=f"{type(original).__name__} cannot be copied or pickled"):

@@ -93,6 +93,9 @@ class HeldRecord[T]:
         """Nack this record, as `HeldSet.nack` does."""
         self._hold.mark(self._key, Mark.NACKED, note)
 
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("a HeldRecord cannot be copied or pickled")
+
 
 class HeldSet[T]:
     """The records its pulls handed out, oldest first, until the set ends.
