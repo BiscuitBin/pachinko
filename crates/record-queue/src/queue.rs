@@ -150,14 +150,16 @@ impl<P, N> RecordQueue<P, N> {
     ///
     /// The version replaces the stored one only if its rank is higher. If the stored one is held,
     /// it stays held and the new version waits behind it. Later ranks are compared with the waiting
-    /// version, which a higher rank replaces.
+    /// version, which a higher rank replaces. A key that has left the queue comes back only at a rank
+    /// above the remembered one, which is the rank it last left at.
     ///
     /// `arrival` places a new key among the others, smallest first. Any value is accepted, and it
     /// is used only when `key` has no record or the version is the first to wait behind a held one.
     ///
     /// # Errors
     ///
-    /// [`Refusal::EqualRank`] if `rank` equals the newest stored rank of `key`.
+    /// [`Refusal::EqualRank`] if `rank` equals the newest stored rank of `key` or, when `key` has no
+    /// record, its remembered rank.
     ///
     /// ```
     /// use record_queue::{PublishOutcome, RecordQueue, Refusal};
@@ -178,28 +180,33 @@ impl<P, N> RecordQueue<P, N> {
         payload: P,
     ) -> Result<PublishResult<P, N>, Refusal> {
         let version = Version { rank, payload };
-        let Some(record) = self.records.get_mut(&key) else {
-            self.records.insert(
-                key,
-                Record {
-                    version,
-                    position: arrival,
-                    state: State::Queued,
-                },
-            );
-            return Ok(PublishResult {
-                outcome: PublishOutcome::NewKey,
-                shed: None,
-            });
+        let record = self.records.get_mut(&key);
+        let newest = match &record {
+            Some(record) => Some(record.newest_rank()),
+            None => self.rank_memory.last_rank(&key),
         };
-        let (outcome, reason, shed) = match rank.cmp(&record.newest_rank()) {
-            Ordering::Equal => return Err(Refusal::EqualRank),
-            Ordering::Less => (PublishOutcome::Stale, ShedReason::Stale, Some(version)),
-            Ordering::Greater => (
+        let (outcome, reason, shed) = match (newest.map(|newest| rank.cmp(&newest)), record) {
+            (Some(Ordering::Equal), _) => return Err(Refusal::EqualRank),
+            (Some(Ordering::Less), _) => (PublishOutcome::Stale, ShedReason::Stale, Some(version)),
+            (_, Some(record)) => (
                 PublishOutcome::Superseded,
                 ShedReason::Superseded,
                 record.supersede(version, arrival),
             ),
+            (_, None) => {
+                self.records.insert(
+                    key,
+                    Record {
+                        version,
+                        position: arrival,
+                        state: State::Queued,
+                    },
+                );
+                return Ok(PublishResult {
+                    outcome: PublishOutcome::NewKey,
+                    shed: None,
+                });
+            }
         };
         let shed = shed.map(|version| ShedVersion {
             key,
@@ -758,6 +765,24 @@ mod tests {
         for (rank, arrival) in [(2, 7), (3, 8), (1, 9), (3, 10)] {
             drop(queue.publish("k1".to_owned(), rank, arrival, ()));
             assert_eq!(queue.records["k1"].position, 7, "after rank {rank}");
+        }
+    }
+
+    #[test]
+    fn a_remembered_rank_stays_until_the_new_record_of_its_key_leaves() {
+        let mut queue: RecordQueue<()> = RecordQueue::new();
+        // The rank to publish before a pull, whether to ack, and then the remembered rank.
+        for (rank, ack, remembered) in [(1, true, 1), (2, false, 1), (3, true, 3)] {
+            queue
+                .publish("k1".to_owned(), rank, 0, ())
+                .expect("a higher rank");
+            queue.pull(None).expect("no held set is open");
+            let held_set = queue.open_held_set().expect("k1 is held");
+            if ack {
+                queue.ack(&held_set, "k1").expect("k1 is held");
+            }
+            queue.end(&held_set).expect("the set is open");
+            assert_eq!(queue.rank_memory.last_rank("k1"), Some(remembered));
         }
     }
 }

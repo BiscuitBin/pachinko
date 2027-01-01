@@ -4,6 +4,8 @@
     reason = "an integration test file is its own test module"
 )]
 
+use std::collections::BTreeMap;
+
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use record_queue::{
@@ -100,9 +102,10 @@ fn only_rule(rules: &[(&'static str, bool)]) -> &'static str {
 struct Model {
     queue: Queue,
     records: Vec<Record>,
+    remembered: BTreeMap<&'static str, i64>,
     /// An open set of another queue, then each set of this one, oldest first.
     sets: Vec<Set>,
-    /// The `Freed` rules that fired, in order.
+    /// The `Freed` rules that fired, each followed by the `KeyLeft` rule it led to, if any.
     freed: Vec<&'static str>,
 }
 
@@ -119,6 +122,7 @@ impl Model {
         Self {
             queue,
             records: Vec::new(),
+            remembered: BTreeMap::new(),
             sets: foreign.into_iter().collect(),
             freed: Vec::new(),
         }
@@ -134,6 +138,32 @@ impl Model {
         sets.find(|set| set.own && set.open).map(|set| &set.handle)
     }
 
+    /// The rule that a publish fires.
+    fn publish_rule(&self, key: &str, rank: i64) -> &'static str {
+        let record = self.records.iter().find(|record| record.key == key);
+        let stored = record.map(|record| record.rank);
+        let higher = stored.is_some_and(|stored| rank > stored);
+        let nothing_deferred = record.is_some_and(Record::nothing_deferred);
+        let remembered = self.remembered.get(key).copied();
+        only_rule(&[
+            (
+                "PublishNewKey",
+                stored.is_none() && remembered.is_none_or(|last| rank > last),
+            ),
+            ("Supersede", higher && !nothing_deferred),
+            ("DeferBehindHeldVersion", higher && nothing_deferred),
+            (
+                "DropStalePublish",
+                stored.is_some_and(|stored| rank < stored)
+                    || (stored.is_none() && remembered.is_some_and(|last| rank < last)),
+            ),
+            (
+                "RefusePublishEqualRank",
+                stored == Some(rank) || (stored.is_none() && remembered == Some(rank)),
+            ),
+        ])
+    }
+
     /// Publishes, checks the answer, and returns the rule that fired.
     fn publish(
         &mut self,
@@ -143,29 +173,8 @@ impl Model {
         payload: usize,
     ) -> &'static str {
         let actual = answer(self.queue.publish(key.to_owned(), rank, arrival, payload));
+        let rule = self.publish_rule(key, rank);
         let record = self.records.iter_mut().find(|record| record.key == key);
-        let exists = |holds: fn(&Record, i64) -> bool| {
-            record.as_ref().is_some_and(|record| holds(record, rank))
-        };
-        let rule = only_rule(&[
-            ("PublishNewKey", record.is_none()),
-            (
-                "Supersede",
-                exists(|record, rank| rank > record.rank && !record.nothing_deferred()),
-            ),
-            (
-                "DeferBehindHeldVersion",
-                exists(|record, rank| rank > record.rank && record.nothing_deferred()),
-            ),
-            (
-                "DropStalePublish",
-                exists(|record, rank| rank < record.rank),
-            ),
-            (
-                "RefusePublishEqualRank",
-                exists(|record, rank| rank == record.rank),
-            ),
-        ]);
         let shed = |rank, payload, reason| Some((key.to_owned(), rank, payload, reason, None));
         let expected = match (rule, record) {
             ("Supersede", Some(record)) => {
@@ -406,7 +415,18 @@ impl Model {
             if rule.ends_with("QueueDeferred") {
                 record.position = held.deferred_position.unwrap_or_default();
             }
-            !["ConsumeAckedRecord", "DeadLetterNackedRecord"].contains(&rule)
+            if !["ConsumeAckedRecord", "DeadLetterNackedRecord"].contains(&rule) {
+                return true;
+            }
+            let remembered = self.remembered.insert(record.key, held.rank);
+            self.freed.push(only_rule(&[
+                ("RememberLeavingKey", remembered.is_none()),
+                (
+                    "RaiseRememberedRank",
+                    remembered.is_some_and(|last| held.rank > last),
+                ),
+            ]));
+            false
         });
         shed
     }
@@ -425,6 +445,13 @@ impl Model {
         for key in ["never published", "k1"].iter().chain(&KEYS) {
             let expected = records.iter().any(|record| record.key == *key);
             assert_eq!(queue.contains_key(key), expected, "{key:?}");
+        }
+        assert_eq!(queue.remembered_key_count(), self.remembered.len());
+        for (&key, &rank) in &self.remembered {
+            if !queue.contains_key(key) {
+                let probe = answer(queue.clone().publish(key.to_owned(), rank, 0, 0));
+                assert_eq!(probe, Err(Refusal::EqualRank), "{key:?} at {rank}");
+            }
         }
         self.check_held();
         self.check_stored_versions();
@@ -519,7 +546,7 @@ fn held_view(record: &Record) -> Option<View> {
 }
 
 /// Runs each step, checks its answer and the queue after it, and returns the rule that each one
-/// fired, and then the `Freed` rules that the ends fired.
+/// fired, and then the `Freed` and `KeyLeft` rules that the ends fired.
 fn run(steps: &[Step]) -> (Vec<&'static str>, Vec<&'static str>) {
     let mut model = Model::new(RecordQueue::new());
     let mut fired = Vec::new();
@@ -640,17 +667,17 @@ fn every_rule_of_a_mark_and_of_a_held_version_fires() {
         (Step::Ack(0, "a"), "RefuseAckEnded"),
         (Step::Nack(0, "a", true), "RefuseNackEnded"),
         // Again, with a newer version of each key that arrives after the mark.
-        (Step::Publish("", 1, 2), "PublishNewKey"),
-        (Step::Publish("\u{e9}", 1, 2), "PublishNewKey"),
+        (Step::Publish("", 2, 2), "PublishNewKey"),
+        (Step::Publish("\u{e9}", 2, 2), "PublishNewKey"),
         (Step::Pull(None), "PullOpensHeldSet"),
         (Step::Ack(1, "a"), "RefuseAckEnded"),
         (Step::Nack(1, "a", true), "RefuseNackEnded"),
         (Step::Ack(0, ""), "AckMarksRecord"),
         (Step::Nack(0, "\u{e9}", true), "NackMarksRecord"),
-        (Step::Publish("", 2, 5), "DeferBehindHeldVersion"),
-        (Step::Publish("\u{e9}", 2, 4), "DeferBehindHeldVersion"),
+        (Step::Publish("", 3, 5), "DeferBehindHeldVersion"),
+        (Step::Publish("\u{e9}", 3, 4), "DeferBehindHeldVersion"),
         (Step::Publish("a", 2, 3), "DeferBehindHeldVersion"),
-        (Step::Publish("\u{e9}", 3, 6), "Supersede"),
+        (Step::Publish("\u{e9}", 4, 6), "Supersede"),
         (Step::Ack(0, ""), "AckRepeats"),
         (Step::Nack(0, "\u{e9}", false), "NackRepeats"),
         (Step::End(0), "EndHeldSet"),
@@ -661,12 +688,58 @@ fn every_rule_of_a_mark_and_of_a_held_version_fires() {
         freed,
         [
             "DeadLetterNackedRecord",
+            "RememberLeavingKey",
             "ConsumeAckedRecord",
+            "RememberLeavingKey",
             "RequeueUnsettledRecord",
             "DeadLetterNackedRecord",
+            "RememberLeavingKey",
             "SupersedeUnsettledHeldVersion",
             "ConsumeAckedVersionQueueDeferred",
             "DeadLetterNackedVersionQueueDeferred",
+        ]
+    );
+}
+
+#[test]
+fn every_rule_of_a_remembered_rank_fires() {
+    let steps = [
+        (Step::Publish("a", 1, 0), "PublishNewKey"),
+        (Step::Publish("", 1, 1), "PublishNewKey"),
+        (Step::Pull(None), "PullOpensHeldSet"),
+        (Step::Ack(0, "a"), "AckMarksRecord"),
+        (Step::Nack(0, "", false), "NackMarksRecord"),
+        (Step::End(0), "EndHeldSet"),
+        (Step::Publish("a", 0, 2), "DropStalePublish"),
+        (Step::Publish("a", 1, 2), "RefusePublishEqualRank"),
+        (Step::Publish("a", 3, 2), "PublishNewKey"),
+        (Step::Publish("", 2, 3), "PublishNewKey"),
+        // Now the record decides, not the remembered rank.
+        (Step::Publish("a", 1, 4), "DropStalePublish"),
+        (Step::Publish("a", 3, 4), "RefusePublishEqualRank"),
+        (Step::Pull(None), "PullOpensHeldSet"),
+        (Step::Nack(0, "a", false), "NackMarksRecord"),
+        (Step::End(0), "EndHeldSet"),
+        (Step::Publish("a", 2, 5), "DropStalePublish"),
+        (Step::Publish("a", 3, 5), "RefusePublishEqualRank"),
+        (Step::Pull(None), "PullOpensHeldSet"),
+        (Step::Ack(0, ""), "AckMarksRecord"),
+        (Step::End(0), "EndHeldSet"),
+    ];
+    let (fired, freed) = run(&steps.map(|(step, _)| step));
+    assert_eq!(fired, steps.map(|(_, rule)| rule));
+    assert_eq!(
+        freed,
+        [
+            "ConsumeAckedRecord",
+            "RememberLeavingKey",
+            "DeadLetterNackedRecord",
+            "RememberLeavingKey",
+            "DeadLetterNackedRecord",
+            "RaiseRememberedRank",
+            "RequeueUnsettledRecord",
+            "ConsumeAckedRecord",
+            "RaiseRememberedRank",
         ]
     );
 }
