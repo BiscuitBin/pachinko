@@ -204,8 +204,9 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     the other mark is refused. `mark` and `nack_note` are fields of the held state, and
     `PhantomData` is gone. No rule of the core specification changed.
   - `end` takes out of the map each record whose held version leaves, and puts back what stays. The
-    others, unsettled with no newer version, are queued where they are. Consumed versions are dropped last, so after a payload whose `Drop` panics, the queue
-    is right. The caller then loses the list of shed versions, and the docs of `end` say so.
+    others, unsettled with no newer version, are queued where they are. Consumed versions are dropped
+    last, so after a payload whose `Drop` panics, the queue is right. The caller then loses the list
+    of shed versions, and the docs of `end` say so.
   - `notes` yields each stored note, for a garbage collector.
   - `record-queue-py`: a private `_Hold` has the queue and the marks. A `HeldSet` and its records
     share it, so a record kept after a completed release does not keep the other payloads.
@@ -372,14 +373,19 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     of `end`: it took out, sorted and put back every held record, where `main` changes records in
     place. Valid, and fixed in `ddbc4f2`. An unsettled record with no newer version now stays where
     it is.
-    - To end a held set with no mark, in release mode: for 1,000 records 1.1 µs on `main`, 105 µs
-      before the fix and 1.3 µs after it; for 100,000 records 1.1 ms, 29 ms and 1.7 ms. The pull
-      before it takes 22 µs and 6 to 12 ms.
-    - A record with a mark or a newer version still costs 0.06 to 0.35 µs, as before the fix. To
-      change those that stay in place too is up to 4 times faster, but puts the six fates in two
-      places. It was built in a copy and turned down.
+    - To end a held set with no mark and no newer version, in release mode: for 1,000 records 1.1 µs
+      on `main`, 105 µs before the fix and 1.3 µs after it; for 100,000 records 1.1 ms, 29 ms and
+      1.7 ms. The pull before it takes 22 µs and 6 to 12 ms.
+    - In the sets measured, a record with a mark or a newer version still costs 0.06 to 0.35 µs, as
+      before the fix. To change those that stay in place too is up to 4 times faster, but puts the
+      six fates in two places. It was built in a copy and turned down.
     - The builder planted 13 faults in the new code, and the tests that were there caught them all. One
       moves an unchanged record by a single position.
+    - Sol checked the fix at `9a11429` (`ai_tmp/review/T97-copilot2/findings-rev1.md`): the six fates,
+      the order and the state after a panic hold, and its own timing shows the same gain. 2 findings,
+      both low. Valid: these notes did not say which sets were timed. Turned down: moving the key
+      instead of cloning it, for an acked record with a newer version. That saved about 10% in such
+      sets, for 5 more lines and a less plain order of steps.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
