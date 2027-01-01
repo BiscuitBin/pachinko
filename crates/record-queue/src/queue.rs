@@ -727,7 +727,7 @@ fn held_view<P: Clone, N>(key: &str, record: &Record<P, N>) -> HeldView<P> {
 
 #[cfg(test)]
 mod tests {
-    use super::RecordQueue;
+    use super::{Mark, RecordQueue};
 
     #[test]
     fn a_new_key_takes_any_arrival_as_its_position() {
@@ -784,18 +784,35 @@ mod tests {
     #[test]
     fn a_remembered_rank_stays_until_the_new_record_of_its_key_leaves() {
         let mut queue: RecordQueue<()> = RecordQueue::new();
-        // The rank to publish before a pull, whether to ack, and then the remembered rank.
-        for (rank, ack, remembered) in [(1, true, 1), (2, false, 1), (3, true, 3)] {
-            queue
-                .publish("k1".to_owned(), rank, 0, ())
-                .expect("a higher rank");
+        let mut before = None;
+        // The rank to pull, its mark, any newer rank to publish then, and the rank remembered after
+        // the end.
+        for (rank, mark, newer, after) in [
+            (1, Mark::Acked, None, Some(1)),
+            (2, Mark::Unsettled, None, Some(1)),
+            (3, Mark::Unsettled, Some(4), Some(1)),
+            (5, Mark::Acked, Some(6), Some(1)),
+            (7, Mark::Nacked, Some(8), Some(1)),
+            (9, Mark::Acked, None, Some(9)),
+        ] {
+            let publish = |queue: &mut RecordQueue<()>, rank| {
+                let result = queue.publish("k1".to_owned(), rank, 0, ());
+                result.expect("a higher rank");
+            };
+            publish(&mut queue, rank);
             queue.pull(None).expect("no held set is open");
             let held_set = queue.open_held_set().expect("k1 is held");
-            if ack {
-                queue.ack(&held_set, "k1").expect("k1 is held");
+            if mark != Mark::Unsettled {
+                let marked = queue.mark(&held_set, "k1", mark, None);
+                marked.expect("k1 is held");
             }
+            if let Some(newer) = newer {
+                publish(&mut queue, newer);
+            }
+            assert_eq!(queue.rank_memory.last_rank("k1"), before, "{rank}");
             queue.end(&held_set).expect("the set is open");
-            assert_eq!(queue.rank_memory.last_rank("k1"), Some(remembered));
+            assert_eq!(queue.rank_memory.last_rank("k1"), after, "{rank}");
+            before = after;
         }
     }
 }

@@ -53,6 +53,12 @@ fn every_way_to_create_a_queue_gives_it_a_memory() {
 }
 
 #[test]
+fn rank_memory_kinds_can_be_compared() {
+    const fn check<T: Eq>() {}
+    check::<RankMemoryKind>();
+}
+
+#[test]
 fn a_queue_can_cross_threads_and_unwinds_as_its_payload_can() {
     const fn check<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
     check::<RecordQueue<()>>();
