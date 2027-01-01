@@ -915,6 +915,7 @@ surface QueueAccess {
     @guarantee EveryShedVersionReturned
         -- Every version leaves in one way: acked (consumed), nacked
         -- (dead letter at end), or superseded/stale (returned once).
+        -- EndReportsShedInOrder names the one exception.
 
     @guarantee StrictlyIncreasingKeyRanks
         -- Each new version of a key that a queue hands out has a higher
@@ -954,5 +955,8 @@ surface HeldSetAccess {
     @guarantee EndReportsShedInOrder
         -- Ended.shed carries every VersionShed from End's Freed chain as
         -- one sequence of ShedVersion in (position, key) order smallest
-        -- first, keeping no copy in the queue.
+        -- first, keeping no copy in the queue. One exception: if dropping
+        -- the payload of an acked version panics, the caller can lose
+        -- this list. The hold has still ended, and each record that stays
+        -- is queued as its Freed rule says.
 }

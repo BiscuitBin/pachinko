@@ -5,9 +5,9 @@ from dataclasses import dataclass
 
 import pytest
 import record_queue as rq
+from helpers import Stop
 from hypothesis import given
 from hypothesis import strategies as st
-from shed_cases import Stop
 
 RANK_MIN, RANK_MAX = -(2**63), 2**63 - 1
 KEYS = ["", "a", "\u00e9", "e\u0301", "\ud800"]

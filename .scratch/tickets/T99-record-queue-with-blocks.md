@@ -69,8 +69,8 @@ assert held.ended == rq.Ended(dead_letters=(seen[1],), superseded=(seen[0], seen
 - `__exit__(self, exc_type, exc, traceback) -> None` classifies `exc` into `CodeEnding`:
   `None` -> `returned`, `isinstance(exc, Exception)` -> `raised_error`, any other
   `BaseException` -> `raised_stop`.
-- Already-ended hold (released inside the block, or an empty pull): do not call `_native.end(rows)`
-  or `on_shed`; exit cleanly on `returned` (`ExitWithBlockAlreadyEndedClean`) or let Python
+- Already-ended hold (released inside the block, or an empty pull): end no set and do not call
+  `on_shed`; exit cleanly on `returned` (`ExitWithBlockAlreadyEndedClean`) or let Python
   re-raise `exc` unchanged on `raised_error` / `raised_stop`
   (`ExitWithBlockAlreadyEndedError`).
 - Open hold with `on_shed is None` or empty `shed_list` (`OnCoreEndedWithoutCallback`): end
@@ -112,7 +112,7 @@ When an open hold ends with `on_shed` set and non-empty `shed_list`, commit the 
   `on_shed=None`, and empty shed with an `on_shed` spy, asserting the hold ends and any
   block exception propagates by identity.
 - Hold already released inside `with`: clean exit, `Exception`, and `BaseException`, none
-  re-invoking `_native.end(rows)` or `on_shed`.
+  ending a set again or re-invoking `on_shed`.
 - Empty pull inside `with`: clean exit and error exit.
 - Full 10-class `ExceptionHierarchy` MRO check (no built-in parents beyond `Exception`,
   `OnShedFailed` neither `Refusal` nor `ExceptionGroup`, `UnicodeEncodeError` outside
@@ -174,8 +174,12 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `abbf88f`, the last change to code, tests and docs, unless a line
-names another commit. The commit after it changes only this ticket.
+The first part records the work up to `aceb911`, before `T94` merged. "Update after `T94` merged",
+near the end, records what has changed since, and wins where the two differ. The obligation counts
+and table are already the new ones.
+
+Quoted outputs in the first part are from commit `abbf88f`, the last change to code, tests and docs,
+unless a line names another commit. The commit after it changes only this ticket.
 
 - **Baseline:** `just check` at `f5a5fb2`, before any edit: "All checks passed and the worktree is
   unchanged."; "94 passed" in the Python tests.
@@ -188,7 +192,6 @@ names another commit. The commit after it changes only this ticket.
   - `_deliver` and `__exit__` each drop one local on the way out. This breaks two reference cycles
     that kept shed payloads alive until the collector ran. The first is an open point of `T98`, now
     closed.
-  - Lines 72 and 115 of this ticket now name `_native.end(rows)`, the form that `T97` gave it.
   - No Rust file and no specification changed.
 - **Team decisions, not the maintainer's:**
   - A callback error can be impossible to format, for example a `SyntaxError` with a line number of
@@ -202,16 +205,16 @@ names another commit. The commit after it changes only this ticket.
     class was found that does this.
   - A stop that refuses its note still comes out, without the note, as in `T98`. Only an `Exception`
     from adding the note is suppressed. Suppressing more would also hide a real Ctrl-C.
-- **Obligation reconciliation (full `record-queue-py`):** 208 obligations, 155 covered, 53
-  uncovered, from `just plan-spec record-queue-py` and the notes of `T93` to `T98`. None waits for a
-  later ticket. This ticket's constructs: 30 obligations, 28 covered, 2 uncovered.
+- **Obligation reconciliation (full `record-queue-py`):** 208 obligations, 164 covered, 44
+  uncovered, from `just plan-spec record-queue-py` and the notes of `T93` to `T98`, recounted in the
+  update. None waits for a later ticket. This ticket's constructs: 30 obligations, 28 covered, 2
+  uncovered.
   - The ticket allows two kinds of reason: the guard restates an invariant, and the surface names no
-    actor. The maintainer accepted "no caller sees `opening`". The team chose two more in `T94` to
-    `T98`: the storage cannot express a breach or has no such field, and the guard repeats the
-    selection of the only rules or surface that reach it.
+    actor. The maintainer accepted "no caller sees `opening`". The team chose one more, for 5 rows:
+    the guard repeats the selection of the only rules that reach it.
   - `ContainerInspection`, `OnShedReentrancy`, `PythonTypeNames`, `ExceptionHierarchy`,
-    `CallResultMapping`, `HeldSetInspection` and the black boxes have no planned obligation. Tests
-    cover what they promise.
+    `CallResultMapping`, `HeldSetInspection`, `HeldSetAfterFailure`, `NoCopies`, `OnShedDelivery`
+    and the black boxes have no planned obligation. Tests cover what they promise.
   - The generated runs reach no `with` exit whose callback fails or stops. The explicit traces reach
     every row.
   - `weed` on `record-queue-py`, done by reading, without running the skill: two divergences are
@@ -221,21 +224,28 @@ names another commit. The commit after it changes only this ticket.
 | `record-queue-py`, uncovered | Reason |
 | --- | --- |
 | `when-presence.PyQueue.inner`, `transition-rejected.PyQueue.status`, `transition-terminal.PyQueue.status`, `invariant.PyQueue.OpeningHasNoHolds`, `rule-failure.OpenQueue.1`, `rule-failure.BindCoreQueue.1`, `rule-failure.BindCoreQueue.2`, `rule-failure.PyContains.1`, `rule-failure.PyPublish.1`, `rule-failure.RefusePublishBrokenKey.1`, `rule-failure.RefusePublishRankOutOfRange.1`, `rule-failure.OnPublishWithoutCallback.1`, `rule-failure.OnPublishWithoutCallback.2`, `rule-failure.OnPublishStartsDelivery.1`, `rule-failure.OnPublishStartsDelivery.2`, `rule-failure.PyPull.1`, `rule-failure.WrapOpenedHeldSet.1`, `rule-failure.WrapOpenedHeldSet.2`, `rule-failure.WrapEmptyPull.1`, `rule-failure.WrapEmptyPull.2` | No caller sees `opening` |
-| `invariant.PyHeldSet.CoreQueueMatches` | The storage cannot express a breach: `HeldSet` has no `inner` field |
-| `entity-optional.PyHeldSet.inner` | `HeldSet` has no `inner` field, because the core is asked for its open held set |
-| `transition-rejected.Delivery.status` | The storage cannot express a breach: delivery runs inside one `_deliver` loop with no stored `Delivery` object |
-| `invariant.Delivery.PublishOrHold` | The storage cannot express a breach: `publish` and `release` are separate calls with no stored `Delivery` object |
-| `invariant.Delivery.PublishDeliveryHasNoBlock` | The storage cannot express a breach: `publish` has no `with`-block exit path |
 | `rule-failure.EmptyPullAnswer.2` | Guard repeats the selection in `WrapEmptyPull`: only it creates an ended set with no core set |
 | `rule-failure.PyPullMore.2`, `rule-failure.PyAck.2`, `rule-failure.PyNack.2`, `rule-failure.ReleaseOpenHeldSet.2`, `rule-failure.ExitWithBlockOpen.2` | Guard restates `OpenHasCoreHeldSet` |
 | `rule-failure.PyPullMore.3`, `rule-failure.PyAck.3`, `rule-failure.PyNack.3`, `rule-failure.ReleaseOpenHeldSet.3`, `rule-failure.ExitWithBlockOpen.3` | Guard restates `OpeningHasNoHolds` |
 | `rule-failure.OnPullMoreBatch.1` | Guard repeats the selection in `PyPullMore`, the only rule that reaches it |
 | `rule-failure.OnCoreMarked.1` | Guard restates `OnePyHeldSetPerCore` |
 | `rule-failure.OnCoreMarked.2`, `rule-failure.OnCoreMarked.3` | Guard restates `core/Marked`, which only a held record reaches |
-| `rule-failure.OnCoreMarked.4` | Guard restates `OpenRecordsMatchCore` (fails only in the middle of `held.pull()`, as T97 recorded) |
-| `rule-failure.OnCoreEndedWithoutCallback.1`, `rule-failure.OnCoreEndedWithoutCallback.2`, `rule-failure.OnCoreEndedStartsDelivery.1`, `rule-failure.OnCoreEndedStartsDelivery.2` | Guard repeats the selection in `ReleaseOpenHeldSet` and `ExitWithBlockOpen`, the only rules that reach it |
-| `rule-failure.CallbackStepReturns.1`, `rule-failure.CallbackStepRaisesError.1`, `rule-failure.CallbackStepRaisesStop.1` | Guard repeats the selection in `ShedCallback`, the only surface that reaches it |
+| `rule-failure.OnCoreMarked.4` | Guard restates `OpenRecordsMatchCore` |
+| `rule-failure.OnCoreEndedWithoutCallback.1`, `rule-failure.OnCoreEndedWithoutCallback.2`, `rule-failure.OnCoreEndedStartsDelivery.1` | Guard repeats the selection in `ReleaseOpenHeldSet` and `ExitWithBlockOpen`, the only rules that reach it |
 | `surface-actor.PyQueueCreation`, `surface-actor.PyQueueAccess`, `surface-actor.PyHeldSetAccess`, `surface-actor.HeldRecordAccess`, `surface-actor.ShedCallback` | Surface names no actor |
+
+  Nine rows left that table in the update, because their reasons were wrong or weak, or because
+  `T98` made the guard a real one (the last row). Tests now fail on the faults they were thought to
+  rule out:
+
+| Obligation | Covered by |
+| --- | --- |
+| `invariant.PyHeldSet.CoreQueueMatches` | `test_pull::test_a_further_pull_takes_from_its_own_queue`, `test_mark::test_a_mark_reaches_its_own_queue`, `test_release::test_a_release_ends_only_the_hold_of_its_own_queue`, `test_on_shed::test_two_open_queues_call_only_their_own_on_shed` |
+| `entity-optional.PyHeldSet.inner` | `test_release::test_an_empty_pull_is_already_ended`, `test_pull::test_an_empty_pull_does_not_return_a_held_set_opened_during_it` |
+| `transition-rejected.Delivery.status`, `rule-failure.CallbackStepReturns.1`, `rule-failure.CallbackStepRaisesError.1`, `rule-failure.CallbackStepRaisesStop.1` | `test_on_shed::test_release_stop_skips_the_rest`, `test_on_shed::test_after_a_stop_later_calls_do_not_deliver_the_skipped_versions`, `test_model::test_every_delivery_rule_fires` |
+| `invariant.Delivery.PublishOrHold` | `test_on_shed::test_publish_delivers_on_the_three_shedding_routes_only`, `test_model::test_every_delivery_rule_fires` |
+| `invariant.Delivery.PublishDeliveryHasNoBlock` | `test_on_shed::test_failing_on_shed_inside_except_sets_no_cause_and_adds_no_note` |
+| `rule-failure.OnCoreEndedStartsDelivery.2` | `test_on_shed::test_a_finalizer_that_releases_its_own_set_delivers_each_shed_once`, `test_on_shed::test_reading_or_releasing_during_a_release_delivers_each_shed_once` |
 
   Obligations that `T94` to `T98` left for this ticket, all covered now and all in the counts above:
 
@@ -306,22 +316,48 @@ names another commit. The commit after it changes only this ticket.
     whose `__class__` cannot be read left the hold open. Rejected: a finalizer on a queue that the
     caller dropped can run before the note is added. Fixed in `abbf88f`, which the triage session
     checked.
+- **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
+  - `f11895d` merges `T98` at `5f0f9c4`, and `4b0e520` merges it again at `801b167`, which adds one
+    Rust change from `T97`. `_end` now has `T98`'s release steps, in the same order, so a `with`
+    exit keeps the guarantees of `T94` to `T98`. Their tests came with the merge and pass.
+  - The specification now says that an interrupted `with` exit has the limits of an interrupted
+    `release`: the set is either open and unchanged, or ended, and `on_shed` may not be called
+    (`60bb0ed`). The maintainer wants no code for such cases, and none was added.
+  - The tests of `release` in `test_release.py` and `test_on_shed.py` now also run `with` exits, for
+    a block that returns, raises or stops (`d954df4`). `tests/shed_cases.py` moved into
+    `tests/helpers.py`.
+  - Review at `60bb0ed` (`ai_tmp/review/T99-carry/verdicts.md`) by Sol, Opus and Copilot CLI: no
+    fault in the code; 7 findings, 1 medium and 6 low: 6 valid, 1 partly valid. Copilot had none,
+    and did not read the tests. Valid: two faults that no test noticed, a repeated release that
+    delivers again (medium) and an exit that hides an interruption; five new tests that repeated
+    older ones; two sentences that promised too much; one covered row counted as uncovered; and
+    these notes. Partly valid: no test notices if `_end` clears the queue before the rows and
+    records. That only frees memory later, which nothing promises. Fixed in `d954df4`. Opus wrote
+    the shared tests, and Sol checked the fix of the medium finding.
+  - Last check of the series, at `d954df4`, by the triage session. The study's faults were planted
+    again, rewritten where the code had changed. The tests now catch all 12 that had passed unseen.
+    Three Python faults pass because they no longer do anything: they change when a set lets go of
+    its queue, and only the native queue now decides whether a set is open. Of 9 Rust faults, one of
+    them new, Python tests catch 8 and Rust tests catch all 9. The study's scripts give the expected
+    results, among them 3.8 million random steps against a separate model and 1.4 million with
+    several queues. A `RecursionError` in `publish` can still lose one version, as ruled.
+  - `just check` at `d954df4`, with only these notes changed: exit 0, "All checks passed and the
+    worktree is unchanged."; 47 Rust tests and 228 Python tests passed; line coverage 98.22%, floor
+    90%. The commit after it changes only this ticket.
 - **Open points of the series, `T93` to `T99`:**
   - In the two rows that raise `OnShedFailed`, a callback error that cannot be formatted still
     replaces it. `T98`'s ticket rules out a `try` there, but the specification makes no exception.
-  - A copy made with `copy.copy`, or a `HeldSet(...)` built by hand, is unsupported and has no
-    guard. If copies should be refused, the specification must say so first, for `HeldSet` and
-    `RecordQueue` (`T95`).
+  - A `HeldSet(...)` built by hand is unsupported and has no guard.
+  - A `RecordQueue` can lose the `on_shed` call for a version, and `publish` the version itself, if
+    an exception such as `RecursionError` interrupts the call (`T98`, as the maintainer ruled).
   - A record kept after a release still keeps the marked keys of its whole set, with no payload and
     no note (`T97`).
-  - A finalizer that runs in the middle of `held.pull()` can mark a key before the set lists its
-    record (`T97`).
   - The finalizer and lifetime tests rely on how CPython frees objects. This ticket was run only on
     Python 3.14; `T97`'s release, mark and pull tests also passed on 3.15.0. A free-threaded build
     was not tried.
   - `just coverage` does not count what `pytest` runs, so some Rust bridge tests repeat Python ones
     (`T93`).
-  - A pull with a limit below 1 still scans and sorts the whole queue (`T96`).
+  - Every pull scans the whole queue, so taking all records one at a time is quadratic (`T96`).
   - The fix of the Rust model for a 32-bit target was not run on one (`T96`).
   - The `_` arms for unknown core variants are untested, because no such variant exists (`T93`).
   - Several tests in `test_model.py` compare their steps and rules in the same way. One helper would

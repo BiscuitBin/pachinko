@@ -2,10 +2,12 @@
 
 import pickle
 from collections.abc import Callable
+from functools import partial
+from itertools import count
 
 import pytest
 import record_queue as rq
-from shed_cases import FrozenStop, Stop, scripted
+from helpers import FrozenStop, Stop, each_end, leave, runs_during, scripted
 
 
 def test_failed_delivery_is_not_a_public_type() -> None:
@@ -194,7 +196,131 @@ def test_release_stop_skips_the_rest(kinds: list[type[BaseException]], notes: li
     assert getattr(stop, "__notes__", []) == notes
     assert stop.__cause__ is None
     assert tuple(seen) == ended.superseded[: len(errors)]
-    assert q.held is None and held.ended == ended
 
+    # Before `ended` is read, because that drops the rows that a second delivery would use.
     assert held.release() == ended
     assert len(seen) == len(errors)
+    assert q.held is None and held.ended == ended
+
+
+@each_end
+def test_after_a_stop_later_calls_do_not_deliver_the_skipped_versions(
+    end: Callable[[rq.HeldSet[str]], object],
+) -> None:
+    seen: list[rq.Shed[str]] = []
+    q, held, ended = three_deferred(scripted(seen, [Stop(), None, None]))
+
+    with pytest.raises(Stop):
+        end(held)
+    assert seen == [ended.superseded[0]]
+
+    # The next pull delivers nothing; the next publish and release deliver only their own sheds.
+    next_held = q.pull(limit=1)
+    assert seen == [ended.superseded[0]]
+
+    q.publish("a", rank=3, payload="a3")
+    a2 = rq.Shed("a", 2, "a2", rq.ShedReason.SUPERSEDED, None)
+    assert seen == [ended.superseded[0], a2]
+
+    q.publish("c", rank=3, payload="c3")
+    end(next_held)
+    c2 = rq.Shed("c", 2, "c2", rq.ShedReason.SUPERSEDED, None)
+    assert seen == [ended.superseded[0], a2, c2]
+
+
+@pytest.mark.parametrize("operation", ["publish", "release", "with"])
+@pytest.mark.parametrize("handled_kind", [RuntimeError, Stop])
+def test_failing_on_shed_inside_except_sets_no_cause_and_adds_no_note(
+    operation: str, handled_kind: type[BaseException]
+) -> None:
+    error = ValueError("boom")
+    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=scripted([], [error]))
+    q.publish("a", rank=1, payload="a1")
+    held = q.pull() if operation != "publish" else None
+    if held is not None:
+        q.publish("a", rank=2, payload="a2")
+
+    handled = handled_kind("outer")
+    with pytest.raises(rq.OnShedFailed) as exc_info:
+        try:
+            raise handled
+        except handled_kind:
+            if held is None:
+                q.publish("a", rank=2, payload="a2")
+            elif operation == "release":
+                held.release()
+            else:
+                leave(None, held)
+    expected = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    assert exc_info.value.failures == ((expected, error),)
+    assert exc_info.value.__cause__ is None
+    assert not hasattr(handled, "__notes__")
+
+
+@each_end
+def test_two_open_queues_call_only_their_own_on_shed(
+    end: Callable[[rq.HeldSet[str]], object],
+) -> None:
+    first_seen: list[rq.Shed[str]] = []
+    second_seen: list[rq.Shed[str]] = []
+    first: rq.RecordQueue[str] = rq.RecordQueue(on_shed=first_seen.append)
+    second: rq.RecordQueue[str] = rq.RecordQueue(on_shed=second_seen.append)
+    for q in (first, second):
+        q.publish("a", rank=1, payload="a1")
+    first_held, second_held = first.pull(), second.pull()
+    for q in (first, second):
+        q.publish("a", rank=2, payload="a2")
+
+    # Each shedding call targets the queue that was not used last.
+    deferred = rq.Shed("a", 2, "a2", rq.ShedReason.SUPERSEDED, None)
+    held_v1 = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    first.publish("a", rank=3, payload="a3")
+    assert first_seen == [deferred] and second_seen == []
+    second.publish("a", rank=3, payload="a3")
+    assert first_seen == [deferred] and second_seen == [deferred]
+    end(first_held)
+    assert first_seen == [deferred, held_v1] and second_seen == [deferred]
+    end(second_held)
+    assert first_seen == [deferred, held_v1] and second_seen == [deferred, held_v1]
+
+
+@pytest.mark.parametrize("read_ended", [False, True])
+def test_a_finalizer_that_releases_its_own_set_delivers_each_shed_once(read_ended: bool) -> None:
+    class Payload:
+        def __del__(self) -> None:
+            if read_ended:
+                _ = held.ended
+            held.release()
+
+    seen: list[rq.Shed[object]] = []
+    q: rq.RecordQueue[object] = rq.RecordQueue(on_shed=seen.append)
+    q.publish("x", rank=1, payload=Payload())
+    q.publish("a", rank=1, payload=0)
+    held = q.pull()
+    held.ack("x")
+    held.nack("a")
+    ended = held.release()
+    expected = rq.Shed("a", 1, 0, rq.ShedReason.NACKED, None)
+    assert ended == rq.Ended((expected,), ())
+    assert seen == [expected]
+
+
+@each_end
+@pytest.mark.parametrize("release", [False, True])
+def test_reading_or_releasing_during_a_release_delivers_each_shed_once(
+    end: Callable[[rq.HeldSet[str]], object], release: bool
+) -> None:
+    for moment in count():
+        seen: list[rq.Shed[str]] = []
+        q, held, ended = three_deferred(seen.append)
+
+        def use(q: rq.RecordQueue[str] = q, held: rq.HeldSet[str] = held) -> None:
+            if release:
+                held.release()
+            elif q.held is None:
+                _ = held.ended
+
+        ran = runs_during(partial(end, held), use, moment)
+        assert tuple(seen) == ended.superseded, moment
+        if not ran:
+            break
