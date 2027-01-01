@@ -4,7 +4,7 @@ title: "Research options for retaining a key's highest rank after its record lea
 status: done
 depends_on: [T97]
 parallel_with: []
-branch: ticket/t100-highest-rank-retention-research
+branch: tickets/t100-highest-rank-research
 estimated_size: L
 ---
 
@@ -258,13 +258,15 @@ key; ephemeral-key and `idle`-pocket growth; operation complexity and latency;
 
 ## Hand-back notes
 
-Quoted outputs are from commit `48a6740`, the last change to the report, unless a line names
-another commit. The commits after it change only this ticket.
+The report was written twice. The first version is at `48a6740`, and the notes from
+"Corrected late" on describe it. The maintainer then asked whether new drafts would fit the
+style of the project better. The last notes, under "Redraft", describe them.
 
-- **Outcome:** `.scratch/research/highest-rank/README.md` recommends one promise, the ranks of
-  at least the last `N` different keys to leave, and two steps to it: remember every key, then
-  add the limit. Nothing is decided. Its last section lists the maintainer's four decisions and
-  what would change our answer.
+- **Outcome:** `.scratch/research/highest-rank/README.md` says what it costs to remember the rank
+  of a key that has left, and what each way of forgetting loses. The maintainer then decided that
+  `record-queue` remembers every key
+  ([decision 0041](../../docs/decisions/0041-record-queue-crate-and-python-bindings.md)). T102
+  builds that, and T101 asks the same question for Pachinko.
 - **Benchmark:** local branch `spike/t100-highest-rank-bench`, commit `be9b66b`, folder
   `spikes/highest-rank/bench/`; not pushed and never to be merged. `sh run_all.sh` rebuilds every
   table (exit 0, 16 minutes, 8 of 8 tests). A clean copy of that commit passed the same 8 tests
@@ -306,11 +308,19 @@ another commit. The commits after it change only this ticket.
     of different keys. Both are in the report now.
   - No finding stayed high, so there was no second round.
 - **Open points:**
-  - The branch stands on `T97`, and `origin/main` is not merged into it. So `git diff origin/main..HEAD`
-    also lists the files of `T94` to `T97`; the table above compares with the ticket's own base.
-    Merge or rebase and run `just check` again before a push. Nothing was pushed.
   - Every stream was invented, and `libpachinko` was read, not run. The next best measurement is
     memory against the share of different answers on real publishes.
   - No figure was given for new keys a second, so the report gives reach at several rates.
   - A drained `RecordQueue` keeps 808 bytes more than a new one. This has nothing to do with the
     question here and has no ticket.
+- **Redraft:** on 2026-12-31, after the maintainer's decisions.
+  - `README.md` is new: plain sentences, three diagrams, an evidence label on each measured or
+    estimated claim, a table of how each layout works, and no list of decisions. `benchmark.md` and
+    `prior-art.md` have new introductions and lead-ins. A script compared every table row, code
+    block and source link in those two files with the first version, and none had changed.
+  - Written by Antigravity CLI with Gemini Neon in two drafts, and edited by Claude Code with Claude
+    Opus 5.6. Codex CLI with Sol checked the facts twice, with 20 and then 18 findings. None was
+    a wrong figure. Most were sentences that claimed more than the evidence shows. Three Claude
+    agents who had not followed the research read it for clarity.
+  - Not taken over from the fact check: the detailed rules of the rank memory, because the
+    specifications hold them. Sol did not reread the last edit, which applied its second list.

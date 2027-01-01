@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 452" width="760" height="452" role="img" aria-labelledby="title desc">
+<title id="title">What the record queue does when a departed key returns</title>
+<desc id="desc">Comparison of the same publishes in the record queue at commit a12b13c and with remember-every-key. Shared start: k1 at rank 5 and k2 are both live; k1 at rank 5 is acknowledged and its hold ends while k2 stays queued. At a12b13c, live records are {k2} and k1 is forgotten. With remember-every-key, live records are {k2} and the rank memory holds k1 at rank 5. Two independent fresh timelines branch from step 3 so one answer does not change the next. Timeline A publishes k1 at rank 3: at a12b13c it is accepted as new_key at rank 3; if a later pull hands out k1, the consumer sees rank 3 after 5. With remember-every-key, rank 3 is below remembered rank 5 and is shed as stale with the live queue unchanged. Timeline B publishes k1 at rank 5: at a12b13c it is accepted as new_key at rank 5; if a later pull hands out k1, the consumer sees a new version at rank 5 again. With remember-every-key, rank 5 equals remembered rank 5 and is refused as EqualRank with the live queue unchanged. A nacked record removed at hold end with nothing newer waiting behaves the same way.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #747d86; --border: #d1d9e0; --box: #f6f8fa; --ok: #dafbe1; --ok-stroke: #1a7f37; --bad: #ffebe9; --bad-stroke: #cf222e; --step: #ffffff; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #7d8791; --border: #3d444d; --box: #151b23; --ok: #0f3d1d; --ok-stroke: #3fb950; --bad: #5d0f12; --bad-stroke: #f85149; --step: #0d1117; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+text.bold { font-weight: 600; }
+.bg { fill: var(--bg); }
+.panel { fill: var(--box); stroke: var(--border); stroke-width: 1.2; }
+.step-box { fill: var(--step); stroke: var(--border); stroke-width: 1.2; }
+.card-bad { fill: var(--bad); stroke: var(--bad-stroke); stroke-width: 1.2; }
+.card-ok { fill: var(--ok); stroke: var(--ok-stroke); stroke-width: 1.2; }
+.edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.head { fill: var(--line); }
+</style>
+<rect width="760" height="452" rx="8" class="bg"/>
+<text x="16" y="24" font-size="15" class="bold">What the record queue does when a departed key returns</text>
+<text x="16" y="44" font-size="12" class="muted">Queue at a12b13c versus the remember-every-key model. Each timeline starts fresh.</text>
+
+<!-- Shared starting sequence -->
+<rect x="16" y="58" width="728" height="88" rx="6" class="panel"/>
+
+<rect x="24" y="68" width="164" height="68" rx="5" class="step-box"/>
+<text x="34" y="88" font-size="12" class="bold">1. Both keys live</text>
+<text x="34" y="108" font-size="12">k1 at rank 5, and k2</text>
+
+<line x1="188" y1="102" x2="196" y2="102" class="edge"/>
+<polygon points="202,102 194,98 194,106" class="head"/>
+
+<rect x="202" y="68" width="238" height="68" rx="5" class="step-box"/>
+<text x="210" y="86" font-size="12" class="bold">2. k1 leaves the queue</text>
+<text x="210" y="105" font-size="12">Ack k1 at 5, then end its hold.</text>
+<text x="210" y="123" font-size="12">k2 stays.</text>
+
+<line x1="440" y1="102" x2="448" y2="102" class="edge"/>
+<polygon points="454,102 446,98 446,106" class="head"/>
+
+<rect x="454" y="68" width="282" height="68" rx="5" class="step-box"/>
+<text x="464" y="86" font-size="12" class="bold">3. Shared start state</text>
+<text x="464" y="105" font-size="12">At a12b13c: live {k2}; k1 forgotten</text>
+<text x="464" y="123" font-size="12">Memory: live {k2}; remembers k1 at 5</text>
+
+<!-- Branching connectors to two fresh timelines -->
+<path d="M380 146 L380 158 L194 158 L194 168" class="edge"/>
+<polygon points="194,174 190,166 198,166" class="head"/>
+<path d="M380 158 L566 158 L566 168" class="edge"/>
+<polygon points="566,174 562,166 570,166" class="head"/>
+
+<!-- Timeline A -->
+<rect x="16" y="174" width="356" height="224" rx="6" class="panel"/>
+<text x="30" y="196" font-size="13" class="bold">Timeline A: publish k1 at rank 3</text>
+<text x="30" y="214" font-size="12" class="muted">Fresh start from step 3 (lower rank)</text>
+
+<rect x="30" y="226" width="328" height="74" rx="5" class="card-bad"/>
+<text x="42" y="246" font-size="12" class="bold">Tested queue (commit a12b13c)</text>
+<text x="42" y="266" font-size="12">k1 has no live record, so rank 3 looks new.</text>
+<text x="42" y="286" font-size="12" class="bold">Accepted as new_key at rank 3</text>
+
+<rect x="30" y="312" width="328" height="74" rx="5" class="card-ok"/>
+<text x="42" y="332" font-size="12" class="bold">With remember-every-key</text>
+<text x="42" y="352" font-size="12">Rank 3 is below remembered rank 5.</text>
+<text x="42" y="372" font-size="12" class="bold">Shed as stale; live queue unchanged</text>
+
+<!-- Timeline B -->
+<rect x="388" y="174" width="356" height="224" rx="6" class="panel"/>
+<text x="402" y="196" font-size="13" class="bold">Timeline B: publish k1 at rank 5</text>
+<text x="402" y="214" font-size="12" class="muted">Fresh start from step 3 (equal rank)</text>
+
+<rect x="402" y="226" width="328" height="74" rx="5" class="card-bad"/>
+<text x="414" y="246" font-size="12" class="bold">Tested queue (commit a12b13c)</text>
+<text x="414" y="266" font-size="12">k1 has no live record, so rank 5 looks new.</text>
+<text x="414" y="286" font-size="12" class="bold">Accepted as new_key at rank 5</text>
+
+<rect x="402" y="312" width="328" height="74" rx="5" class="card-ok"/>
+<text x="414" y="332" font-size="12" class="bold">With remember-every-key</text>
+<text x="414" y="352" font-size="12">Rank 5 equals remembered rank 5.</text>
+<text x="414" y="372" font-size="12" class="bold">Refused as EqualRank; queue unchanged</text>
+
+<text x="16" y="420" font-size="12" class="muted">A nacked record removed at hold end with nothing newer waiting behaves the same way.</text>
+<text x="16" y="438" font-size="12" class="muted">Each timeline starts fresh from step 3, so Timeline A's answer does not change Timeline B.</text>
+</svg>

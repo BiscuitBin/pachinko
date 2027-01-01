@@ -1,16 +1,20 @@
 # Benchmark: memory, latency, and workload results
 
-This document records the Rust types and layouts, measurement method, workloads and seeds,
-run metadata, and raw results of the throwaway Rust benchmark comparing rank-retention
-options against `record-queue` (commit `a12b13c`).
+This page records the methods and result tables behind [`README.md`](./README.md)'s memory,
+latency, and synthetic workload comparisons, using the record queue at commit `a12b13c` as the
+baseline. Start with the run metadata and caveats below to see what the counting allocator
+measures, then read the Rust layouts and numbered result tables for the full figures.
 
-The benchmark code is never merged into the workspace. It lives in a standalone pure-`std`
-crate (with its own empty `[workspace]` table depending on `crates/record-queue` by path,
-built offline) saved on local branch `spike/t100-highest-rank-bench`, outside
-`crates/record-queue` so that its counting global allocator (`unsafe impl GlobalAlloc`)
+The benchmark code is never merged into the workspace. It lives in a standalone pure-`std` crate
+(with its own empty `[workspace]` table depending on `crates/record-queue` by path, built offline)
+on a local branch (`spike/t100-highest-rank-bench`) that is kept locally and not published,
+outside `crates/record-queue` so that its counting global allocator (`unsafe impl GlobalAlloc`)
 does not touch the workspace's `unsafe_code = "forbid"` gate.
 
 ## Run metadata
+
+These settings cover the main benchmark run; the spike branch is kept locally and is not
+published. Separate probes and derived estimates are identified where they appear.
 
 | Field | Value |
 | --- | --- |
@@ -83,6 +87,9 @@ arrival and lateness only; no retention option reads a clock.
   reversed bytes + length) + `mix64`. These fixed digests are benchmark-only
   implementations used to measure layout costs, not cryptographic collision guarantees.
 
+The table lists the seeds and settings of the named workloads and traces. The auxiliary `W1`–`W4`
+traces are on the local unpublished branch `spike/t100-highest-rank-bench`.
+
 | Suite / stream | Seed | Parameters | Purpose |
 | --- | ---: | --- | --- |
 | `ephemeral_16B` (`--only final4`) | `1101` | `600 s`, `100/s`, `revisit 0%`, `late 25%`, `equal 10%`, Pareto `scale=15 s, alpha=1.2`, `16 B` keys, `256 KiB` target | Equal-peak-bytes comparison (short ephemeral keys) |
@@ -115,7 +122,8 @@ measurement helpers, including required helper code consistently across models, 
 - **Packed blocks** (`BTreeFrozenGenerationsGuard` + `PlainFrozenBlock` + `FrozenRanks` + `PlainKey`): **151** lines (66 + 49 + 25 + 11)
 - **Recent keys, oldest first — compact index** (`LeanCacheGuard` + `LeanKeySlot`): **180** lines (a real implementation needs more for incremental growth and bounded lookup time)
 
-Exact Rust structs for the benchmarked options on `spike/t100-highest-rank-bench`:
+Exact Rust structs for the benchmarked options (from the local unpublished branch
+`spike/t100-highest-rank-bench`):
 
 ```rust
 // Key encodings
@@ -219,8 +227,10 @@ that totals about **81 MB** before any rank history is added.
 
 ### 2. One-million-key memory scaling and steady-state replacement
 
-Requested heap bytes per key promised at `1,000,000` keys after 10 full replacements
-(2 full replacements at 256 B and 1,024 B keys; identical across all 3 repeats):
+These figures show requested heap bytes per key of capacity at `1,000,000` keys. Results were
+identical across all 3 repeats. The unbounded map was measured after filling. The oldest-first and
+packed-block runs used 10 full replacements for shorter keys and 2 at 256 B and 1,024 B. Two maps
+and blocks of maps used separate turnover runs. Rows mark peak or at-rest values where both appear.
 
 | Option / backend | Order | 8 B | 16 B | 32 B | 64 B | 256 B | 1,024 B | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -237,8 +247,8 @@ Requested heap bytes per key promised at `1,000,000` keys after 10 full replacem
 | Blocks (`G = 10` closed `BTreeMap`s, rest / peak) | rising | — | 80.95 / 89.04 | — | 128.95 / 141.84 | — | — | Does not hold full `N` when keys return |
 | Packed blocks (`G = 10` closed, plain; rest / before / peak) | rising | 20.00 / 27.30 / 29.30 | 28.00 / 36.10 / 38.90 | 44.00 / 53.70 / 58.10 | 76.00 / 88.90 / 96.50 | 268.00 / 300.10 / 326.90 | 1,036.00 / 1,144.89 / 1,248.50 | 32 allocs at rest; 1,024 B peak exceeds oldest-first |
 
-**Fixed-width stored-hash layouts at `1,000,000` keys (independent of input key length,
-rising order after 10 replacements):**
+Fixed-width stored-hash layouts at `1,000,000` keys in rising order after 10 replacements do not
+depend on input key length.
 
 | Option / hash width | At rest (B/key) | Before pack (B/key) | Peak (B/key) | Live allocs at rest |
 | --- | ---: | ---: | ---: | ---: |
@@ -252,11 +262,12 @@ rising order after 10 replacements):**
 
 ### 3. OS RSS cross-checks at 1,000,000 keys (`/usr/bin/time -l`)
 
-Standalone `--rss-probe` runs record requested heap at end and OS maxima; requested heap
-peaks were not separately measured for the first four probes (`—`). Packed-block
-requested heap peaks come from the separate `priority4` rolling-layout run. Independent
-unbounded sorted-map RSS probes observed roughly 6 to 12% above requested heap for their
-tested settings.
+These probes compare requested heap with OS maximum resident set size (RSS) and peak footprint for
+the one-million-key configurations. The two-map probe held 1,999,999 entries at its measurement
+point. Standalone `--rss-probe` runs record requested heap at the end and OS maxima; requested
+heap peaks were not separately measured for the first four probes (`—`). Packed-block requested
+heap peaks come from the separate `priority4` rolling-layout run. Independent unbounded sorted-map
+RSS probes observed roughly 6 to 12% above requested heap for their tested settings.
 
 | Probe mode | Requested heap (end) | Requested heap (peak, `priority4`) | Live allocs | OS max RSS | OS peak footprint | RSS / requested ratio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -269,10 +280,11 @@ tested settings.
 
 ### 4. Planning estimates: time until remember-every-key fills 1, 4, and 16 GB
 
-Computed from measured `BTreeMap<String, i64>` rising-order requested heap bytes per key
-(`1 GB = 10^9 B`), assuming keys leave for the first time at a steady rate (planning
-estimate only, never part of the queue's promise; independent unbounded sorted-map RSS
-probes observed ~6–12% above requested heap for their tested settings):
+To estimate these times, divide the heap budget (`1 GB = 10^9 B`) by the measured bytes per key of a
+`BTreeMap<String, i64>` filled in rising order. Then divide that key count by the steady rate of keys
+that leave for the first time. These are planning estimates and never part of the queue's promise.
+Separate probes of the unbounded sorted map observed resident memory about 6 to 12% above requested
+heap for their tested settings.
 
 | Key length | Measured B/key | Rate = 1/s (1 / 4 / 16 GB) | Rate = 10/s (1 / 4 / 16 GB) | Rate = 100/s (1 / 4 / 16 GB) | Rate = 1,000/s (1 / 4 / 16 GB) | Rate = 10,000/s (1 / 4 / 16 GB) |
 | --- | ---: | --- | --- | --- | --- | --- |
@@ -284,8 +296,9 @@ probes observed ~6–12% above requested heap for their tested settings):
 
 ### 5. Returning-key distinct-key retention (`N = 1,000`, 151 samples after warmup)
 
-With 100 busy keys drawn at an 80% hot-selection probability (and the remaining 20%
-brand-new):
+These runs measure the number of distinct keys retained with a configured `N` of `1,000`. The
+workload selects from 100 busy keys with an 80% hot-selection probability and uses brand-new keys
+for the remaining 20%. Two maps can retain more than `N`.
 
 | Option | Min distinct keys | Mean distinct keys | Max distinct keys | Bytes / distinct key at end |
 | --- | ---: | ---: | ---: | ---: |
@@ -299,12 +312,12 @@ brand-new):
 
 ### 6. Equal-peak-bytes workload comparison and compact-index parity
 
-Four synthetic traces calibrated so every guard hits approximately equal estimated
-history peaks (estimated by subtracting a separately measured no-history queue peak from
-total peak: `262,144 B` / `256 KiB` target for 16-byte keys, with linked oldest-first at
-`280,970 B` (+7.18%) and `280,026 B` (+6.82%); `1 MiB` target for 256-byte keys; invented
-Pareto delays, so only the relative ordering across these four traces matters; zero good
-records refused in every row):
+For each of four synthetic traces, the capacity of each layout was chosen to get close to the same
+estimated history peak. The estimate subtracts the peak of a separate run without a rank memory from
+the total peak. The target was `262,144 B` (`256 KiB`) for 16-byte keys and `1 MiB` for 256-byte
+keys. Linked oldest-first reached `280,970 B` (+7.18%) and `280,026 B` (+6.82%) in the 16-byte
+traces. No good record was refused in any row. Because the Pareto delays are invented, compare the
+layouts only within a trace.
 
 | Workload (budget) | Option | Calibrated `N` | Estimated history peak | Differences (lower + equal) | Share of lower & equal ranks for keys that left |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -337,8 +350,8 @@ records refused in every row):
 
 ### 7. Publish latency, batch `end()` latency, and block drop / pack pauses
 
-**Brand-new 32-byte key publish latency (50,000 samples per run, median of each statistic
-across 3 runs on Apple M5 Pro):**
+These publish timings measure brand-new 32-byte keys across 50,000 samples per run, reporting the
+median of each statistic across 3 runs on an Apple M5 Pro.
 
 | Option | Prepopulated 100k (`p50` / `mean` / `p99` ns) | Prepopulated 1M (`p50` / `mean` / `p99` ns) |
 | --- | ---: | ---: |
@@ -356,9 +369,9 @@ across 3 runs on Apple M5 Pro):**
   - `1M` cap: plainest oldest-first `p50 = 1,292 ns` (`mean 1,341 ns`, `p99 2,709 ns`);
     linked oldest-first `p50 = 1,125 ns` (`mean 1,170 ns`, `p99 2,666 ns`).
 
-**Total time for a single `end()` removing 1,000 or 10,000 random-order 16-byte keys
-(configured cap `1,000,000`; two-maps histories start at different occupancies to trigger
-or avoid turnover; median [min–max] of 3 runs):**
+These timings measure total time for a single `end()` removing 1,000 or 10,000 random-order
+16-byte keys at a configured cap of `1,000,000`, reporting the median and `[min–max]` range across
+3 runs. Two-maps histories start at different occupancies to trigger or avoid turnover.
 
 | Option | 1,000 keys removed | 10,000 keys removed |
 | --- | ---: | ---: |
@@ -380,8 +393,10 @@ or avoid turnover; median [min–max] of 3 runs):**
 
 ### 8. Multi-pocket scaling (100,000 queues)
 
-100,000 `RecordQueue` instances with 32-byte record keys (shared store uses a 33-byte
-pocket name prefix -> 65-byte combined keys; median of 3 repeats, identical across repeats):
+These runs model 100,000 pockets with 32-byte record keys. The shared store uses 65-byte test keys,
+which allow for a 33-byte pocket name prefix. Its total adds the separately measured baseline of
+drained queues to the heap of the shared store. The table shows selected rows, with the median of 3
+identical repeats.
 
 | Scenario | Layout | Option | Total heap | History delta vs. `none` | Delta B / key | Live allocs |
 | --- | --- | --- | ---: | ---: | ---: | ---: |

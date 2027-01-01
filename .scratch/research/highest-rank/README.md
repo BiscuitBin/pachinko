@@ -1,187 +1,240 @@
-# Keeping ranks strictly increasing after a key's record leaves
+# What it costs to remember the rank of a key that has left
 
-How `record-queue` (with `record-queue-py`) and `libpachinko` keep ranks strictly
-increasing across newly provided versions after a record leaves, in bounded memory.
-Sources: [`prior-art.md`](./prior-art.md); layouts and figures:
-[`benchmark.md`](./benchmark.md) (branch `spike/t100-highest-rank-bench`).
+This report is for engineers and agents who build the rank memory of `record-queue`
+([T102][t102]), decide whether Pachinko needs one ([T101][t101]), or later add a limit to it. It
+says what goes wrong without a rank memory, what remembering costs, and what each way of
+forgetting loses.
 
-## Recommendations (researchers' view — nothing is decided)
+**Answer:** One sorted map that remembers every key was the simplest layout tested. It requested 80
+bytes of heap for each 16-byte key and 128 bytes for each 64-byte key. If a limit is needed later,
+the researchers would forget the key that left longest ago. Their first choice for that took 145
+bytes for each 16-byte key, and the tightest one took 56. All four figures were **measured** with
+one million keys added in sorted order.
 
-**One promise for both recommendations.** The goal is strictly increasing ranks across
-newly provided versions per key. In bounded memory, the queue remembers the rank recorded
-when each of at least the last `N` different keys most recently left, counting each by
-its latest departure. Once a forgotten key lets an old record back in, the rank kept is
-the last one handed out, not the highest ever. For a remembered key, a lower rank uses
-each queue's stale path (`record-queue` hands the shed record back in the answer;
-`libpachinko` keeps it as a `Discard` and answers `stale`) and an equal rank is refused,
-as while queued. No clock; never compare ranks across keys. State "at least `N`" from day
-one, so that a limit can come later without breaking a promise.
+**Decided on 2026-12-31:** every record queue gets a rank memory, chosen when the queue is created.
+The only one so far keeps every key, and a limit is deferred ([decision 0041][d0041]). The
+specifications for [Rust][rq-spec] and [Python][py-spec] hold the exact rules. T102 builds them, and
+nothing is built yet. Whether Pachinko also remembers ranks is still open.
 
-### What to build first, in two steps
+## Terms and evidence
 
-1. **Remember every key.** One sorted map (`BTreeMap`) from key to rank. Five rules
-   change per spec; no new call, setting, or answer kind. Matches never forgetting
-   (atomic removal/storage, live state checked first) and stays in tests as reference.
-   While a key's departure is remembered, a stale or refused publish does not touch a
-   pocket, so a late old rank will not revive an idle or parked pocket, as it does today.
-   Safe alone only while keys between restarts fit in memory (16-byte fill times in table
-   below).
-2. **Add the limit: "recent keys, oldest first", plainest form.** A second sorted map
-   holds leaving order; past `N`, the oldest goes. Exact last `N` different keys, no
-   whole-map drop during ordinary eviction (batches still scale). 1M rising keys take
-   145–193 MB (16–64 B), ~17 min at 1,000/s. Build before the first long-running
-   service. Counting keys bounds bytes only with bounded key length; keeping every key
-   from one hold end needs `N` >= batch size (neither spec caps held-set size).
+- A **rank** orders the versions of one key. A higher rank is a newer version.
+- A **hold** is the time during which a consumer has the records that it pulled.
+- A **key leaves the queue** when its acked or nacked record is removed at the end of a hold and no
+  newer version is waiting.
+- A **rank memory** holds the rank at which each key last left.
+- A publish is compared with the newest version in the queue or, if the key has left, with its
+  remembered rank. A lower rank is **stale**, and the record queue gives the record back. An
+  **equal rank** is refused with an error.
+- **`N`** is the number of keys that a limited rank memory is set up for.
+- A **pocket** is a named queue entry in Pachinko that owns its records.
+- **Heap** means the bytes that the program requested. In separate tests of the map that keeps
+  every key, the process used about 6 to 12% more (**measured**).
 
-**Runner-up: two maps.** 42 lines vs 64. On the two mostly-new streams at similar peak
-memory ([`benchmark.md`](./benchmark.md)), it let in fewer old ranks at 16 B (29.5% vs
-38.6%; flipped at 256 B, 30.3% vs 27.7%). Not chosen because dropping the older map stops
-the queue: 34–44 ms standalone (1M random 32-byte keys), growing with `N`.
+Claims are marked **measured**, **read in source**, **estimated** (worked out from measured
+figures) or **reported** (by users of other systems). All tests ran on one Apple M5 Pro laptop with
+macOS and Rust 1.99.1, with generated keys and traffic. They used the record queue at commit
+`a12b13c`, as ticket T97 left it. The test code is on a local branch and is not published.
+[`benchmark.md`][benchmark] has the method, the layouts and all the figures.
 
-### Best design on its merits
+## Key findings
 
-**Recent keys, oldest first, exact `N`, with a compact index.** 180 lines in the model,
-and more in a real one. Scaled memory is an estimate: for a large full table, steps give
-54–59 B/key at 16 B by `N` (56 at 1M, 104 at 64 B). Differed least across the four
-similar-peak streams and at cap 2,000 matched plainest across 170,595 returning steps;
-kept exact last `N` in every test, so it can replace plainest later. Two gaps: fixed-seed
-hash table lets colliding keys slow lookups to linear time (randomness forbidden in
-`record-queue`), and index/entry arrays preallocate (~40 MB empty at 1M; key bytes
-allocate on arrival).
+- **Without a rank memory, the tested queue let old versions back in.** After a key had left, a
+  lower or equal rank was accepted as a new key (**measured**).
+- **Keeping every key fills 1 GB in 52 minutes to 14.5 days in these examples.** The first figure is
+  for 1,000 new 256-byte keys a second, and the second is for 10 new 16-byte keys a second
+  (**estimated**).
+- **Any limit can let old versions back in.** An old version of a forgotten key is accepted if the
+  key has no record in the queue, and nobody is told.
+- **Forgetting the oldest key first never frees a whole map at once.** The two-map layout does.
+  Freeing a map of one million 32-byte keys in random order took 34 to 44 ms on its own
+  (**measured**).
+- **Packed blocks and stored hashes weaken the promise further.** Packed blocks remember fewer keys
+  when keys return. Stored hashes can mix up two keys (**measured**).
 
-**Dissent among the researchers:** oldest first with a linked order (107 and 155 bytes)
-is better — no hashing, nothing to solve, safe step between.
+## Without a rank memory, an old version could follow a newer one
 
-**When to move on:** when `N` times bytes/key exceeds budget. At 1,000 different 16-byte
-keys leaving/s, one day (86.4M) requests 12.5 GB plainest, 9.2 GB linked, or ~4.9 GB
-linear estimate compact (observed sorted-map RSS: 6–12% higher).
+The tested queue compared a publish only with the records that it still had. To close the gap, save
+a key's rank in the same step that removes its last record.
 
-**Only if memory becomes the problem:** packed blocks (39 bytes) lose keys when keys
-return. A stored hash helps long keys at the price of rare wrong answers; a collision
-compares the ranks of two keys, which the maintainer ruled out ("Ranks are not comparable
-between keys!"), so any width needs an exception (about 3 in `10^22` per day for an ideal
-128-bit hash at one billion keys and 1,000/s).
+![What the record queue does when a departed key returns.](rank-forgotten.svg)
 
-## What goes wrong today
+The maintainer ruled: "from the consumer's perspective, and this is all consumers of a given queue,
+the ranks for a given key should be strictly monotonically increasing". Under that ruling:
 
-While a key is live (commit `a12b13c`), lower ranks take the stale path and equal ranks
-are refused. Once an acked or nacked record leaves with no deferred newer version
-waiting, its rank vanishes even while other keys stay queued, so late lower or equal
-ranks enter.
+- A nacked record counts as handed out. To replay it while its key is remembered, publish it at a
+  higher rank ([decision 0038][d0038] covers replay).
+- A record that was neither acked nor nacked can be handed out again at its own rank, because it is
+  not a new version.
 
-On 2026-12-31 the maintainer ruled that "from the consumer's perspective, and this is all
-consumers of a given queue, the ranks for a given key should be strictly monotonically
-increasing", matching live publish behaviour after a key leaves; nacked records count,
-and unsettled redeliveries stay allowed ("Strictly increasing then applies to each new
-version of a key. Handing back the same unfinished record isn't a new version.").
-Replaying a nacked payload (Decision 0038) needs a higher rank while remembered. The live
-queue still determines order, `new_key` vs `superseded`, length, and membership. Simple
-first, tighter later was noted (not a ruling); a limit setting keeps storage private.
+The [Pachinko specification][pachinko-spec] has the same gap (**read in source**). T101 asks the
+maintainer whether to close it and, if so, how.
 
-## How far back, for how much memory
+## Keeping every key is safe only while all the keys fit in memory
 
-Bounded options count events, giving identical answers for identical events. The
-maintainer's goal (seconds or minutes at least, days if possible) sizes `N` as a planning
-estimate, never a clock promise.
+Before you rely on it, estimate how many different keys will leave between restarts.
 
-Requested heap bytes per key promised at 1M keys (rising order), extrapolated to 1 GB at
-16 B (fill time at first-time keys/s; reach at different keys leaving/s):
+![One map reaches 1 GB of requested heap in about 52 minutes to 14.5 days in these examples.](time-to-fill.svg)
 
-| Layout | 16 B | 64 B | 1,024 B | 1 GB holds | Reaches back at 10 a second | Reaches back at 1,000 a second |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Remember every key (`BTreeMap`) | 80 | 128 | 1,088 | 12.6M | ~14.5 days (fills) | ~3.5 hours (fills) |
-| Two maps (peak) | 159 | 255 | 2,175 | 6.3M | ~7.3 days | ~1.7 hours |
-| Oldest first — plainest | 145 | 193 | 1,153 | 6.9M | ~8.0 days | ~1.9 hours |
-| Oldest first — linked | 107 | 155 | 1,115 | 9.4M | ~10.9 days | ~2.6 hours |
-| Oldest first — compact | 56 | 104 | 1,064 | 17.7M | ~20.5 days | ~4.9 hours |
-| Packed blocks, 10 closed (plain) | 39 | 97 | 1,249 | 25.7M | — | — |
-| Packed blocks, 10 closed (128-bit) | 30 | 30 | 30 | 33.0M | — | — |
+The chart assumes a steady rate of keys that never left before, added in sorted order. In random
+order, the map took less heap (**measured**). Section 4 of [`benchmark.md`][benchmark] has the times
+for 4 GB and 16 GB.
 
-Compact 1 GB figures are linear estimates; packed-block reach is omitted (returning keys
-shrink it). Other sizes, random order, latency, and `HashMap` churn:
-[`benchmark.md`](./benchmark.md).
+## A limit weakens the promise, so it needs the maintainer's agreement
 
-## What happens beyond `N`
+Fixed memory cannot hold exact ranks for an unlimited number of keys. This follows by counting,
+whatever the layout. Anyone who adds a limit must therefore say what the queue still promises, and
+what can happen to a forgotten key.
 
-Sameness, unlimited keys, and limited memory cannot all hold. Beyond `N`, a lower or
-equal rank can enter silently if forgotten with no live record: nobody is told, publish
-answers as a new key, and later publishes are judged against it.
+For example, suppose that a key left at rank 5 and was forgotten. A publish at rank 3 is now
+accepted. When that record leaves, the memory holds rank 3, although rank 5 was handed out before.
 
-Ruled out:
+Two rulings narrow the choice:
 
-- **Cross-key rank comparisons** ("Ranks are not comparable between keys!"): floors,
-  windows, shared slots, sketches, short fingerprints.
-- **Wall clock for correctness** ("we should avoid using the wall clock for anything that
-  concerns correctness"): timestamp refusals and, under our wider reading (not the
-  maintainer's words), elapsed-time forgetting.
-- **Presence-only filters:** cannot distinguish higher, equal, or lower ranks.
+- **"Ranks are not comparable between keys!"** So the queue cannot use one lowest rank for all keys,
+  and two keys cannot share one stored rank.
+- **"we should avoid using the wall clock for anything that concerns correctness"**. So the queue
+  cannot refuse a publish by its timestamp. The researchers also took this to exclude "forget after
+  an hour", but the maintainer did not say that.
 
-## The options
+The researchers therefore looked only at limits on the number of keys or bytes. Four points are easy
+to miss:
 
-Judged by publish differences vs never forgetting on the same past (lower/equal admitted,
-or good refused).
+- One hold can end with more than `N` keys leaving. Some of them are then forgotten at once.
+- A limit on keys limits bytes only if the length of a key is limited too.
+- A limit in bytes must allow for the peak, which can be higher than the normal size.
+- A memory inside the queue is empty after a restart, unless something restores it. This is also
+  true of the map that keeps every key.
 
-| Option | How far back it matches | Beyond that | Main cost |
+The maintainer's goal for late versions was "At min seconds/minutes. Ideally we would also handle
+days or more". It helps to choose `N`, and it is not a promise about time.
+
+## Only the oldest-first layouts remember exactly the last `N` keys
+
+| Layout | How it works | What it remembers | Main drawback |
 | --- | --- | --- | --- |
-| **Do nothing** | Live records only. | Late lower or equal ranks enter after leaving. | Zero bytes in queue. |
-| **Remember every key** | Forever (atomic store, live checked first). | Never differs; grows forever on unique keys. | Unbounded memory. |
-| **Oldest first** | Exact last `N` different keys. | Old ranks can enter; no good records refused. | 56–145 bytes (16-byte key); no whole-map drop. |
-| **Two maps** | At least `N` (up to twice `N`). | Same as oldest first. | 159 B/key at peak (16 B); 34–44 ms standalone pause (1M 32-byte keys). |
-| **Blocks** | Full `N` only if keys never return; down to one block. | Same as oldest first. | Ten closed maps; scans every map. |
-| **Packed blocks** | Full `N` only if keys never return. | Same as oldest first. | 1.5–2.1 ms pack (100k); see table above. |
-| **Stored hash** | Store reach minus collisions (ideal hash, independent keys; small daily chance ≈ new keys/day × keys remembered / `2^bits`; one billion keys remembered, 1,000 new keys/s: ~0.5% 64-bit, ~1 in `10^12` 96-bit, ~3 in `10^22` 128-bit). | Old ranks can enter beyond reach; collisions (no signal in ordinary queue answers) can refuse or shed good records, or let lower ones in. | 30 B packed or 40 B compact (128-bit), seeded hash, ruling 6 exception. |
-| **Caller retires keys** | Until retired. | Missed retires leak; early ones can let old ranks in. | Retire call and safety cap. |
-| **Guard outside** | Live; forever if consumers guard. | Queue hands out old ranks; consumers check and apply in one step. | Zero queue bytes; state in consumers. |
+| Every key | One sorted map from key to rank | Every key that has left | It grows without a limit |
+| Two maps | Keys go into the current map. At `N` keys it becomes the previous map, and the older map is freed. Lookups check the current map first | At least the last `N` keys, and up to `2N` | The queue stops while a whole map is freed |
+| Oldest first, plainest | One map sorted by key, and one by order of leaving | Exactly the last `N` keys | Two entries for each key take more heap than in the next two layouts |
+| Oldest first, linked | One map sorted by key, and arrays that chain the keys in order of leaving | Exactly the last `N` keys | It needs more code than the plainest layout |
+| Oldest first, compact | The same chain, with a hash index in place of the sorted map | Exactly the last `N` keys | It needs the most code, and some sets of keys can make lookups slow |
+| Packed blocks | Keys collect in an open map. A full map is packed into a sorted block, and the oldest block is freed | The last `N` keys if no key returns. Otherwise it can be as few as one block holds | A key that returns can take up space in several blocks |
 
-LRU, clock, and S3-FIFO forget by use, not leaving order, so cannot promise exact last
-`N` (not measured).
+When a key leaves again, the oldest-first layouts count it from its latest departure.
 
-**`record-queue` and `record-queue-py`:** Pure Rust, no effects or unsafe code;
-`HashMap`, `HashSet`, `RandomState`, and `rand` are forbidden. `BTreeMap` options keep
-history outside `records` (length/membership live-only). `record-queue-py.allium`
-specifies `on_shed` on `stale`, not `EqualRank` (`_queue.py` at `a12b13c` lacks it). A
-drained `RecordQueue` keeps an 808 B empty node (81 MB over 100k queues).
+## The layouts took 30 to 159 bytes for each 16-byte key
 
-**`libpachinko` (100,000 pockets):** One shared limit, not 100,000 separate ones (a busy
-pocket can shorten quiet ones). Remembering every key (32 B keys, 33 B prefix): 1
-key/pocket is 13 MB shared vs 42 MB separate; 10 is 129 vs 71 B/key; 100 is 129 vs 98
-(compact IDs are an option). Linked limit (1 key/pocket): 17 MB shared vs 54 MB separate;
-plainest was not run with pockets. `docs/specs/pachinko.allium` reclaims `Discard`s then
-`DeadLetter`s without placing remembered ranks.
+![Requested heap for five rank-memory layouts.](memory-per-key.svg)
 
-**Restarts:** Every in-queue option starts empty after restart, so an old rank from
-before can enter silently; an outside guard still protects if it keeps its state across
-the restart. A later write-ahead log restores records and history together; closed blocks
-can be saved once.
+The two columns of bytes were **measured** with room for one million keys, added in sorted order.
+The other columns are **estimated** from the figures for 16-byte keys.
 
-## What others do
+| Layout | 16-byte key | 1,024-byte key | Keys in 1 GB | Reach at 10 keys a second | Reach at 1,000 keys a second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Every key | 80 B | 1,088 B | 12.6M | 14.5 days | 3.5 hours |
+| Two maps, at peak | 159 B | 2,175 B | 6.3M | 7.3 days | 1.7 hours |
+| Oldest first, plainest | 145 B | 1,153 B | 6.9M | 8.0 days | 1.9 hours |
+| Oldest first, linked | 107 B | 1,115 B | 9.4M | 10.9 days | 2.6 hours |
+| Oldest first, compact | 56 B | 1,064 B | 17.7M | 20.5 days | 4.9 hours |
+| Ten packed blocks, at peak | 39 B | 1,249 B | 25.7M | — | — |
+| Ten packed blocks with 128-bit hashes, at peak | 30 B | 30 B | 33.0M | — | — |
 
-Kafka, Elasticsearch, NATS JetStream, and SQS FIFO expire what they remember by elapsed
-time, which our wider reading of the clock ruling excludes. Cassandra TWCS and RocksDB
-FIFO free closed files whole; etcd reports its compaction boundary on cancelled watches.
-Sources: [`prior-art.md`](./prior-art.md).
+**Reach** is how far back the memory goes when different keys leave at that steady rate. The map
+that keeps every key needs more than 1 GB after that time. For two maps it is the least that is
+guaranteed, and the memory can go back up to twice as far. Packed blocks have no figure, because
+their reach shrinks when keys return.
 
-## Decisions and open uncertainty
+## The researchers would start with the plainest oldest-first layout
 
-**Decisions for the maintainer, in order of weight:**
+This is the researchers' view and not a decision. The plainest layout needs the least code of the
+three that remember exactly the last `N` keys. A tighter one can replace it later without changing
+any answer, when `N` keys no longer fit in the memory available.
 
-1. Step 1 alone for the MVP, or steps 1 and 2? Always on, or chosen per queue? (Our view:
-   always on — a promise off by default protects nobody; from step 1, a publish equal to
-   the live or remembered rank gets `EqualRank`.)
-2. Limit (`N`): count or bytes, size, default? (Report keys held and forgotten, for
-   information only.)
-3. `libpachinko`: one shared limit, and where remembered ranks sit during reclamation?
-4. Later: may a stored hash replace long keys? (A collision compares ranks of two keys,
-   which the maintainer ruled out, so any width needs an exception; 128-bit odds above.)
+The tests also gave four layouts about the same peak heap for ranks: 256 KiB with 16-byte keys and
+1 MiB with 256-byte keys. The table shows how many of the lower and equal ranks got in for keys that
+had left. A smaller share is better (**measured**, section 6 of [`benchmark.md`][benchmark]).
 
-**Facts that would change the answer:** new keys/s, how late records arrive, and whether
-a 34 ms+ standstill matters. If keys do not return and arrive in rising order, short keys
-favour two maps on average reach; long keys favour oldest first, then a stored hash.
+| Generated traffic | Two maps | Plainest | Linked | Compact |
+| --- | ---: | ---: | ---: | ---: |
+| 16-byte keys, set to never return | 29.49% | 38.59% | 34.51% | 15.47% |
+| 16-byte keys, set to return 80% of the time | 2.43% | 4.02% | 3.43% | 0.43% |
+| 256-byte keys, set to never return | 30.35% | 27.72% | 25.11% | 21.49% |
+| 256-byte keys, set to return 80% of the time | 2.89% | 1.79% | 1.57% | 1.04% |
 
-**Still uncertain:** every stream was invented, nothing ran on real traffic, `libpachinko`
-was read, not run. Next step: memory vs different answers on real traffic.
+Use this table only to compare the layouts within a row. The percentages do not predict real
+traffic, because the delays were invented. With 16-byte keys, the linked layout had about 7% more
+heap than the target. No layout refused a good record.
 
-**Scope narrowed from ticket:** short table, prose, and `benchmark.md` (one restart note)
-keep this under 2,000 words; hash collision odds were estimated, false refusals not
-measured; benchmark uses `run_all.sh` in its own crate (no blocks-of-maps struct);
-BullMQ, Oban, River, and CRDT tombstones not surveyed.
+- **Plainest** removes one key at a time. Ending a hold still takes longer when more keys leave.
+- **Two maps** was the second choice. It needs less code, and it let in fewer old versions than the
+  plainest layout with 16-byte keys. The pause counted against it. When ending a hold of 1,000 keys
+  also freed a map of one million 16-byte keys, it took a median of 50.42 ms (**measured**).
+- **Linked** takes less heap than the plainest layout and let in fewer old versions in every test.
+  Some of the researchers preferred it to the compact layout, because it needs no hashing.
+- **Compact** let in the fewest old versions in every test. But the record queue may not use random
+  numbers, so its hashes are predictable, and some sets of keys can make lookups slow (**read in
+  source**, not timed). It also reserves about 40 MB at once for one million keys (**measured**).
+
+## Packed blocks can forget early, and stored hashes can mix up keys
+
+- **Packed blocks:** ten blocks of 100 keys each remembered only 383 to 448 different keys. In that
+  test, 100 busy keys were picked 80% of the time (**measured**).
+- **Stored hashes:** a 128-bit hash in place of the key takes the same space for any length of key.
+  But two keys with the same hash share one rank. In tests with forced collisions, good records were
+  turned away and old ones were let in (**measured**). Using hashes alone would need an exception to
+  the ruling on ranks of different keys. Assume an ideal hash, one billion remembered keys and 1,000
+  new ones a second. The chance that a new key collides with a remembered one in a day is then about
+  3 in `10^22` (**estimated**).
+
+Moving the work out of the queue does not keep the promise either. If callers say when to forget a
+key, an early call lets old versions in. If consumers check ranks themselves, the queue still hands
+out old versions.
+
+## One shared memory took less heap only when each pocket held few keys
+
+If Pachinko gets a rank memory, T101 asks whether pockets share it. The tests modelled 100,000
+pockets with 32-byte keys and maps that keep every key. The shared map adds a 33-byte pocket name to
+each key. The table shows the heap for the ranks alone (**measured**, section 8 of
+[`benchmark.md`][benchmark]).
+
+| Keys that left each pocket | One shared map | One map for each pocket |
+| ---: | ---: | ---: |
+| 1 | 12.86 MB | 42.40 MB |
+| 10 | 128.62 MB | 71.20 MB |
+| 100 | 1,286.19 MB | 976.80 MB |
+
+One shared limit would bound the memory for all ranks. But a busy pocket could then push out the
+ranks of a quiet one.
+
+## Several other systems forget after a fixed time
+
+Kafka, Elasticsearch, NATS JetStream and Amazon SQS FIFO forget by elapsed time (**read in
+source** or in the vendor's documents). The researchers' reading of the clock ruling excludes that
+here. [`prior-art.md`][prior] has the details, and the memory and clean-up problems that users
+reported.
+
+## Real traffic, Linux and Pachinko itself were never measured
+
+Before you choose `N`, measure how many different keys leave each second and how late old versions
+arrive. Multiply the two for a first estimate. Then check it against bursts, the largest hold and
+the memory available.
+
+- **The environment was narrow.** All traffic was generated, on one Mac. The Pachinko specification
+  was read, and its code was not run.
+- **Only some layouts ran with 100,000 pockets.** Two maps, the linked layout and packed blocks ran
+  with 1, 10 and 100 keys in each pocket. The plainest and compact layouts did not run at that
+  scale.
+- **Nobody measured how often stored hashes give a wrong answer.** Only the chance of a collision
+  was estimated.
+- **The pause may not matter to you.** If keys are short and a stop of about 50 ms is acceptable,
+  two maps may suit you better than the plainest layout. One run stopped for 102 ms.
+
+[benchmark]: ./benchmark.md
+[prior]: ./prior-art.md
+[d0038]: ../../../docs/decisions/0038-shed-listing-and-new-pocket-first.md
+[d0041]: ../../../docs/decisions/0041-record-queue-crate-and-python-bindings.md
+[t101]: ../../tickets/T101-pachinko-rank-memory-spec.md
+[t102]: ../../tickets/T102-record-queue-rank-memory.md
+[rq-spec]: ../../../crates/record-queue/specs/record-queue.allium
+[py-spec]: ../../../crates/record-queue-py/specs/record-queue-py.allium
+[pachinko-spec]: ../../../docs/specs/pachinko.allium

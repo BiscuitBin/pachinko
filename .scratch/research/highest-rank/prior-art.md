@@ -1,15 +1,18 @@
 # Prior art: remembering keys after they leave
 
-How comparable queues, databases, stream engines, and storage libraries retain per-key
-state after consumption or deletion, bound its memory, and fail at a limit. No surveyed
-system was installed or run, except Rust's own `HashMap`, which was measured (see
-[`benchmark.md`](./benchmark.md)). Every row comes from a primary document, source file,
-or official issue tracker opened whole-page on 2026-12-31.
+This page collects the external documents, source files, and issue reports behind the prior-art
+summary in [`README.md`](./README.md). It shows how comparable queues, databases, stream engines,
+and storage libraries retain per-key state after consumption or deletion, bound its memory, and
+fail at a limit. Start with the lessons table for the main takeaways, then use the primary-sources
+table to check exact versions, links, and line numbers.
 
-**Grades:** `second reader` = independently re-read from a separate fetch and upheld;
-`source read` = rests directly on source code; `one reader` = unchecked single fetch.
-Every row below holds `second reader`. Released behaviour, open proposals, and unconfirmed
-user reports are stated apart.
+No surveyed system was installed or run, except Rust's own `HashMap`, which was measured (see
+[`benchmark.md`](./benchmark.md)). Every row comes from a primary document, source file, or
+official issue tracker opened whole-page on 2026-12-31. In the Grade column, `second reader` means
+a second reader independently re-read a separate fetch and upheld the note, `source read` means
+the note rests directly on source code, and `one reader` means an unchecked single fetch. Every
+row below holds `second reader`, and released behaviour, open proposals, and unconfirmed user
+reports are stated apart.
 
 ## Lessons for retaining highest ranks
 
