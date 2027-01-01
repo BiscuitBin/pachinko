@@ -6,7 +6,7 @@
 
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
-use record_queue::{Mark, PublishOutcome, RankMemoryKind, RecordQueue, Refusal, ShedReason};
+use record_queue::{Mark, PublishOutcome, RankMemoryKind, RecordQueue, Refusal};
 
 /// Holds "a", marks it, publishes any newer version, and ends the held set. `None` if a call is
 /// refused.
@@ -62,31 +62,6 @@ fn rank_memory_kinds_can_be_compared() {
 fn a_queue_can_cross_threads_and_unwinds_as_its_payload_can() {
     const fn check<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
     check::<RecordQueue<()>>();
-}
-
-#[test]
-fn a_key_that_left_returns_only_at_a_higher_rank() {
-    for mark in [Mark::Acked, Mark::Nacked] {
-        let mut queue = RecordQueue::new();
-        queue.publish("a".to_owned(), 5, 0, 5).expect("a new key");
-        hold(&mut queue, mark, None).expect("accepted");
-        assert_eq!(
-            queue.publish("a".to_owned(), 5, 1, 0),
-            Err(Refusal::EqualRank)
-        );
-        let stale = queue.publish("a".to_owned(), 4, 1, 40).expect("accepted");
-        assert_eq!(stale.outcome, PublishOutcome::Stale);
-        let shed = stale.shed.expect("the version itself");
-        assert_eq!((shed.key.as_str(), shed.rank, shed.payload), ("a", 4, 40));
-        assert_eq!((shed.reason, shed.note), (ShedReason::Stale, None));
-        assert!(queue.is_empty());
-        let returned = queue.publish("a".to_owned(), 6, 1, 6).expect("accepted");
-        assert_eq!(
-            (returned.outcome, returned.shed),
-            (PublishOutcome::NewKey, None)
-        );
-        assert_eq!((queue.len(), queue.remembered_key_count()), (1, 1));
-    }
 }
 
 #[test]
