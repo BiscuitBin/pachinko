@@ -59,7 +59,15 @@ def test_a_queue_remembers_every_key_unless_told_otherwise(choice: dict[str, Any
     assert q.remembered_key_count == 1
 
 
-@pytest.mark.parametrize("rank_memory", ["every_key", "", 1, object(), rq.RankMemory])
+class Liar:
+    """Says that it is a `RankMemory`."""
+
+    @property
+    def __class__(self) -> Any:
+        return rq.RankMemory
+
+
+@pytest.mark.parametrize("rank_memory", ["every_key", "", 1, object(), rq.RankMemory, Liar()])
 def test_a_rank_memory_that_is_no_member_is_a_type_error(rank_memory: Any) -> None:
     with pytest.raises(TypeError, match="rank_memory must be"):
         rq.RecordQueue(rank_memory=rank_memory)

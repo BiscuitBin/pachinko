@@ -319,7 +319,7 @@ class RecordQueue[T]:
         """
         if on_shed is not None and not callable(on_shed):
             raise TypeError("on_shed must be callable or None")
-        if rank_memory is not None and not isinstance(rank_memory, RankMemory):
+        if rank_memory is not None and type(rank_memory) is not RankMemory:
             raise TypeError("rank_memory must be a RankMemory or None")
         self._native: _NativeQueue[T] = _NativeQueue(
             None if rank_memory is None else rank_memory.value
