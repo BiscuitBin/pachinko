@@ -2147,7 +2147,10 @@ surface Timekeeping {
 -- NeverRefusedForCapacity). Question 4, routing by worker pool or
 -- priority: pools and classes run as separate deployments (see
 -- Excludes); its "newly onboarded tenants first" is the subject of
--- question 6. So the two lines below are questions 2 and 6.
+-- question 6. Question 12 was added on 2026-12-31 when the record-queue
+-- specification gained per-key rank memory. So the three lines below
+-- are questions 2, 6 and 12.
 
 open question "Who reads the discard and dead-letter queues, and what can they do: an operator listing, a replay action back into the pocket, or a consumable stream under the lease model? The answer also fixes what an entry must carry; reason and nacked_by are kept on that assumption."
 open question "Should a newly created pocket be able to jump to the front of the queue, opt-in, for fast first service?"
+open question "Should Pachinko remember a key's rank after its record leaves, as the record-queue specification does; and if so, is that memory per deployment or per pocket, do remembered ranks survive in a pocket with no records (or a later rule removing the pocket), does a publish stale or refused only by a remembered rank touch its pocket, and when, if ever, may capacity reclamation remove remembered ranks?"
