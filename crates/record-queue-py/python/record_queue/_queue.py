@@ -251,6 +251,8 @@ class RecordQueue[T]:
 
         If `on_shed` is given, it is called with each shed version after the queue change commits.
         An `Exception` from it does not stop the later calls, and any other `BaseException` does.
+        When a stop ends a block or a loop, nobody may see that `on_shed` failed, so a callback
+        should record its own failures.
         Calling back into the queue from it is neither prevented nor supported, and nothing is
         promised.
         Raises `TypeError` if `on_shed` is neither `None` nor callable.

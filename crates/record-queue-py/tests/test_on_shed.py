@@ -222,3 +222,76 @@ def test_release_stop_skips_the_rest(kinds: list[type[BaseException]], notes: li
 
     assert held.release() == ended
     assert len(seen) == len(errors)
+
+
+def test_after_a_stop_later_calls_do_not_deliver_the_skipped_versions() -> None:
+    seen: list[rq.Shed[str]] = []
+    q, held, ended = three_deferred(scripted(seen, [Stop(), None, None]))
+
+    with pytest.raises(Stop):
+        held.release()
+    assert seen == [ended.superseded[0]]
+
+    # The next pull delivers nothing; the next publish and release deliver only their own sheds.
+    next_held = q.pull(limit=1)
+    assert seen == [ended.superseded[0]]
+
+    q.publish("a", rank=3, payload="a3")
+    a2 = rq.Shed("a", 2, "a2", rq.ShedReason.SUPERSEDED, None)
+    assert seen == [ended.superseded[0], a2]
+
+    q.publish("c", rank=3, payload="c3")
+    next_held.release()
+    c2 = rq.Shed("c", 2, "c2", rq.ShedReason.SUPERSEDED, None)
+    assert seen == [ended.superseded[0], a2, c2]
+
+
+@pytest.mark.parametrize("operation", ["publish", "release"])
+@pytest.mark.parametrize("handled_kind", [RuntimeError, Stop])
+def test_failing_on_shed_inside_except_sets_no_cause_and_adds_no_note(
+    operation: str, handled_kind: type[BaseException]
+) -> None:
+    error = ValueError("boom")
+    q: rq.RecordQueue[str] = rq.RecordQueue(on_shed=scripted([], [error]))
+    q.publish("a", rank=1, payload="a1")
+    held = q.pull() if operation == "release" else None
+    if held is not None:
+        q.publish("a", rank=2, payload="a2")
+
+    handled = handled_kind("outer")
+    with pytest.raises(rq.OnShedFailed) as exc_info:
+        try:
+            raise handled
+        except handled_kind:
+            if held is not None:
+                held.release()
+            else:
+                q.publish("a", rank=2, payload="a2")
+    expected = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    assert exc_info.value.failures == ((expected, error),)
+    assert exc_info.value.__cause__ is None
+    assert not hasattr(handled, "__notes__")
+
+
+def test_two_open_queues_call_only_their_own_on_shed() -> None:
+    first_seen: list[rq.Shed[str]] = []
+    second_seen: list[rq.Shed[str]] = []
+    first: rq.RecordQueue[str] = rq.RecordQueue(on_shed=first_seen.append)
+    second: rq.RecordQueue[str] = rq.RecordQueue(on_shed=second_seen.append)
+    for q in (first, second):
+        q.publish("a", rank=1, payload="a1")
+    first_held, second_held = first.pull(), second.pull()
+    for q in (first, second):
+        q.publish("a", rank=2, payload="a2")
+
+    # Each shedding call targets the queue that was not used last.
+    deferred = rq.Shed("a", 2, "a2", rq.ShedReason.SUPERSEDED, None)
+    held_v1 = rq.Shed("a", 1, "a1", rq.ShedReason.SUPERSEDED, None)
+    first.publish("a", rank=3, payload="a3")
+    assert first_seen == [deferred] and second_seen == []
+    second.publish("a", rank=3, payload="a3")
+    assert first_seen == [deferred] and second_seen == [deferred]
+    first_held.release()
+    assert first_seen == [deferred, held_v1] and second_seen == [deferred]
+    second_held.release()
+    assert first_seen == [deferred, held_v1] and second_seen == [deferred, held_v1]
