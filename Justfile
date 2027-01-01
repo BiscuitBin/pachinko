@@ -520,7 +520,8 @@ check-specs: _env
     if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
         fmt=github
     fi
-    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/
+    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
+        docs/specs/ crates/record-queue/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
     python -B scripts/check_specs.py

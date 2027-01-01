@@ -383,7 +383,10 @@ def check_specs(
 
 # Must match the two `alliumpy gate` calls in the Justfile's `check-specs` recipe.
 SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
-    (Path("docs") / "specs",),
+    (
+        Path("docs") / "specs",
+        Path("crates") / "record-queue" / "specs",
+    ),
     (
         Path("crates") / "record-queue" / "specs",
         Path("crates") / "record-queue-py" / "specs",
