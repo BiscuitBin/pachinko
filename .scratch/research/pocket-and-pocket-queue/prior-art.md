@@ -54,7 +54,7 @@ publish is never refused for capacity.
 | 3. Keep, move or park | Kafka gives a batch its new state when a lock times out, and not the reason (`core/src/main/java/kafka/server/share/SharePartition.java:3046-3056`) | TigerBeetle returns the reason of an eviction, but to a client (`CHANGELOG.md:323-326`) |
 | 5. Seeing a parked pocket | DataFusion "spent time chasing OOMs in the wrong place" until its errors named the largest users [8] | It is about errors, not about units that wait. The question stays open |
 | 7. No trait yet | DataFusion made its manager a trait when people wanted different policies [9] | NATS has two real stores behind one interface (`server/store.go:95`). No system settles it |
-| 9. One store, lent through the pocket to the record queue, for each publish and each hold end | Redis and TigerBeetle lend, and Iggy does in one check. Iggy's trouble with borrows is weak support: see above | DataFusion and Kafka keep handles |
+| 9. One store, lent through the pocket to the record queue, for each publish and each hold end (under review since 2027-01-01) | Redis and TigerBeetle lend, and Iggy does in one check. Iggy's trouble with borrows is weak support: see above | DataFusion and Kafka keep handles |
 
 Nothing was found that bears on questions 3b, 6 and 8. For question 4, Redis keeps an index beside the
 truth, as the pocket queue does, and has to keep it in step on each change (`src/db.c:2931-2953`).

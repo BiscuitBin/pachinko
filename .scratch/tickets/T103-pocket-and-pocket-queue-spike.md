@@ -436,7 +436,7 @@ report has it.
 | 6. New pocket first | There is room. Only recorded |
 | 7. The trait | None until there is a second store. Decision 0019 is to be amended |
 | 8. The name | `Board` |
-| 9. Remembered ranks | One store for the deployment, lent through the pocket to the record queue, for each publish and each hold end. It counts keys for each pocket, and never calls a pocket. Decision 0041 is to be amended |
+| 9. Remembered ranks, under review since 2027-01-01 | One store for the deployment, lent through the pocket to the record queue, for each publish and each hold end. It counts keys for each pocket, and never calls a pocket. Decision 0041 is to be amended |
 
 Deleting a pocket stays open on purpose, and the report proposes nothing.
 

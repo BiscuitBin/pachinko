@@ -7,7 +7,8 @@ ruled on 2027-01-01, what is still open, and what has to change.
 **Answer:** the design holds. A pocket works without knowing a lease, a consumer or a clock. Ten
 scenarios from the specification pass in a runnable Python sketch, and two draft specifications
 describe the result. The maintainer ruled on eight of the nine questions, and left the ninth, how to
-see a parked pocket, open until an answer is needed.
+see a parked pocket, open until an answer is needed. Ruling 9, on where remembered ranks live, is
+under review since 2027-01-01.
 
 Everything that was tried is on the branch `prototype/pocket-and-pocket-queue`, at commit `fa97847`.
 That branch is never merged. Two answers that were not chosen are only at its older commit `a04962d`:
@@ -19,7 +20,8 @@ the expiry count on the pocket, and a lease end that gives only a position.
 
 The **board** is the layer above the pockets, which the specification calls `Queue` today. It is the
 only part that calls the others, in one task and without a mutex ([decision 0019][d0019]). Any index
-in the pocket queue is worked out from the positions on the pockets.
+in the pocket queue is worked out from the positions on the pockets. The lent ranks are ruling 9,
+under review since 2027-01-01.
 
 ## The states of a pocket
 
@@ -60,7 +62,7 @@ All rulings are the maintainer's, of 2027-01-01. "Sketch" means that a run of
 | 6 | Is there room for new pockets first? | Yes, and the spike only records it | Sketch: one flag on the pocket and one more field in the index give the order of [decision 0038][d0038] |
 | 7 | Does `RecordQueue` sit behind a trait? | No trait until there is a second store | Rust check: a trait at the level of rules takes today's `RecordQueue` unchanged, and a separate store, so one can still be added later. The old trait of single steps does not fit (`E0609`, `E0616`) |
 | 8 | What is the outer queue called? | `Board`. This replaces the ruling of 2026-12-30 that "Queue" alone means the deployment's one queue | Known cost: newcomers may think of a task board |
-| 9 | Where do remembered ranks live? | In one store for the deployment. It is lent through the pocket to the record queue, for each publish and each hold end. It counts keys for each pocket from the first day, and never calls a pocket. This reverses part of the ruling of 2026-12-31, "built-in implementations only" | See the table below, and [prior art](prior-art.md) |
+| 9 | Where do remembered ranks live? | **Under review since 2027-01-01.** The ruling: in one store for the deployment. It is lent through the pocket to the record queue, for each publish and each hold end. It counts keys for each pocket from the first day, and never calls a pocket. This reverses part of the ruling of 2026-12-31, "built-in implementations only" | See the table below, and [prior art](prior-art.md) |
 
 Question 9 in Rust, against the bounds that `record-queue` has today:
 
@@ -68,7 +70,7 @@ Question 9 in Rust, against the bounds that `record-queue` has today:
 | --- | --- | --- |
 | a. Each record queue owns its ranks | Yes | Nothing. This is today's crate |
 | b. The board asks one store itself | Yes | Nothing, but each rank is kept twice and a rule of the record queue is repeated |
-| **c. One store, lent for each publish and each hold end (ruled)** | **Yes** | `publish` and `end` that take a memory, and a record queue with none of its own |
+| **c. One store, lent for each publish and each hold end (ruled, under review since 2027-01-01)** | **Yes** | `publish` and `end` that take a memory, and a record queue with none of its own |
 | c, but each record queue stores its view | No: `E0277` for `Rc` and `Arc`, `E0499` for `&mut` | It would need a mutex, which decision 0019 rules out, or weaker bounds, and then its owner cannot move between threads |
 
 Scenario 10 passes in a, b and c in Python, and the three agree in 300 random runs there. Rust runs only
@@ -130,7 +132,7 @@ makes necessary.
 | --- | --- | --- |
 | 6, 14, 35, 107-110, 186-211, every `Queue` and `queue:` (224, 501-540, 1967-2211) | `Queue` becomes `Board`. "Queue alone means the deployment's one queue" goes | Ruled, 8 |
 | 16, 18-20, 42-45 | Includes and Dependencies: import the two new modules | Follows |
-| 33-34, 2253, and its history 2242-2249 | Where ranks are kept is answered: one store for the deployment, lent for each call. Whether they outlast a removed pocket stays open. New text for the store: it counts keys for each pocket, and never calls a pocket | Ruled, 9 |
+| 33-34, 2253, and its history 2242-2249 | Where ranks are kept is answered: one store for the deployment, lent for each call. Whether they outlast a removed pocket stays open. New text for the store: it counts keys for each pocket, and never calls a pocket | Ruled, 9, under review since 2027-01-01 |
 | 111-115, 121-122 | States: `held` for `leased`; position while queued or held | Ruled, 2 |
 | 126-127 | "say the pocket order": the name pocket queue is now accepted | Ruled before the spike |
 | 156-158 | `PocketFate` gains `parked`, or the pocket's own is used. `Released` still answers only queued or idle | Ruled, 3 |
@@ -150,7 +152,7 @@ makes necessary.
 | 1513-1524 | The comment on an empty pocket names the count: same change | Follows, 1 |
 | 1545-1554 | Say that the pocket's part and the board's part of a lease end are one outcome. `record-queue.allium` 957-961 has an exception: if dropping an acked payload panics, the shed versions can be lost, and nacked ones would never become dead letters (against `EveryDropIsVisible`, 1992, and decision 0026). *Inference, not tried:* the board avoids this if a payload is plain bytes, because dropping them runs no code of a caller. Say so | Follows, 3 |
 | 1320-1325, 2155-2165 | Comments on a release, on parking and on a lapse: reread them with the new words. 2160 and 1461-1462 also change when new pockets go first (decision 0038) | Follows, 2 and 3 |
-| 1712-1730 | `RememberLeavingKey` and `RaiseRememberedRank` are rules of `record-queue.allium`, on the lent part of the store | Follows, 9 |
+| 1712-1730 | `RememberLeavingKey` and `RaiseRememberedRank` are rules of `record-queue.allium`, on the lent part of the store | Follows, 9, under review since 2027-01-01 |
 | 1822-1826, 1887-1891 | Stay with the board. 1890 reads `position != null` for the two states | Follows, 2 |
 | 1846-1851, 1860-1863 | "A pocket is held exactly while it has one active lease": the link that the pocket no longer knows | Follows, 2 |
 | 1865-1872 | `MarkedPocketHasNoExpiries`: about the lease's count | Follows, 1 |
@@ -170,7 +172,8 @@ Left for the follow-up to choose: the record rules and entities (276-341, 720-88
 
 `record-queue-py.allium`: nothing found that must change, if the Python package keeps its built-in memory.
 
-Ticket 1 takes the lines from ruling 9. Line 38 goes with the other renames, in ticket 2.
+Ticket 1 takes the lines from ruling 9, under review since 2027-01-01. Line 38 goes with the other
+renames, in ticket 2.
 
 ### `docs/project/terminology.md`
 
@@ -194,7 +197,7 @@ Ticket 1 takes the lines from ruling 9. Line 38 goes with the other renames, in 
 | 0019 | the drawing `0019/owner-task.svg`, 3 and 52 | Its description and a label name `PocketRecords` | Ruled, 7 |
 | 0026 | 35-37, 41-43, 64 | `queue.latest` is the board's | Follows, 8 |
 | 0041 | 17-19 | "the multi-pocket queue in `libpachinko`" is the board with its pockets | Follows, 8 |
-| 0041 | 51-59 | "configured with when it is created" and "built-in implementations only" give way to a lent memory. Memories written in Python stay rejected | Ruled, 9 |
+| 0041 | 51-59 | "configured with when it is created" and "built-in implementations only" give way to a lent memory. Memories written in Python stay rejected | Ruled, 9, under review since 2027-01-01 |
 
 Also: `docs/reference/testing.md` 83 says "a queued or leased pocket" (ruling 2).
 
@@ -217,7 +220,7 @@ to be pushed first, with the maintainer's yes.
 
 | # | Ticket | Depends on |
 | --- | --- | --- |
-| 1 | `record-queue` takes a lent rank memory: its specification, the crate and lines 51 to 59 of decision 0041 (ruling 9 only) | The pushed prototype branch: `prototype/pocket/rust-check/record-queue-open/` has a trial |
+| 1 | `record-queue` takes a lent rank memory: its specification, the crate and lines 51 to 59 of decision 0041 (ruling 9 only, under review since 2027-01-01) | The pushed prototype branch: `prototype/pocket/rust-check/record-queue-open/` has a trial |
 | 2 | The pocket, the pocket queue and the board, in one step: the specifications, the other decisions, the handbook pages, the drawings and the specification check, as listed above. It first settles two open questions: one call for a publish that places its pocket, and a call that does not fit a pocket's state | 1, and the pushed prototype branch: `docs/specs/pocket.allium` and `docs/specs/pocket-queue.allium` |
 | 3 | The pocket in Rust, in `crates/libpachinko`. Its place is right even if dropping a payload panics. Its tests for the state table are written by hand, because the checker lists none | 1 and 2 |
 | 4 | The pocket queue in Rust, in `crates/libpachinko`, with the test that its index matches the pockets | 3 |
