@@ -1,0 +1,96 @@
+-- allium: 3
+--
+-- PocketQueue — the order of the pockets
+--
+-- DRAFT. It describes the state that the maintainer ruled on 2027-01-01.
+-- docs/specs/pachinko.allium still describes the state before those
+-- rulings and governs until a follow-up changes both together.
+--
+-- Scope
+--   One job: to say which pocket is next. The pocket queue knows no
+--   lease, no consumer and no clock.
+--
+-- Includes
+--   The order of the queued pockets, and the answer when none is queued.
+--
+-- Excludes
+--   - What a pocket is and how it gets its position:
+--     docs/specs/pocket.allium.
+--   - The claim of a pocket. The board asks for the next pocket and then
+--     pulls from it, as one outcome: docs/specs/pachinko.allium.
+--   - How fast an answer is: decision 0023.
+--   - New pockets first: open question 6 of docs/specs/pachinko.allium.
+--     Until it is ruled, only the position orders pockets.
+--
+-- Dependencies
+--   docs/specs/pocket.allium (imported as pockets).
+--
+-- Vocabulary
+--   docs/specs/pocket.allium defines pocket, board, position, queued and
+--   held.
+--   Pocket queue: the order of the queued pockets, smallest position
+--     first. Not the record queue, which orders the records of one
+--     pocket. Decided by the maintainer on 2027-01-01.
+
+use "./pocket.allium" as pockets
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+-- The pocket queue stores nothing of its own here. Only queued pockets
+-- are in it: a held pocket keeps its position and is not in the order
+-- until its hold ends, and an idle or a parked pocket has no position.
+-- The position on the pocket is the truth. Decided by the maintainer on
+-- 2027-01-01.
+--
+-- min_by is a black box: the element with the smallest key. No two
+-- pockets have the same position (UniquePocketPosition), so there is one
+-- such pocket. Asking changes nothing.
+
+rule NextPocket {
+    when: AskNextPocket()
+    let waiting = pockets/Pockets where is_queued
+    requires: waiting.count > 0
+    let front = min_by(waiting, p => p.position)
+    ensures: NextPocketIs(pocket: front)
+}
+
+rule NoPocketWaits {
+    when: AskNextPocket()
+    let waiting = pockets/Pockets where is_queued
+    requires: waiting.count = 0
+    ensures: NoNextPocket()
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Follows from NumbersRise in docs/specs/pocket.allium. It covers held
+-- pockets too, because one that keeps its place comes back to it.
+invariant UniquePocketPosition {
+    for a in pockets/Pockets:
+        for b in pockets/Pockets:
+            a != b and a.position != null and b.position != null
+                implies a.position != b.position
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface PocketOrder {
+    provides:
+        AskNextPocket()
+
+    @guarantee IndexMatchesPositions
+        -- An implementation may keep an index of the order. It then holds
+        -- each queued pocket once, at the position on that pocket, and no
+        -- other pocket. A test compares the index with the pockets.
+        -- Decided by the maintainer on 2027-01-01.
+
+    @guarantee KeptPlacesKeepTheOrder
+        -- When the holds of two pockets end and both keep their place,
+        -- the order of the two is the same whichever hold ends first
+        -- (decision 0023).
+}

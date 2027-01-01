@@ -1,0 +1,409 @@
+-- allium: 3
+--
+-- Pocket — one pocket: a key, a place in line and a record queue
+--
+-- DRAFT. It describes the state that the maintainer ruled on 2027-01-01.
+-- docs/specs/pachinko.allium still describes the state before those
+-- rulings and governs until a follow-up changes both together. A choice
+-- marked "proposed" here is not a ruling.
+--
+-- Scope
+--   What one pocket does when the board calls it: take a publish, hand
+--   out records, mark them, end its hold, and stand in line, idle or
+--   park.
+--   It knows no lease, no consumer and no clock.
+--
+-- Includes
+--   Pocket; making a pocket; publish, and the revival that follows one;
+--   pull, ack and nack; the one call that ends a hold and says where the
+--   pocket stands afterwards; what the board promises a pocket.
+--
+-- Excludes
+--   - Every rule about records: the record queue's specification, which
+--     this module imports and does not repeat.
+--   - The order of the pockets: docs/specs/pocket-queue.allium.
+--   - What stays with the board, in docs/specs/pachinko.allium: the
+--     counter that numbers pockets and records, one pocket for each key,
+--     positions below the next number, the check of a record name and of
+--     the range of a rank, the answer "created", when a pocket parks, and
+--     what is done with the versions that a pocket sheds.
+--   - The store of remembered ranks. It is the board's. So is its count
+--     of keys for each pocket, and the rule that it never calls a pocket.
+--   - New pockets first: open question 6 of docs/specs/pachinko.allium.
+--
+-- Dependencies
+--   crates/record-queue/specs/record-queue.allium (imported as core).
+--   That module has to follow the ruling on lent ranks before both files
+--   can be true: see "Lent ranks" below.
+--
+-- Vocabulary
+--   core defines the words about records, marks and held sets.
+--   Board: the layer above the pockets, and the only caller of one.
+--     Decided by the maintainer on 2027-01-01.
+--   Key: what names a pocket. Never name. A record has a key too, so a
+--     call on a pocket calls that one record_key.
+--   Position: a pocket's place in line, smallest first. The board gives
+--     it. It is not the position of a record, which core keeps.
+--   Hold: the time between the pull that hands out a pocket's first
+--     records and the end of that hold. It is core's open held set.
+--   In line: queued or held. A held pocket keeps its place.
+--   Queued, held, idle, parked: a pocket's states, in the table below.
+--     docs/specs/pachinko.allium has another word for held today.
+--     Decided by the maintainer on 2027-01-01.
+--   Lent: given for one call, and not kept after it.
+--
+-- States
+--   Only parked is stored. The others are worked out from the record
+--   queue. Decided by the maintainer on 2027-01-01.
+--
+--   state  | parked | hold open | records     | position
+--   queued | no     | no        | one or more | yes
+--   held   | no     | yes       | one or more | yes
+--   idle   | no     | no        | none        | none
+--   parked | yes    | no        | any number  | none
+--
+--   from   | call                       | to
+--   queued | Pull                       | held
+--   held   | EndHold: keep or move      | queued, or idle with no record left
+--   held   | EndHold: park              | parked
+--   idle   | Publish, then Revive       | queued
+--   parked | Publish, then Revive       | queued
+--
+--   No other call changes the state. There is no status field, so the
+--   checker has no transitions to read: `allium plan` lists no test for
+--   this table, and those tests have to be written by hand.
+--
+-- Lent ranks
+--   One store remembers the ranks of the whole deployment, and a pocket
+--   is lent its own part for each call that needs it. Decided by the
+--   maintainer on 2027-01-01.
+--   This module uses core's rules as they are. One record queue belongs
+--   to one pocket (OneRecordQueuePerPocket), so core's RememberedRank for
+--   that record queue describes the pocket's part of the store.
+--   What core says about who keeps the memory does not fit the ruling
+--   yet. In record-queue.allium at commit 50fb6b3: lines 45 to 49, 111,
+--   183, 202 to 206, 307 to 309, 885 and 888 to 893.
+
+use "../../crates/record-queue/specs/record-queue.allium" as core
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+-- What the board says of a pocket whose hold it ends: keep the place that
+-- it has, move to a position given with the call, or park. Decided by the
+-- maintainer on 2027-01-01.
+enum Place { keep | move | park }
+
+-- What the pocket answers: what became of it.
+enum PocketFate { queued | idle | parked }
+
+------------------------------------------------------------
+-- Contracts
+------------------------------------------------------------
+
+-- What a pocket relies on and cannot check by itself. Allium has no form
+-- for these rules about a caller, so they are prose.
+contract BoardPromises {
+    @invariant NumbersRise
+        -- Every arrival and every position comes from one counter, and is
+        -- above every number that a pocket or a record of the deployment
+        -- has used. A number that was offered and not used may be offered
+        -- again.
+
+    @invariant OwnRanksEveryCall
+        -- The ranks lent with Publish and EndHold are those of this
+        -- pocket and of no other, and what one call remembers, the next
+        -- call finds. Decided by the maintainer on 2027-01-01.
+
+    @invariant FirstRecordWithPocket
+        -- MakePocket and the Publish that gives the pocket its first
+        -- record are one outcome. The pocket's position comes first and
+        -- the record's arrival after it.
+
+    @invariant RevivedByItsPublish
+        -- When a Publish to an idle or a parked pocket adds or raises a
+        -- record (core's outcome new_key or superseded), the board calls
+        -- Revive, and both calls are one outcome. The record's arrival, if
+        -- it used one, comes before the pocket's position. After a stale
+        -- or a refused publish the board does not call Revive.
+
+    @invariant CallsFitTheState
+        -- The board pulls only from a queued or a held pocket, and acks,
+        -- nacks and ends a hold only on a held one. With move it gives a
+        -- position. An open question asks what a pocket does otherwise.
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- position is the truth about a pocket's place. Any index of it is worked
+-- out from it. Decided by the maintainer on 2027-01-01.
+entity Pocket {
+    key: String
+    record_queue: core/RecordQueue
+    position: Integer?
+    -- Stored, because a pocket can park with no records, and would then
+    -- look idle.
+    parked: Boolean
+
+    is_held: record_queue.open_held_sets.count > 0
+    is_queued: not parked and not is_held and record_queue.records.count > 0
+    is_idle: not parked and record_queue.records.count = 0
+    -- The records that the end of the hold removes: acked or nacked, with
+    -- no newer version deferred behind them.
+    ending_records: record_queue.held_records where mark != core/Mark.unsettled and deferred_position = null
+
+    invariant InLineHasPosition {
+        is_queued or is_held implies position != null
+    }
+
+    invariant OnlyInLineHasPosition {
+        position != null implies is_queued or is_held
+    }
+
+    invariant ParkedHasNoHold {
+        parked implies not is_held
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+-- A call that reaches core is one outcome with everything that core's
+-- rules do in answer to it. core's answers are the pocket's answers, its
+-- refusals included: a refused call changes nothing.
+
+-- Make -----------------------------------------------------
+-- Proposed: the board hands in an empty record queue. If this rule
+-- created it, the pocket would need a stored state for the time until
+-- core answers.
+--
+-- The new pocket has a position and no record until its first Publish,
+-- which is part of the same outcome (FirstRecordWithPocket).
+rule MakePocket {
+    when: MakePocket(key, position, record_queue)
+    requires: record_queue.records.count = 0
+    requires: not exists Pocket{record_queue: record_queue}
+    ensures: Pocket.created(
+        key: key,
+        record_queue: record_queue,
+        position: position,
+        parked: false
+    )
+}
+
+-- Publish --------------------------------------------------
+-- core judges the publish by the key's record or, when it has none, by
+-- its remembered rank, and answers Published or Refused. A publish never
+-- moves a pocket that is in line.
+
+rule PublishToPocket {
+    when: Publish(pocket, record_key, rank, arrival, payload)
+    ensures: core/Publish(
+        queue: pocket.record_queue,
+        key: record_key,
+        rank: rank,
+        arrival: arrival,
+        payload: payload
+    )
+}
+
+-- Revive is a call of its own because the position comes after the
+-- record's arrival, and core says only in its answer whether the record
+-- used that arrival. Between the two calls an idle pocket has a record
+-- and no position, so the invariants hold after the whole outcome
+-- (RevivedByItsPublish). Proposed; an open question asks about it.
+rule RevivePocket {
+    when: Revive(pocket, position)
+    requires: pocket.position = null
+    requires: pocket.record_queue.records.count > 0
+    ensures: pocket.position = position
+    ensures: pocket.parked = false
+}
+
+-- Pull -----------------------------------------------------
+-- The first pull opens the hold, and a later one adds to it. A pull
+-- leaves the position alone. A limit below 1 hands out nothing, and opens
+-- no hold.
+
+rule PullOpensHold {
+    when: Pull(pocket, limit)
+    requires: pocket.is_queued
+    ensures: core/Pull(queue: pocket.record_queue, limit: limit)
+}
+
+rule PullAddsToHold {
+    when: Pull(pocket, limit)
+    requires: pocket.is_held
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/PullMore(
+        queue: pocket.record_queue,
+        held_set: held_set,
+        limit: limit
+    )
+}
+
+-- Ack and nack ---------------------------------------------
+-- A marked record stays held until the hold ends. The pocket passes the
+-- note of a nack on and never reads it. core gives it back with the shed
+-- version when the hold ends.
+
+rule AckHeldRecord {
+    when: Ack(pocket, record_key)
+    requires: pocket.is_held
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/Ack(
+        queue: pocket.record_queue,
+        held_set: held_set,
+        key: record_key
+    )
+}
+
+rule NackHeldRecord {
+    when: Nack(pocket, record_key, note?)
+    requires: pocket.is_held
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/Nack(
+        queue: pocket.record_queue,
+        held_set: held_set,
+        key: record_key,
+        note: note
+    )
+}
+
+-- Hold end -------------------------------------------------
+-- One call ends the hold and places the pocket. Decided by the maintainer
+-- on 2027-01-01. It is one outcome: what becomes of each held record, the
+-- versions shed, the ranks remembered, the position and the fate. The
+-- answer has two parts, core's Ended with the shed versions, and
+-- HoldEnded with the fate.
+--
+-- Four rules with disjoint guards:
+--
+--   the board says | records left | position      | fate
+--   keep           | yes          | unchanged     | queued
+--   move           | yes          | the one given | queued
+--   keep or move   | no           | none          | idle
+--   park           | either       | none          | parked
+--
+-- "Records left" is judged before the hold ends: the pocket has more
+-- records than the end removes. In the third row the position given with
+-- move is not used, and the fate tells the board so.
+
+rule EndHoldKeepsPlace {
+    when: EndHold(pocket, place, _?)
+    requires: pocket.is_held
+    requires: place = Place.keep
+    requires: pocket.record_queue.records.count > pocket.ending_records.count
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.queued)
+}
+
+rule EndHoldMovesPocket {
+    when: EndHold(pocket, place, position?)
+    requires: pocket.is_held
+    requires: place = Place.move
+    requires: position != null
+    requires: pocket.record_queue.records.count > pocket.ending_records.count
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: pocket.position = position
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.queued)
+}
+
+rule EndHoldIdlesEmptyPocket {
+    when: EndHold(pocket, place, _?)
+    requires: pocket.is_held
+    requires: place != Place.park
+    requires: pocket.record_queue.records.count = pocket.ending_records.count
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: pocket.position = null
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.idle)
+}
+
+rule EndHoldParksPocket {
+    when: EndHold(pocket, place, _?)
+    requires: pocket.is_held
+    requires: place = Place.park
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: pocket.parked = true
+    ensures: pocket.position = null
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.parked)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant OneRecordQueuePerPocket {
+    for a in Pockets:
+        for b in Pockets:
+            a != b implies a.record_queue != b.record_queue
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface PocketCreation {
+    provides:
+        MakePocket(key, position, record_queue)
+}
+
+-- Between the board and one pocket. core/RankMemory is what the board
+-- lends with Publish and with EndHold.
+surface PocketAccess {
+    context pocket: Pocket
+
+    contracts:
+        demands BoardPromises
+        demands core/RankMemory
+
+    exposes:
+        pocket.key
+        pocket.position
+        pocket.parked
+        pocket.is_queued
+        pocket.is_held
+        pocket.is_idle
+
+    provides:
+        Publish(pocket, record_key, rank, arrival, payload)
+        Revive(pocket, position)
+        Pull(pocket, limit)
+        Ack(pocket, record_key)
+        Nack(pocket, record_key, note?)
+        EndHold(pocket, place, position?)
+
+    @guarantee MovesOnlyWhenTold
+        -- A pocket stands only at a position that the board gave it, and
+        -- changes it only in MakePocket, Revive and EndHold.
+
+    @guarantee HoldEndsWhole
+        -- EndHold does all of its outcome or none of it. The board's own
+        -- part of that outcome is in docs/specs/pachinko.allium.
+
+    @guarantee NothingLentIsKept
+        -- After a call a pocket has no way left to reach the ranks that
+        -- it was lent. Decided by the maintainer on 2027-01-01.
+
+    @guarantee NoEffects
+        -- A pocket is deterministic. It reads nothing but its own state
+        -- and what a call gives it.
+}
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+-- Seeing a parked pocket: the maintainer left it open on 2027-01-01 until
+-- an answer is needed. Deleting a pocket: open on purpose, 2027-01-01.
+
+open question "Should a publish also place the pocket that it revives, in the same call? The pocket would be offered a number and answer how many it used."
+open question "What does a pocket do with a call that does not fit its state, such as a pull from an idle or a parked pocket, or the end of a hold that is not open: refuse it, or treat it as a fault of the caller?"
+open question "How would someone see a parked pocket?"
+open question "How, if at all, is a pocket deleted?"
