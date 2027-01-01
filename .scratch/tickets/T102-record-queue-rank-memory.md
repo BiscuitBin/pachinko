@@ -1,7 +1,7 @@
 ---
 id: T102
 title: "Implement per-key rank memory in record-queue and record-queue-py"
-status: todo
+status: done
 depends_on: []
 parallel_with: [T101]
 branch: ticket/t102-record-queue-rank-memory
@@ -259,3 +259,111 @@ One checkpoint after `just check` is green and before asking to push, following
 ## Verification
 
 `just test`, `just public-api`, `just effects`, `just py-lint && just py-typecheck && just py-test`, then `just check`.
+
+## Hand-back notes
+
+Quoted outputs are from commit `c28779d`, which merges `main` at `3bcceee`, unless a line names
+another commit. The last change to code, tests and docs is `64e918e`. The commit after the merge
+changes only this ticket.
+
+- **Baseline:** `just check` at `63fdf2f`, before any edit: "All checks passed and the worktree is
+  unchanged."; "230 passed" in the Python tests.
+- **Implementation summary:**
+  - `record-queue`: the new `rank_memory.rs` has the private trait `RankMemory`, its one
+    implementation `RememberEveryKey` and the public `RankMemoryKind`. A queue owns its memory as a
+    `Box<dyn RankMemory>`, so `RecordQueue` has no new type parameter, and a clone copies it.
+  - `publish` judges a rank against the newest stored version, or else against the remembered rank.
+    `end` remembers the rank of each key that leaves, before any consumed payload is dropped. A panic
+    in such a drop therefore loses no remembered rank.
+  - `record-queue-py`: `rank_memory=` and `remembered_key_count`, as the ticket says. The choice
+    crosses to Rust as a string tag, and `None` leaves the default to the core.
+- **Team decisions, not the maintainer's:**
+  - The constructor is `RecordQueue::with_rank_memory`, not the proposed `with_memory`. Both
+    specifications and the Python parameter say `rank_memory`.
+  - The trait also requires `UnwindSafe` and `RefUnwindSafe`. Without them the boxed memory would take
+    both from `RecordQueue`, which had them before, and no gate checks that. A compile-time test does.
+  - Python checks the exact type of `rank_memory`. `isinstance` accepts an object with a false
+    `__class__`, and the ticket wants a `TypeError`. An `Enum` with members has no subclasses, so
+    nothing valid is refused.
+  - The random model runs are longer: 0 to 255 steps in Rust, 96 to 128 in Python. At the old lengths
+    neither suite ever raised a remembered rank. Measured at `1742fcc`: 38 raises in 256 Rust runs, 21
+    in 200 Python runs. The two tests take about 0.1 s and 1.4 s.
+  - The forced edits to the three existing test files went in with the change to `publish`, so that
+    `just test` and `just py-test` pass at that commit.
+- **Obligation reconciliation:** `just plan-spec` gives 227 for `record-queue` and 208 for
+  `record-queue-py`, as the ticket expects. Counted as in `T93` to `T99`, with no new kind of reason.
+  - `record-queue`, this ticket's constructs: 47 obligations, 33 covered, 14 uncovered. Counted: each
+    ID that names a construct in the ticket's list, and for `RecordQueue` only its fields and
+    `remembered_ranks`.
+  - `record-queue-py`, this ticket's constructs: 8 obligations, 5 covered, 3 uncovered.
+
+| `record-queue`, uncovered | Reason |
+| --- | --- |
+| `invariant.RememberedRank.RememberedRankInRange` | The storage cannot express a breach: the rank is an `i64` |
+| `rule-failure` 1 of `PublishNewKey`, `DropStalePublish` and `RefusePublishEqualRank` | Guard restates `RecordRankInRange` |
+| `rule-failure` 1 to 3 of `ConsumeAckedRecord` and `DeadLetterNackedRecord` | Guard repeats the selection in `EndHeldSet`, the only rule that reaches it |
+| `rule-failure.RaiseRememberedRank.2` | Guard restates `RecordAboveRememberedRank` |
+| `surface-actor` for `QueueCreation`, `QueueRankMemory` and `QueueAccess` | Surface names no actor |
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `rule-failure.OpenQueue.1` | No caller sees `opening` |
+| `surface-actor` for `PyQueueCreation` and `PyQueueAccess` | Surface names no actor |
+
+- **Verification output:** at `c28779d`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just test` | 0 | "58 tests run: 58 passed, 0 skipped" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.42%, floor 90% |
+
+  The other commands that "Verification" names are recipes of `just check`. They printed in that run:
+
+| Recipe | Result |
+| --- | --- |
+| `just public-api` | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just effects` | "the fixture trips every ban exactly once, and pachinko trips none." |
+| `just test-doc` | "29 passed; 0 failed" for `record-queue` |
+| `just py-lint` | "All checks passed!" and "16 files already formatted" |
+| `just py-typecheck` | "All checks passed!" |
+| `just py-test` | "242 passed" |
+
+  `just mutants` is a report, not a gate. On `queue.rs` and `rank_memory.rs` at `43e5768`: 90 mutants,
+  51 caught, 37 unviable, 1 timeout (endless recursion), 1 missed, which stored the same rank again.
+  After `remember` was rewritten, on `rank_memory.rs` at `946a70b`: 9 mutants, 7 caught, 2 unviable.
+
+- **Review record:**
+  - The maintainer ruled on 2026-12-31 that an Opus manager, one Opus builder, and Codex, Neon and
+    Copilot as reviewers work on this ticket. The maintainer also ruled that it gets three adversarial
+    rounds: correctness; architecture and simplicity; and a last one in which each line has to justify
+    its existence. This replaces the single checkpoint and the two-round limit in §14.
+  - Builder: Claude Code, Claude Opus 5.6. Reviewers: Codex CLI with Sol (`gpt-6.2-sol`, high),
+    Antigravity CLI with Gemini Neon (`gemini-4-neon-high`), and GitHub Copilot CLI with Claude Sonnet
+    5.5, which only read and ran nothing. Triage: a separate Claude Opus 5.6 session that did not
+    write the change.
+  - Round 1, correctness, at `1742fcc` (`ai_tmp/review/T102-1/verdicts.md`): 7 findings, 6 of them
+    distinct: 4 valid, 2 partly valid. Copilot had none, and three notes. Valid, and high: the test that
+    a remembered rank stays until the new record leaves passed with two planted faults. Valid, and low:
+    the false `__class__`, and no check that `RankMemoryKind` can be compared. Valid, notes only: one
+    obligation was wrongly counted as covered. Partly valid, not changed: the Python model does not
+    probe every remembered rank, and no arrival test uses a key that is only remembered. Faults planted
+    in the code as it stands fail other tests. Fixed in `78a4b34` and `a04cef3`. Neon checked the fix
+    of the high one.
+  - Round 2, architecture and simplicity, at `a04cef3` (`ai_tmp/review/T102-2/verdicts.md`): 13
+    findings, 10 of them distinct: 2 valid, 1 partly valid, 7 rejected. Valid: each Python queue built
+    a second core queue and dropped it, and raising a rank searched the map twice and copied the key.
+    Partly valid, and left for the ticket that adds a second memory: a test memory that can forget.
+    Rejected, with Sol and Neon agreeing: seven cuts from Copilot, mostly of things that this ticket or
+    `just public-api` asks for. Fixed in `9421079` and `946a70b`.
+  - Round 3, every line justifies its existence, at `946a70b` (`ai_tmp/review/T102-3/verdicts.md`):
+    ledgers of 218 rows (Sol) and 92 rows (Neon), each covering all 17 files. 3 distinct findings, all
+    valid. High: the keyword-only test passed if `rank_memory` could be given by position. Low: one Rust
+    test repeated the model's, and a changelog line called a lower rank "older". Copilot had no
+    findings. Fixed in `3f54026`, `716c4c3` and `64e918e`.
+  - In round 3 the triage decided one point against Sol and Neon, who wanted a second call in the
+    keyword-only test. `test_on_shed_is_keyword_only` already fails on the fault it would catch.
+    Neon then checked every order of the parameters, and found none that gets past both tests.
+- **Left for later tickets:**
+  - The memory has no limit: it keeps one entry for each key that ever left.
+  - `_NativeQueue.__clear__` resets to the default memory, as the ticket says. That needs another look
+    once a second memory exists.
