@@ -137,12 +137,17 @@ def release_moves_to_the_back(q: Queue) -> None:
     q.publish("A", "k", 1)  # A 0, k 1
     q.publish("A", "j", 1)  # j 2
     q.publish("B", "k", 1)  # B 3, k 4
-    assert consume(q, "A", limit=1) == "queued"  # k is gone, and j is left
-    assert pocket_at(q, "A") == ("queued", 5)
-    assert record_at(q, "A", "j") == (1, 2)  # a record keeps its place inside the pocket
+    q.pull("c1", 10, now=0)
+    q.tick(30)
+    assert (pocket_at(q, "A"), expiries(q, "A")) == (("queued", 0), 1)
+    lease_id = q.pull("c1", 10, now=30).lease_id  # A again, because a lapse keeps its place
+    assert q.release("c1", lease_id, now=30) == "queued"  # nothing was acked
+    assert (pocket_at(q, "A"), expiries(q, "A")) == (("queued", 5), 0)  # a release is progress
+    assert record_at(q, "A", "k") == (1, 1)  # a record keeps its place inside the pocket
+    assert record_at(q, "A", "j") == (1, 2)
     assert q.next_position == 6
-    assert q.pull("c1", 10, now=0).pocket_key == "B"
-    assert q.pull("c2", 10, now=0).pocket_key == "A"
+    assert q.pull("c1", 10, now=30).pocket_key == "B"
+    assert q.pull("c2", 10, now=30).pocket_key == "A"
 
 
 def idle_then_revive(new: Callable[[], Queue]) -> None:
@@ -199,24 +204,28 @@ def acked_record_stays_held(q: Queue) -> None:
     """An acked record stays held through a pull and a newer publish, then the lease lapses"""
     q.publish("A", "k", 1)  # A 0, k 1
     q.publish("A", "j", 1)  # j 2
-    lease_id = q.pull("c1", 1, now=0).lease_id
-    q.ack("c1", lease_id, "A", "k", now=0)
-    assert q.pull("c1", 10, now=0).records == [("j", 1, None)]  # k is not handed out again
+    q.pull("c1", 1, now=0)
+    q.tick(30)
+    assert expiries(q, "A") == 1
+    lease_id = q.pull("c1", 1, now=40).lease_id
+    q.ack("c1", lease_id, "A", "k", now=40)
+    assert expiries(q, "A") == 0  # an ack is progress
+    assert q.pull("c1", 10, now=40).records == [("j", 1, None)]  # k is not handed out again
     assert q.publish("A", "k", 2) == "superseded"  # k@2 waits behind k@1, and arrives at 3
     assert q.next_position == 4
-    assert q.pull("c1", 10, now=0).records == []  # nor is k@2 while k@1 is held
+    assert q.pull("c1", 10, now=40).records == []  # nor is k@2 while k@1 is held
     held = q.pockets["A"].records.held()
     assert [(key, h.rank, h.mark) for key, h in held.items()] == [
         ("k", 1, "acked"),
         ("j", 1, "unsettled"),
     ]
-    assert q.tick(30) == [lease_id]
-    assert pocket_at(q, "A") == ("queued", 0)
+    assert q.tick(70) == [lease_id]
+    assert (pocket_at(q, "A"), expiries(q, "A")) == (("queued", 0), 1)
     assert record_at(q, "A", "k") == (2, 3)  # behind an acked version, a newer one is an arrival
     assert record_at(q, "A", "j") == (1, 2)  # not marked, so it kept its place
     assert (q.discards, q.dead_letters) == ([], [])  # k@1 was consumed
     assert q.next_position == 4
-    assert q.pull("c1", 10, now=40).records == [("j", 1, None), ("k", 2, None)]
+    assert q.pull("c1", 10, now=80).records == [("j", 1, None), ("k", 2, None)]
 
 
 class Spy:
