@@ -4,6 +4,7 @@
 mod answer;
 mod held_set;
 mod queue;
+mod rank_memory;
 
 pub use answer::{
     HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, Refusal, ShedReason, ShedVersion,

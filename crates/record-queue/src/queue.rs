@@ -10,6 +10,7 @@ use crate::answer::{
     HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, Refusal, ShedReason, ShedVersion,
 };
 use crate::held_set::HeldSet;
+use crate::rank_memory::{RankMemory, RememberEveryKey};
 
 /// One pocket's records, at most one for each key.
 ///
@@ -26,6 +27,7 @@ use crate::held_set::HeldSet;
 #[derive(Debug)]
 pub struct RecordQueue<P, N = ()> {
     records: BTreeMap<String, Record<P, N>>,
+    rank_memory: Box<dyn RankMemory>,
     /// Marks this queue's held sets as its own.
     token: Arc<()>,
     /// The generation of the open held set, or of the next one.
@@ -109,6 +111,7 @@ impl<P: Clone, N: Clone> Clone for RecordQueue<P, N> {
     fn clone(&self) -> Self {
         Self {
             records: self.records.clone(),
+            rank_memory: self.rank_memory.boxed_clone(),
             token: Arc::new(()),
             generation: self.generation,
             open: self.open,
@@ -136,6 +139,7 @@ impl<P, N> RecordQueue<P, N> {
     pub fn new() -> Self {
         Self {
             records: BTreeMap::new(),
+            rank_memory: Box::new(RememberEveryKey::default()),
             token: Arc::new(()),
             generation: 0,
             open: false,
@@ -415,7 +419,8 @@ impl<P, N> RecordQueue<P, N> {
     /// | [`Acked`](Mark::Acked) | consumed | queued at the arrival of the first one that waited |
     /// | [`Nacked`](Mark::Nacked) | shed, with its note | queued at the arrival of the first one that waited |
     ///
-    /// A key with nothing queued has no record any more. The queue keeps no copy of a shed version.
+    /// A key with nothing queued has no record any more. The queue remembers the rank of the version
+    /// that left, to judge later ones by, but keeps no copy of a shed version.
     ///
     /// # Errors
     ///
@@ -474,6 +479,8 @@ impl<P, N> RecordQueue<P, N> {
                     state: State::Queued,
                 };
                 self.records.insert(key.clone(), newer);
+            } else {
+                self.rank_memory.remember(&key, record.version.rank);
             }
             let version = record.version;
             if let Some(reason) = reason {
@@ -574,6 +581,26 @@ impl<P, N> RecordQueue<P, N> {
     #[must_use]
     pub fn len(&self) -> usize {
         self.records.len()
+    }
+
+    /// Returns the number of keys whose rank is remembered, whether or not they have a record now.
+    ///
+    /// ```
+    /// use record_queue::RecordQueue;
+    ///
+    /// let mut queue: RecordQueue<&str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.pull(None)?;
+    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// queue.ack(&held_set, "k1")?;
+    /// assert_eq!(queue.remembered_key_count(), 0);
+    /// queue.end(&held_set)?;
+    /// assert_eq!(queue.remembered_key_count(), 1);
+    /// # Ok::<(), record_queue::Refusal>(())
+    /// ```
+    #[must_use]
+    pub fn remembered_key_count(&self) -> usize {
+        self.rank_memory.count()
     }
 
     /// Returns whether no key has a record.
