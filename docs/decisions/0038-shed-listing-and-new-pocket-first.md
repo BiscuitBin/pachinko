@@ -45,6 +45,11 @@ consuming, or revival; listing changes no state. `Discard.reason` and
 `shed_at` order as version order. To put a shed payload back, publish it again; its rank
 is judged against the stored rank like any other.
 
+> **Changed on 2027-01-01.** Pachinko now remembers the rank at which a key last left its
+> pocket, and judges a publish against it when the key has no record. So a nacked version is
+> refused at its own rank. To put its payload back, publish it at a higher rank than the key
+> last had.
+
 **Suggested, confirm first.** Add a Boolean on `Pocket` for first-service standing,
 preferred by `PullClaimsFrontPocket` and cleared by release, idling, or revival. Never
 call it a mark.

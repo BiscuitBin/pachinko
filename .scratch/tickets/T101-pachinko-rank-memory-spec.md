@@ -135,3 +135,34 @@ One checkpoint after `just check` is green and before asking to push, following
 ## Verification
 
 `just check-specs`, then `just check`.
+
+## Hand-back notes
+
+- **Decided by the maintainer on 2027-01-01, by question dialog.** They saw each option drawn side by
+  side, and Gemini Neon's separate reading of what the existing texts imply.
+
+| Point | Ruling |
+| --- | --- |
+| 1. Remember at all? | Yes |
+| 2. Per deployment or per pocket? | Left open here, and passed to the design of the pocket and the pocket queue. The maintainer leans to one facility for the deployment, so that it can see across pockets |
+| 3. Empty pocket | It keeps its remembered ranks. What a removed pocket's ranks become stays open |
+| 4. Touch the pocket? | No |
+| 5. Capacity | Never removed, for now |
+| 6. The `Arrival` note | The exception is removed: single-pocket behaviour now matches |
+
+- **Why point 2 could wait:** a throwaway Python sketch of three layouts (a memory in each record queue,
+  one store asked by the layer above, and one facility with a view for each record queue) gave the same
+  answer to every publish and pull in 500 random runs of 400 steps. A control that forgets was noticed in
+  20 of 20 runs. The layouts can differ only when a pocket is removed or a limit forgets keys. So
+  the specification ties a remembered rank to a pocket key and a record key, and does not say who keeps it.
+- **Open question 12** keeps its number and now asks only what is left: where the ranks are kept, and whether
+  they outlast a removed pocket.
+- **Two files beyond the list, with the maintainer's leave:** `docs/reference/http-api.md` said that a
+  repeated publish means the rank is stored, and `docs/decisions/0038-shed-listing-and-new-pocket-first.md` said
+  that a shed payload is put back by publishing it again. Both are corrected. No new decision record was
+  asked for.
+- **Left alone:** `docs/decisions/0020-held-set-until-lease-ends.md` says that "one stored rank judges every
+  publish". That is still true while a key has a record, which is what that decision is about.
+- **Obligations** from `just plan-spec pachinko`: 362, up from 352. Twelve are new. Two are gone, because `DropStalePublish`
+  and `RefusePublishEqualRank` each merged two guards into one `or`, as in `record-queue.allium`. Nothing is
+  covered yet: `libpachinko` has no queue code.
