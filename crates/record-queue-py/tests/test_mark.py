@@ -2,11 +2,15 @@
 
 import gc
 from collections.abc import Callable
+from contextlib import suppress
+from functools import partial
+from itertools import count, takewhile
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 import record_queue as rq
+from helpers import interrupt, queue, runs_during
 
 
 def test_ack_and_nack_example() -> None:
@@ -151,3 +155,144 @@ def test_a_note_is_keyword_only() -> None:
         held.nack("unsettled", "note")  # type: ignore
     with pytest.raises(TypeError):
         next(iter(held)).nack("note")  # type: ignore
+
+
+type MarkCall = Callable[[rq.HeldSet[str], rq.HeldRecord[str]], None]
+
+each_way_to_mark = pytest.mark.parametrize(
+    ("call", "mark"),
+    [
+        (lambda held, _: held.ack("a"), rq.Mark.ACKED),
+        (lambda held, _: held.nack("a"), rq.Mark.NACKED),
+        (lambda _, record: record.ack(), rq.Mark.ACKED),
+        (lambda _, record: record.nack(), rq.Mark.NACKED),
+    ],
+    ids=["held.ack", "held.nack", "record.ack", "record.nack"],
+)
+
+
+def release_and_check(
+    q: rq.RecordQueue[str], held: rq.HeldSet[str], record: rq.HeldRecord[str]
+) -> rq.Mark:
+    """Release a set of "a", check that its record shows the mark the end met, and return that."""
+    ended = held.release()
+    later = q.held or q.pull()
+    unmarked = rq.Mark.UNSETTLED if len(later) else rq.Mark.ACKED
+    met = rq.Mark.NACKED if ended.dead_letters else unmarked
+    assert record.mark is met
+    # No mark reached the set that holds the key now.
+    assert [again.mark for again in later] == [rq.Mark.UNSETTLED] * len(later)
+    assert later.release() == rq.Ended((), ()) and ("a" in q) is (met is rq.Mark.UNSETTLED)
+    return met
+
+
+@each_way_to_mark
+@pytest.mark.parametrize("marked", [0, 1])
+def test_a_mark_reaches_its_own_queue(marked: int, call: MarkCall, mark: rq.Mark) -> None:
+    queues = [queue("a"), queue("a")]
+    sets = [q.pull() for q in queues]
+    records = [next(iter(held)) for held in sets]
+    call(sets[marked], records[marked])
+    met = [release_and_check(*of_one) for of_one in zip(queues, sets, records, strict=True)]
+    assert met[marked] is mark and met[1 - marked] is rq.Mark.UNSETTLED
+
+
+@pytest.mark.parametrize("further", [False, True])
+def test_a_mark_made_before_its_record_is_built_shows_on_it(further: bool) -> None:
+    marked = 0
+
+    def marked_at(moment: int) -> bool:
+        nonlocal marked
+        q = queue("first", "a") if further else queue("a")
+        pull = q.pull(1).pull if further else q.pull
+        pulled: list[rq.HeldRecord[str]] = []
+        seen: list[rq.HeldRecord[str]] = []
+
+        def ack() -> None:
+            with suppress(rq.RecordNotHeld):
+                if q.held is not None:
+                    q.held.ack("a")
+                    seen.append(list(q.held)[-1])
+
+        ran = runs_during(lambda: pulled.extend(pull()), ack, moment)
+        [record] = pulled
+        assert q.held is not None and list(q.held)[-1] is record
+        assert record.mark is (rq.Mark.ACKED if seen else rq.Mark.UNSETTLED), moment
+        assert all(other is record for other in seen), moment
+        marked += len(seen)
+        return ran
+
+    assert list(takewhile(marked_at, count())) and marked
+
+
+@each_way_to_mark
+def test_a_mark_that_an_exception_interrupts_is_whole_or_absent(
+    call: MarkCall, mark: rq.Mark
+) -> None:
+    met = set()
+    for moment in count():
+        q = queue("a")
+        held = q.pull()
+        [record] = held
+        try:
+            runs_during(partial(call, held, record), interrupt, moment)
+            break
+        except RecursionError:
+            met.add(release_and_check(q, held, record))
+    assert met == {rq.Mark.UNSETTLED, mark}
+
+
+@each_way_to_mark
+@pytest.mark.parametrize("outer", ["mark", "release"])
+def test_a_mark_and_a_release_that_overlap_agree(outer: str, call: MarkCall, mark: rq.Mark) -> None:
+    met = set()
+
+    def overlaps_at(moment: int) -> bool:
+        q = queue("a")
+        held = q.pull()
+        [record] = held
+        refusals: list[tuple[object, ...]] = []
+
+        def mark_it() -> None:
+            try:
+                call(held, record)
+            except rq.HeldSetEnded as refusal:
+                refusals.append(refusal.args)
+
+        def release_and_pull_again() -> None:
+            held.release()
+            q.pull()
+
+        def pull_again_and_mark_it() -> None:
+            if q.held is None:
+                q.pull()
+            mark_it()
+
+        if outer == "mark":
+            ran = runs_during(mark_it, release_and_pull_again, moment)
+        else:
+            ran = runs_during(held.release, pull_again_and_mark_it, moment)
+        met.add(release_and_check(q, held, record))
+        # A mark that the end did not meet was refused.
+        assert refusals == ([("a",)] if ran and record.mark is rq.Mark.UNSETTLED else []), moment
+        return ran
+
+    assert list(takewhile(overlaps_at, count()))
+    assert met == {rq.Mark.UNSETTLED, mark}
+
+
+@pytest.mark.parametrize("call", [rq.HeldSet.ack, rq.HeldSet.nack])
+def test_a_release_that_comes_first_refuses_any_key(
+    call: Callable[[rq.HeldSet[str], str], None],
+) -> None:
+    def too_late(key: str) -> int:
+        """Return the first moment at which a release no longer makes the set refuse `key`."""
+        for moment in count():
+            held = queue("a").pull()
+            with suppress(rq.HeldSetEnded):
+                with suppress(rq.RecordNotHeld):
+                    runs_during(partial(call, held, key), held.release, moment)
+                return moment
+        raise AssertionError
+
+    assert too_late("\ud800") == too_late("a") > 0

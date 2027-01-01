@@ -8,7 +8,7 @@ from typing import Literal
 
 import pytest
 import record_queue as rq
-from shed_cases import FrozenStop, Stop, scripted
+from helpers import FrozenStop, Stop, scripted
 
 
 class Payload:

@@ -63,7 +63,8 @@ They stay in Git history at commit `aa5ca5b`.
 - `record_queue.RecordQueue` supports `publish(key, *, rank, payload)`, `len(queue)`, and
   `key in queue`. Publish can raise `EqualRank` or `RankOutOfRange`.
 - `queue.pull(limit=None)` returns a `HeldSet` of `HeldRecord`s, and `queue.held` is the open
-  one. A second pull raises `AlreadyHeld`.
+  one. A pull raises `AlreadyHeld` while a held set is open; one that takes no record opens
+  none.
 - `held.pull(limit=None)` holds more records in an open `HeldSet`, and returns a list of only
   those. It raises `HeldSetEnded` if the set has ended.
 - `held.ack(key)` and `held.nack(key, *, note=None)` mark a held record, and so do `record.ack()`
@@ -73,10 +74,12 @@ They stay in Git history at commit `aa5ca5b`.
   `superseded`.
   Releasing again returns the same result, and `held.ended` reads it. While the set is open,
   `held.ended` raises `HeldSetOpen`.
-- `RecordQueue(on_shed=...)` takes a callable. It gets each shed version, in order, after `publish`
-  or `held.release()` has changed the queue. An `Exception` from it does not stop the later calls:
-  `OnShedFailed` is raised at the end, and `failures` pairs each failed version with its error. Any
-  other `BaseException` skips the later calls and propagates.
+- `RecordQueue(on_shed=...)` takes a callable. It normally gets each shed version, in order, after
+  `publish` or `held.release()` has changed the queue, though an interrupting exception can skip a
+  call while leaving the queue correct. An `Exception` from it does not stop the later calls;
+  `OnShedFailed` is raised if every call was made and at least one raised an `Exception`, with
+  `failures` pairing each failed version with its error. Any other `BaseException` skips the later
+  calls and propagates instead.
 - `HeldSet` is a context manager: a `with` block releases the set on exit, and skips release if the
   set has already ended. If the block raised an `Exception` and `on_shed` also failed,
   `OnShedFailed` is raised with the block's error as its `__cause__`. If the block raised another

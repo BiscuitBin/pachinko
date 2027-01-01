@@ -14,11 +14,11 @@ estimated_size: M
 
 `T93`–`T95` implemented publishing, holding, deferral, and releasing unsettled holds.
 `crates/record-queue-py/specs/record-queue-py.allium` adds an optional per-queue `on_shed`
-callback that receives every shed version after the queue change commits, together with
-`OnShedFailed` and non-`Exception` stop propagation. This behaviour exists in the Python
-layer only (no Rust or `_native` changes). `T96` and `T97` may merge before or after this
-ticket; do not depend on either (`held.pull`, `ack`, or `nack`). Follow
-`.scratch/tickets/CONVENTIONS.md`.
+callback that normally receives each shed version after the queue change commits
+(`OnShedDelivery`), together with `OnShedFailed` and non-`Exception` stop propagation. The
+behaviour is in the Python layer, and the one native change is that `_native.end` returns
+whether it ended the set. `T96` and `T97` may merge before or after this ticket; do not depend
+on either (`held.pull`, `ack`, or `nack`). Follow `.scratch/tickets/CONVENTIONS.md`.
 
 ## Goal
 
@@ -49,7 +49,8 @@ assert len(seen) == 3
 
 ## Non-goals
 
-- Rust `record-queue` or `_native` changes (this behaviour exists in Python only).
+- Rust `record-queue` changes (the behaviour is in the Python layer; the one native change is
+  that `_native.end` returns whether it ended the set).
 - `with` blocks and block-error delivery outcomes (`T99`).
 - Depending on `T96` (`held.pull`) or `T97` (`ack`/`nack`).
 
@@ -79,9 +80,9 @@ assert len(seen) == 3
   **before** calling `on_shed` for the first version; repeating `release()` returns cached
   `Ended` without calling `on_shed`.
 - Deliver in core order (`[shed]` for `publish` when `shed is not None`; the flat ordered
-  list that `_native.end(rows)` fills — a list the set already has — for `release()`,
-  tested with multiple unsettled deferred records so `T98` does not depend on `T96` or
-  `T97`). Share one end-cache-deliver helper for `T99`.
+  list `_shed` read before `_native.end(held_set, shed)` fills it, with only the release that
+  ended the set delivering, tested with multiple unsettled deferred records so `T98` does not
+  depend on `T96` or `T97`). Share one end-cache-deliver helper for `T99`.
 - Follow `CallbackStepReturns`, `CallbackStepRaisesError` (keep delivering remaining
   versions, then raise `OnShedFailed(failures)` with no `__cause__`), and
   `CallbackStepRaisesStop` (skip remaining versions, propagate `stop_error`, add a stop
@@ -97,7 +98,8 @@ assert len(seen) == 3
   `Delivery.PublishDeliveryHasNoBlock`, `OnPublishStartsDelivery`,
   `OnCoreEndedStartsDelivery`, `CallbackStepReturns`, `CallbackStepRaisesError`,
   `CallbackStepRaisesStop`, `DeliveryClean`, `DeliveryFailedNoBlockError`,
-  `DeliveryStoppedNoBlockError`, `ShedCallback`, `OnShedReentrancy`, `tail`, `append`.
+  `DeliveryStoppedNoBlockError`, `ShedCallback`, `OnShedDelivery`, `OnShedReentrancy`, `tail`,
+  `append`.
 
 ### Hand-written tests (`docs/reference/testing.md`)
 
@@ -134,6 +136,9 @@ the maintainer if a spec looks wrong or silent. Put Python tests in
 
 | File | Change |
 | --- | --- |
+| `crates/record-queue-py/specs/record-queue-py.allium` | add `OnShedDelivery` and qualify `on_shed` comments |
+| `crates/record-queue-py/src/queue.rs` | return `bool` from `_native.end` so only the ending release delivers |
+| `crates/record-queue-py/python/record_queue/_native.pyi` | update `_native.end` return type to `bool` |
 | `crates/record-queue-py/python/record_queue/__init__.py` | export `OnShedFailed` |
 | `crates/record-queue-py/python/record_queue/*.py` | `on_shed` param, delivery helper, `OnShedFailed`, docstrings |
 | `crates/record-queue-py/tests/*.py` | pytest, example, and Hypothesis model tests |
@@ -151,8 +156,8 @@ the maintainer if a spec looks wrong or silent. Put Python tests in
 
 ## Acceptance criteria
 
-- `just check` passes with a clean worktree (and no Rust files changed), and all Goal,
-  hand-written, and model tests above pass.
+- `just check` passes with a clean worktree (no `record-queue` Rust files changed), and all
+  Goal, hand-written, and model tests above pass.
 - Hand-back notes record `N obligations, M covered, K uncovered` from `propagate` for this
   ticket's constructs in `record-queue-py` (with valid reasons for any uncovered item).
 
@@ -168,8 +173,8 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `99f04ae`, the last change to code, tests and docs, unless a
-line names another commit. The commit after it changes only this ticket.
+The first part records the work up to `99f04ae`, before `T94` merged. "Update after `T94`
+merged", near the end, records what has changed since, and wins where the two differ.
 
 - **Baseline:** `just check` at `9b5fb6f`, before any edit: "All checks passed and the
   worktree is unchanged."; "80 passed" in the Python tests.
@@ -193,8 +198,8 @@ line names another commit. The commit after it changes only this ticket.
     note. The specification asks for both, and is silent when the note cannot be written.
   - `OnShedFailed` can be copied and pickled, with its failures and notes. Without that, a process
     pool that gets one breaks.
-- **Obligation reconciliation (T98 `record-queue-py`):** 51 obligations, 33 covered, 18 uncovered,
-  counted as in `T93` to `T97`. The kinds of reason are those that the ticket allows, "part needs" a
+- **Obligation reconciliation (T98 `record-queue-py`):** 51 obligations, 35 covered, 16 uncovered,
+  counted as in `T93` to `T97`, and recounted in the update. The kinds of reason are those that the ticket allows, "part needs" a
   later ticket and "no caller sees `opening`", which the maintainer accepted, and two that the team
   chose in `T97`: the storage cannot express a breach, and the guard repeats the selection of the
   only rule or surface that reaches it. `OnShedReentrancy`, `tail` and `append` have no planned
@@ -203,9 +208,7 @@ line names another commit. The commit after it changes only this ticket.
 | `record-queue-py`, uncovered | Reason |
 | --- | --- |
 | `enum-comparable.CallResult` | Part needs `T99` (block-exit outcomes); `completes`, `raises_on_shed_failed` and `propagates_callback_stop` are tested |
-| `transition-rejected.Delivery.status` | The storage cannot express a breach: delivery runs inside one `_deliver` loop with no stored `Delivery` object |
 | `invariant.Delivery.PublishOrHold` | The storage cannot express a breach: `publish` and `release` are separate calls with no stored `Delivery` object |
-| `invariant.Delivery.PublishDeliveryHasNoBlock` | The storage cannot express a breach: `publish` has no `with`-block exit path |
 | `entity-fields.Delivery` | Part needs `T99` (`block` and `block_error`); the other fields are tested |
 | `rule-failure.OnPublishStartsDelivery.1` and `.2` | No caller sees `opening` |
 | `rule-success.OnCoreEndedStartsDelivery`, `rule-entity-creation.OnCoreEndedStartsDelivery.1` | Part needs `T99` (`block` and `block_error` from `exit_block`); release delivery is tested |
@@ -269,7 +272,41 @@ line names another commit. The commit after it changes only this ticket.
     comment, and test arguments that nothing read. Triage settled one difference: Sol wanted
     `release()` to build `Ended` before the first callback. It does not, because no public read can
     show a difference. Applied in `99f04ae`.
+- **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
+  - `ab642a4` merges `T97` at `0531e3d`. The guarantees of `T94` to `T97` are kept: their tests came
+    with the merge and pass.
+  - **Ruling by the maintainer, 2026-12-31: "Yes, keep it simple."** If `publish` or `release` is
+    interrupted by an exception, `on_shed` may not be called for a version. No code is added for
+    that, and nothing promises "exactly once" or "at least once". The specification says so in
+    `OnShedDelivery` (`a3d4618`). Before the ruling, three designs were tried in a scratch copy, and
+    each one changed something that a caller sees.
+  - Only the release that ended the set delivers. Before, code that ran during a release, such as a
+    finalizer, could make `on_shed` get the versions twice or not at all, with no exception. The
+    native `end` now returns whether that call ended the set, which is this ticket's one Rust change
+    (`1d010ab`).
+  - New tests: nothing skipped by a stop is delivered later; `publish` and `release` in an `except`
+    block; two queues, each with its own `on_shed` (`f78f465`); a finalizer that releases its own
+    set (`a3d4618`, extended in `1d010ab`); and `ended` read at each step of a release (`1d010ab`).
+    Each one fails on the fault it is for, planted in a scratch copy.
+  - Two rows left the table of uncovered obligations, because "the storage cannot express a breach"
+    was wrong for them. `transition-rejected.Delivery.status` is covered by
+    `test_on_shed::test_after_a_stop_later_calls_do_not_deliver_the_skipped_versions`, and
+    `invariant.Delivery.PublishDeliveryHasNoBlock` by
+    `test_on_shed::test_failing_on_shed_inside_except_sets_no_cause_and_adds_no_note`.
+  - Review at `a3d4618` (`ai_tmp/review/T98-carry/verdicts.md`) by Sol, Opus and Copilot CLI: 8
+    findings, 1 medium and 7 low: 7 valid, 1 partly valid. Copilot had none. Valid: two ways for a
+    release to miss every version, which the one rule above fixes; a repeat of an interrupted release
+    could deliver, which the docstring denied; three unclear or overstated sentences; and these
+    notes, which were out of date. Partly valid: of two wrong orders in `release` that no test
+    noticed, one is now caught if a repeat would deliver again. The other only frees memory later,
+    which nothing promises. Fixed in `1d010ab`.
+    Sol, who found the medium one, checked its fix there and found nothing more.
+  - `just check` at `1d010ab`, with only these notes changed: exit 0, "All checks passed and the
+    worktree is unchanged."; 47 Rust tests and 153 Python tests passed; line coverage 98.22%, floor
+    90%. The commit after it changes only this ticket.
 - **Open points:**
+  - `T99` has to reconcile the reasons for `PublishOrHold` and the three `CallbackStep` rows, which
+    the study of the series found weak or wrong.
   - `T99` must test one release that sheds a superseded, then a nacked, then a superseded version,
     with callbacks that return. That order catches both wrong groupings. Its example has it.
   - `T99` adds a note to a block's own stop. That stop can refuse the note too.

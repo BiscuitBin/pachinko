@@ -24,8 +24,12 @@
 --     Publish, Ack, or Nack): ordinary Python TypeError. (Contains
 --     returns False at run time for non-strings; its static type
 --     annotation takes str.)
---   - Durability and crash/interrupt recovery (e.g. write-ahead log):
---     belongs to a later layer.
+--   - Durability (e.g. write-ahead log), and recovery from a crash, an
+--     interrupt such as KeyboardInterrupt, or running out of memory:
+--     belongs to a later layer. An ordinary exception raised inside
+--     Publish, Pull, PullMore, Ack, Nack or Release, such as
+--     RecursionError, is not excluded: see HeldSetAfterFailure and
+--     OnShedDelivery.
 --   - Thread safety: nothing is promised; callers sharing a queue use
 --     their own lock.
 --   - Multi-pocket features: docs/specs/pachinko.allium.
@@ -39,9 +43,9 @@
 --   Domain words follow core's Vocabulary.
 --   on_shed: optional per-queue callable taking one core/ShedVersion
 --     (named Shed in Python) and returning None (typed String? below for
---     an opaque callable), invoked after the queue change and wrapper
---     state update complete so shed versions are delivered even when an
---     exception exits a with block.
+--     an opaque callable), which normally runs after the queue change
+--     and wrapper state update are complete (see OnShedDelivery); an
+--     exception that exits a with block does not by itself prevent it.
 --   CodeEnding: how a piece of caller code (a with block or an on_shed
 --     call) ended: returned, raised_error (an ordinary Exception), or
 --     raised_stop (a non-Exception BaseException such as
@@ -213,11 +217,12 @@ entity HeldRecord {
     mark: core/Mark
 }
 
--- Observable lifecycle of on_shed delivery after publish, release, or
--- with-block exit has committed its queue change (and cached held.ended
--- on release/exit). waiting holds the versions not yet finished
--- (current is waiting.first); failed holds each failed shed paired with
--- the Exception object its callback raised, in delivery order.
+-- Observable lifecycle of on_shed delivery in the normal case (see
+-- OnShedDelivery) after publish, release, or with-block exit has
+-- committed its queue change (and cached held.ended on release/exit).
+-- waiting holds the versions not yet finished (current is
+-- waiting.first); failed holds each failed shed paired with the
+-- Exception object its callback raised, in delivery order.
 entity Delivery {
     queue: PyQueue
     held_set: PyHeldSet?
@@ -377,6 +382,7 @@ rule OnPublishWithoutCallback {
     )
 }
 
+-- Normal case; see OnShedDelivery if an exception interrupts publish.
 rule OnPublishStartsDelivery {
     when: core/Published(core_queue, _, outcome, shed)
     let py_queue = PyQueue{status: ready, inner: core_queue}
@@ -596,10 +602,11 @@ rule PyRecordNack {
 }
 
 -- Release, ended, and context manager ----------------------
--- Release and ExitBlock share core/End and Delivery. Releasing caches
+-- Release and ExitBlock share core/End and Delivery. In the normal case
+-- (see HeldSetAfterFailure and OnShedDelivery), releasing caches
 -- ended_result before Delivery starts so held.ended is ready even if a
--- callback fails or stops; repeating release returns the cached result
--- without calling core/End or on_shed again.
+-- callback fails or stops, and repeating release returns the cached
+-- result without calling core/End or on_shed again.
 
 rule ReleaseOpenHeldSet {
     when: Release(held_set)
@@ -693,6 +700,7 @@ rule OnCoreEndedWithoutCallback {
             )
 }
 
+-- Normal case; see OnShedDelivery if an exception interrupts release.
 rule OnCoreEndedStartsDelivery {
     when: core/Ended(core_held_set, shed_list)
     let held_set = PyHeldSet{inner: core_held_set}
@@ -875,8 +883,8 @@ surface PyQueueAccess {
         Pull(py_queue, limit?)
         Contains(py_queue, key)
 
-    -- queue.held reaches the same open PyHeldSet returned by Pull (or
-    -- None) so a lost hold can be recovered and released.
+    -- queue.held reaches the open PyHeldSet (or None), which is the one
+    -- Pull returned, so a lost hold can be recovered and released.
     related:
         for held_set in py_queue.open_holds:
             PyHeldSetAccess(held_set)
@@ -887,6 +895,31 @@ surface PyQueueAccess {
         -- no key enumeration, returning False without raising at run time
         -- for any non-str or lone-surrogate key; its static type
         -- annotation takes str so a type checker reports non-str keys.
+
+    @guarantee HeldSetAfterFailure
+        -- If Pull or PullMore raises an ordinary exception and the hold is
+        -- still open, queue.held gives its PyHeldSet with every record the
+        -- core holds, until the hold ends. If Ack or Nack raises one, the
+        -- mark is either in the core and in the HeldRecord alike, or in
+        -- neither. If Release raises one, the PyHeldSet is either still
+        -- open and unchanged, or ended in the core and in Python alike; the
+        -- next Release that completes gives the full Ended in both cases.
+
+    @guarantee NoCopies
+        -- copy.copy, copy.deepcopy and pickling raise TypeError for a
+        -- PyQueue and for a PyHeldSet, because a copy would be a second
+        -- one for the same core/RecordQueue or core/HeldSet
+        -- (OnePyQueuePerCore, OnePyHeldSetPerCore). They do so for a
+        -- HeldRecord too, whether its hold is open or ended, because a copy
+        -- would be a second one for the same key and hold
+        -- (OneHeldRecordPerKeyPerHold).
+
+    @guarantee OnShedDelivery
+        -- Normally on_shed is called once for each shed version. That is
+        -- not guaranteed: if an exception interrupts publish or release,
+        -- on_shed may not be called for a version. The queue itself stays
+        -- correct (see HeldSetAfterFailure for held.ended after an
+        -- interrupted release).
 
     @guarantee OnShedReentrancy
         -- Calling back into the queue from on_shed is neither prevented
@@ -983,7 +1016,10 @@ surface PyHeldSetAccess {
         -- order as HeldRecord views; starting a loop over an ended set
         -- yields nothing. A retained HeldRecord stays readable via
         -- HeldRecordAccess after its hold ends (key, rank, payload,
-        -- final mark); ack() and nack() raise HeldSetEnded.
+        -- final mark); ack() and nack() raise HeldSetEnded. If a Release
+        -- runs inside PullMore, such as from a finalizer, after core has
+        -- held the batch, PullMore still returns that batch, as such
+        -- retained HeldRecords.
 }
 
 surface HeldRecordAccess {
@@ -1000,7 +1036,8 @@ surface HeldRecordAccess {
         RecordNack(record, note?)
 }
 
--- The caller's own on_shed callable as a party at a boundary.
+-- The caller's own on_shed callable as a party at a boundary (see
+-- OnShedDelivery).
 surface ShedCallback {
     context delivery: Delivery where status = delivering
 
