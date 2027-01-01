@@ -3,23 +3,27 @@
 -- RecordQueue — the single-pocket record queue (placeholder name)
 --
 -- Scope
---   One pocket's records, its held set, and the six ways a held record
---   can end. Pure and deterministic (no clock or other effect). Settled
---   by the maintainer on 2026-12-30 (signed 64-bit rank bounds from
---   2026-12-05, docs/specs/pachinko.allium).
+--   One pocket's records, its held set, the six ways a held record can
+--   end, and per-key rank memory. Pure and deterministic (no clock or
+--   other effect). Core queue settled by the maintainer on 2026-12-30
+--   (signed 64-bit rank bounds from 2026-12-05,
+--   docs/specs/pachinko.allium); rank memory settled on 2026-12-31.
 --
 -- Includes
---   RecordQueue, HeldSet, Record; publish (new key, supersede, defer,
---   stale); pull and pull more; ack and nack with an optional opaque
---   note; one-shot hold end returning shed versions without keeping
---   history; refusals and check order; reaching the open held set.
+--   RecordQueue, HeldSet, Record, RememberedRank, RankMemory; publish
+--   (new key, supersede, defer, stale); pull and pull more; ack and
+--   nack with an optional opaque note; one-shot hold end returning shed
+--   versions without keeping shed history; per-key rank memory on
+--   leaving; refusals and check order; reaching the open held set.
 --
 -- Excludes
 --   - Multi-pocket scheduling, pocket order, pocket states, leases,
 --     consumers, clocks, expiry, parking, decay, record-name validation,
 --     and the publish outcome created: docs/specs/pachinko.allium.
 --   - The Python layer (record-queue-py).
---   - Language types, storage, memory bounds, wire format, performance.
+--   - Language types, storage, wire format, performance, and bounds on
+--     the number of records or remembered keys (a bounded rank memory
+--     is deferred).
 --
 -- Dependencies
 --   None (decision 0041).
@@ -37,7 +41,12 @@
 --   Version: one accepted publish of a key. Its rank orders it; the rank
 --     itself is never called a version.
 --   Rank: the publisher-supplied order between the versions of one key;
---     higher wins.
+--     higher wins. Ranks are not comparable between keys.
+--   Remembered rank: the rank at which a key's record last left the
+--     queue (acked or nacked with no newer version deferred), kept by
+--     the queue's rank memory.
+--   Rank memory: the per-queue component storing remembered ranks
+--     (RankMemory contract).
 --   Payload: a version's opaque content, never read by the queue.
 --   Position: where a record stands in its record queue, smallest first;
 --     records at one position go in key order. It is set from an arrival
@@ -50,7 +59,8 @@
 --   Supersede: a higher rank replaces a record's rank and payload in
 --     place. Never duel.
 --   Stale: said of a version that arrived with a rank below the stored
---     one. A refused publish makes no version, so it is never stale.
+--     one or, when its key has no record, below the remembered one. A
+--     refused publish makes no version, so it is never stale.
 --   Deferred: said of a newer version that arrived while its key was
 --     held. It waits behind the held version in the same record and cannot
 --     be pulled. A higher rank supersedes it at once; the one still
@@ -78,7 +88,8 @@
 --     record-queue-py counts for itself. With strictly rising arrivals
 --     (and libpachinko's own batch cap and record-name checks),
 --     single-pocket ordering and held-set reconciliation match
---     docs/specs/pachinko.allium.
+--     docs/specs/pachinko.allium, except that this module remembers a
+--     leaving key's rank while docs/specs/pachinko.allium does not yet.
 --   Opaque types: Allium 3 has no type parameters, so String on payload
 --     and held_payload stands for any opaque payload, and String? on
 --     nack_note stands for an optional opaque note (used by libpachinko
@@ -98,6 +109,7 @@
 enum PublishOutcome { new_key | superseded | stale }
 enum ShedReason { superseded | stale | nacked }
 enum Mark { unsettled | acked | nacked }
+enum RankMemoryKind { every_key }
 
 enum Refusal {
     equal_rank |
@@ -136,16 +148,46 @@ value HeldView {
 }
 
 ------------------------------------------------------------
+-- Contracts
+------------------------------------------------------------
+
+contract RankMemory {
+    last_rank: (key: String) -> Integer?
+    remember: (key: String, rank: Integer)
+    count: () -> Integer
+
+    @invariant ExactKeyOrNone
+        -- last_rank(key) returns the last rank remembered for that
+        -- key, or null (never another rank or another key's); a memory
+        -- may return null for a key it has forgotten.
+
+    @invariant PureReads
+        -- last_rank(key) and count() change nothing.
+
+    @invariant StrictlyIncreasing
+        -- remember(key, rank) makes rank the one remembered for exactly
+        -- that key when none is remembered or rank is higher; a rank at
+        -- or below the remembered one changes nothing.
+
+    @invariant InformationalCount
+        -- count() returns the number of keys whose rank is remembered,
+        -- whether or not the key has a record now, for information
+        -- only; nothing is decided from it.
+}
+
+------------------------------------------------------------
 -- Entities
 ------------------------------------------------------------
 
 -- Keeps no arrival counter of its own; callers supply arrival on publish.
 entity RecordQueue {
+    rank_memory: RankMemoryKind
     records: Record with queue = this
     queued_records: records where status = queued
     held_records: records where status = held
     held_sets: HeldSet with queue = this
     open_held_sets: held_sets where status = open
+    remembered_ranks: RememberedRank with queue = this
 
     valid_rank(r): r >= -9_223_372_036_854_775_808 and r <= 9_223_372_036_854_775_807
 
@@ -155,6 +197,21 @@ entity RecordQueue {
 
     invariant HeldRecordsNeedOpenSet {
         held_records.count > 0 implies open_held_sets.count = 1
+    }
+}
+
+-- Per-key rank remembered for one queue (never shared between queues).
+-- This entity, the two KeyLeft rules, and remembered_ranks.count are
+-- what the chosen memory's last_rank, remember, and count do. The rules
+-- model RankMemoryKind.every_key, the only memory now, which forgets
+-- nothing.
+entity RememberedRank {
+    queue: RecordQueue
+    key: String
+    rank: Integer
+
+    invariant RememberedRankInRange {
+        queue.valid_rank(rank)
     }
 }
 
@@ -248,8 +305,10 @@ entity Record {
 -- CreateQueue and QueueCreatedAnswer form one outcome.
 
 rule CreateQueue {
-    when: Create()
-    ensures: RecordQueue.created()
+    when: Create(rank_memory?)
+    ensures: RecordQueue.created(
+        rank_memory: rank_memory ?? RankMemoryKind.every_key
+    )
 }
 
 rule QueueCreatedAnswer {
@@ -259,18 +318,26 @@ rule QueueCreatedAnswer {
 
 -- Publish --------------------------------------------------
 -- No rule guards arrival, so any integer arrival is accepted. Rank is
--- always judged against record.rank (the newest stored version, whatever
--- the record's state or mark), not held_rank. Supersede,
--- DropStalePublish, and refusals ignore arrival so callers such as
--- libpachinko spend no counter value when arrival is unused.
--- valid_rank is the input domain, so no rule here refuses a rank outside
--- it: the Rust crate enforces it by taking an i64, and a wrapper that
--- accepts wider ranks refuses them before Publish.
+-- judged against record.rank (the newest stored version, whatever the
+-- record's state or mark, not held_rank) when a record exists, and
+-- against RememberedRank.rank when no record exists.
+-- PublishOutcome.new_key answers any accepted publish of a key with no
+-- record, remembered or not; a returning key takes the arrival given
+-- with that publish (joining the back of the order when arrivals rise,
+-- as with any new key), and its RememberedRank stays until it is raised
+-- when the new record leaves. Supersede, DropStalePublish, and refusals
+-- ignore arrival so callers such as libpachinko spend no counter value
+-- when arrival is unused. valid_rank is the input domain, so no rule
+-- here refuses a rank outside it: the Rust crate enforces it by taking
+-- an i64, and a wrapper that accepts wider ranks refuses them before
+-- Publish.
 
 rule PublishNewKey {
     when: Publish(queue, key, rank, arrival, payload)
     requires: queue.valid_rank(rank)
     requires: not exists Record{queue: queue, key: key}
+    let remembered = RememberedRank{queue: queue, key: key}
+    requires: not exists remembered or rank > remembered.rank
     ensures: Record.created(
         queue: queue,
         key: key,
@@ -337,8 +404,10 @@ rule DropStalePublish {
     when: Publish(queue, key, rank, _, payload)
     requires: queue.valid_rank(rank)
     let record = Record{queue: queue, key: key}
-    requires: exists record
-    requires: rank < record.rank
+    let remembered = RememberedRank{queue: queue, key: key}
+    requires:
+        (exists record and rank < record.rank)
+        or (not exists record and exists remembered and rank < remembered.rank)
     ensures: Published(
         queue: queue,
         key: key,
@@ -357,8 +426,10 @@ rule RefusePublishEqualRank {
     when: Publish(queue, key, rank, _, _)
     requires: queue.valid_rank(rank)
     let record = Record{queue: queue, key: key}
-    requires: exists record
-    requires: rank = record.rank
+    let remembered = RememberedRank{queue: queue, key: key}
+    requires:
+        (exists record and rank = record.rank)
+        or (not exists record and exists remembered and rank = remembered.rank)
     ensures: Refused(queue: queue, key: key, reason: Refusal.equal_rank)
 }
 
@@ -599,7 +670,9 @@ rule RefuseNackMarkConflict {
 -- with reason superseded (note: null) when mark = unsettled and
 -- deferred_position != null, reason nacked (note: nack_note) when
 -- mark = nacked, and nothing otherwise.
--- EndHeldSet and its Freed chain form one outcome; see decision 0020
+-- EndHeldSet, its Freed chain, and any KeyLeft chain form one outcome,
+-- and Ended is the answer once that whole outcome is done, so a caller
+-- that has it sees the remembered ranks too; see decision 0020
 -- (docs/decisions/0020-held-set-until-lease-ends.md) for the six-case
 -- diagram. End is one-shot because the queue keeps no history of shed
 -- versions once Ended returns them.
@@ -685,6 +758,8 @@ rule ConsumeAckedRecord {
     requires: record.held_set = held_set
     requires: record.mark = Mark.acked
     requires: record.deferred_position = null
+    let held_rank = record.held_rank
+    ensures: KeyLeft(queue: held_set.queue, key: record_key, rank: held_rank)
     ensures: not exists record
 }
 
@@ -726,6 +801,7 @@ rule DeadLetterNackedRecord {
         reason: ShedReason.nacked,
         note: nack_note
     )
+    ensures: KeyLeft(queue: held_set.queue, key: record_key, rank: held_rank)
     ensures: not exists record
 }
 
@@ -759,6 +835,26 @@ rule DeadLetterNackedVersionQueueDeferred {
     ensures: record.deferred_position = null
 }
 
+-- Rank memory ----------------------------------------------
+-- RaiseRememberedRank's rank > remembered.rank guard cannot fail when
+-- invariants hold: by RecordAboveRememberedRank (and held_rank = rank
+-- when deferred_position = null), a leaving record's rank is above any
+-- remembered rank for its key.
+
+rule RememberLeavingKey {
+    when: KeyLeft(queue, key, rank)
+    requires: not exists RememberedRank{queue: queue, key: key}
+    ensures: RememberedRank.created(queue: queue, key: key, rank: rank)
+}
+
+rule RaiseRememberedRank {
+    when: KeyLeft(queue, key, rank)
+    let remembered = RememberedRank{queue: queue, key: key}
+    requires: exists remembered
+    requires: rank > remembered.rank
+    ensures: remembered.rank = rank
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
@@ -769,13 +865,32 @@ invariant OneRecordPerKey {
             a != b and a.queue = b.queue implies a.key != b.key
 }
 
+invariant OneRememberedRankPerKey {
+    for a in RememberedRanks:
+        for b in RememberedRanks:
+            a != b and a.queue = b.queue implies a.key != b.key
+}
+
+invariant RecordAboveRememberedRank {
+    for r in Records:
+        for m in RememberedRanks:
+            r.queue = m.queue and r.key = m.key implies r.rank > m.rank
+}
+
 ------------------------------------------------------------
 -- Surfaces
 ------------------------------------------------------------
 
 surface QueueCreation {
     provides:
-        Create()
+        Create(rank_memory?)
+}
+
+-- Boundary between a queue and the rank memory it was created with.
+-- Built-in memories only (RankMemoryKind), so no caller reaches it.
+surface QueueRankMemory {
+    contracts:
+        demands RankMemory
 }
 
 surface QueueAccess {
@@ -783,6 +898,7 @@ surface QueueAccess {
 
     exposes:
         queue.records.count
+        queue.remembered_ranks.count
         for record in queue.records:
             record.key
         PublishResult
@@ -799,6 +915,12 @@ surface QueueAccess {
     @guarantee EveryShedVersionReturned
         -- Every version leaves in one way: acked (consumed), nacked
         -- (dead letter at end), or superseded/stale (returned once).
+
+    @guarantee StrictlyIncreasingKeyRanks
+        -- Each new version of a key that a queue hands out has a higher
+        -- rank than every version of that key it handed out before,
+        -- whoever pulls. A record released unsettled is handed out
+        -- again at its own rank; that is not a new version.
 
     @guarantee NoEffects
         -- Every operation is pure and deterministic: no clock, no

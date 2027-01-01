@@ -48,6 +48,15 @@ flowchart LR
   ([decision 0003](0003-effects-behind-traits.md)) and passes in what it reads from them. A
   shared effects crate and traits local to `record-queue` were both rejected, because
   nothing in the record queue's specification would use them.
+- **Rank memory in `record-queue`** (decided on 2026-12-31): a record queue remembers the rank
+  at which each key last left it, so that an older version cannot come back later. It does so
+  through a memory it is configured with when it is created: a Rust trait, with built-in
+  implementations only. The trait names no effect. The first implementation keeps every key in
+  one map, because that is the simplest one that is always right. A limit on the number of keys
+  is deferred, and the trait lets a later memory add one without changing the publish rules. A
+  Python caller picks a built-in memory by name. Memories written in Python were rejected: their
+  code would run in the middle of a publish, where it is slower, can raise errors and can call
+  back into the queue.
 - **`crates/record-queue/specs/`**: isolated Allium 3 specifications describing the
   single-pocket queue at its own level of abstraction, verified by `just check-specs`
   alongside `docs/specs/`.
@@ -77,7 +86,9 @@ flowchart LR
 | `record-queue` stays pure, `unsafe`-free, and independently specified | Good |
 | Interactive testing (`just py-shell`) and automated Python checks work offline with a clean worktree | Good |
 | `crates/record-queue-py/Cargo.toml` mirrors workspace lints, guarded against drift by `scripts/check_manifests.py` | Neutral |
+| The rank memory keeps one entry for each key that has left the queue, with no limit yet; the queue reports how many there are | Bad |
 | Renaming the placeholder crates touches manifests, gate scripts, and CI together | Neutral |
 
-Revisit when the final crate name is chosen, if `record-queue` ever needs an effect, or if
-the Python package is published on PyPI.
+Revisit when the final crate name is chosen, if `record-queue` ever needs an effect, if the
+keys of a long-running queue no longer fit in memory, or if the Python package is published on
+PyPI.
