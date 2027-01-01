@@ -893,10 +893,11 @@ surface PyQueueAccess {
 
     @guarantee HeldSetAfterFailure
         -- If Pull raises an ordinary exception after the hold opened,
-        -- queue.held still gives the open PyHeldSet with its records. If
-        -- Release raises one, the PyHeldSet is either still open and
-        -- unchanged, or ended in the core and in Python alike; releasing
-        -- it again gives the full Ended in both cases.
+        -- queue.held still gives that open PyHeldSet with its records,
+        -- until the hold ends. If Release raises one, the PyHeldSet is
+        -- either still open and unchanged, or ended in the core and in
+        -- Python alike; the next Release that completes gives the full
+        -- Ended in both cases.
 
     @guarantee NoCopies
         -- copy.copy, copy.deepcopy and pickling raise TypeError for a
