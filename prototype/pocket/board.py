@@ -1,4 +1,4 @@
-"""PROTOTYPE, throwaway. The layer above the pockets: `Queue`, and the leases that it checks first.
+"""PROTOTYPE, throwaway. The board: the layer above the pockets, with the leases that it checks first.
 
 Run `just prototype-scenarios`. The rules are those of `docs/specs/pachinko.allium`.
 
@@ -8,8 +8,8 @@ the decay of shed versions, and refusing a bad configuration.
 
 from dataclasses import dataclass
 
-from pocket import CountingPocket, Pocket, PocketQueue
-from ranks import NoRanks, OwnRanks, RankStore, View
+from pocket import KEEP, PARK, Pocket, PocketQueue
+from ranks import RankStore
 from records import Published, Refused, Shed
 
 
@@ -19,20 +19,27 @@ class Lease:
     consumer: str
     pocket_key: str
     expires_at: int
+    expiries: int = 0
+    """Lease expiries in a row before this lease. An ack or a nack sets it to 0."""
 
 
 class Leases:
-    """Who holds which pocket, and until when. Time comes in as a plain number."""
+    """Who holds which pocket, and until when. Time comes in as a plain number.
+
+    The count of expiries in a row is on the lease while the pocket is leased. Between two leases it is
+    in `waiting`, which holds only pockets that wait in line after a lapse. A pocket that is released,
+    idles or parks leaves nothing here, so a revival has nothing to clear.
+    """
 
     def __init__(self) -> None:
         self.active: dict[int, Lease] = {}
         self.last_lease_id = 0
-        self.expiries: dict[str, int] = {}
-        """Question 1: lease expiries in a row, by pocket key. Outlives each lease."""
+        self.waiting: dict[str, int] = {}
 
     def grant(self, consumer: str, pocket_key: str, expires_at: int) -> Lease:
         self.last_lease_id += 1
-        lease = Lease(self.last_lease_id, consumer, pocket_key, expires_at)
+        expiries = self.waiting.pop(pocket_key, 0)
+        lease = Lease(self.last_lease_id, consumer, pocket_key, expires_at, expiries)
         self.active[lease.id] = lease
         return lease
 
@@ -52,12 +59,10 @@ class Leases:
         found = [lease for lease in self.active.values() if lease.expires_at <= at]
         return sorted(found, key=lambda lease: (lease.expires_at, lease.id))
 
-    def count_expiry(self, pocket_key: str) -> int:
-        self.expiries[pocket_key] = self.expiries.get(pocket_key, 0) + 1
-        return self.expiries[pocket_key]
-
-    def reset_expiries(self, pocket_key: str) -> None:
-        self.expiries.pop(pocket_key, None)
+    def end(self, lease: Lease, *, waits_after_lapse: bool) -> None:
+        del self.active[lease.id]
+        if waits_after_lapse:
+            self.waiting[lease.pocket_key] = lease.expiries + 1
 
 
 @dataclass(frozen=True)
@@ -86,27 +91,18 @@ class Discard:
     shed_at: int
 
 
-class Queue:
-    """The deployment's queue. Only this part calls the others, and only it reads the time."""
+class Board:
+    """The top of the deployment. Only this part calls the others, and only it reads the time."""
 
-    pocket_kind = Pocket  # `questions.py` tries others
+    pocket_kind = Pocket  # `compared.py` and `questions.py` try others
 
-    def __init__(
-        self,
-        *,
-        lease_ttl: int = 30,
-        max_consecutive_expiries: int = 3,
-        count_on: str = "leases",  # question 1: or "pocket"
-        ranks: str = "a",  # question 9: or "b" or "c"
-    ) -> None:
+    def __init__(self, *, lease_ttl: int = 30, max_consecutive_expiries: int = 3) -> None:
         self.lease_ttl = lease_ttl
         self.max_consecutive_expiries = max_consecutive_expiries
-        self.count_on = count_on
-        self.ranks = ranks
-        self.rank_store = RankStore()  # layouts b and c
         self.pockets: dict[str, Pocket] = {}
         self.pocket_queue = PocketQueue()
         self.leases = Leases()
+        self.ranks = RankStore()
         self.next_position = 0  # the one counter, for pockets and records
         self.latest = 0
         self.discards: list[Discard] = []
@@ -122,7 +118,6 @@ class Queue:
             self._take_position()
         if answer.outcome != "stale" and pocket.position is None:  # idle or parked
             pocket.revive(self._take_position())  # after its record
-            self._reset_expiries(pocket)
             self.pocket_queue.add(pocket)
         if answer.shed:
             self.latest = max(now, self.latest)
@@ -156,8 +151,7 @@ class Queue:
         """Returns what became of the pocket: queued or idle."""
         lease = self.leases.check(lease_id, consumer)
         self.latest = max(now, self.latest)
-        self._end_lease(lease, lapsed=False)
-        return self.pockets[lease.pocket_key].state
+        return self._end_lease(lease, lapsed=False)
 
     def tick(self, now: int) -> list[int]:
         """Lapse every lease that is due. Returns their ids, in order."""
@@ -167,58 +161,32 @@ class Queue:
             self._end_lease(lease, lapsed=True)
         return [lease.id for lease in due]
 
-    def _end_lease(self, lease: Lease, *, lapsed: bool) -> None:
-        """Question 3. One call ends the hold and says where the pocket stands afterwards."""
+    def _end_lease(self, lease: Lease, *, lapsed: bool) -> str:
+        """One call ends the hold and places the pocket. Its answer decides what happens here."""
         pocket = self.pockets[lease.pocket_key]
-        held = pocket.records.held()  # only layout b needs it
-        lent = self._lent_ranks(pocket.key)
-        if isinstance(pocket, CountingPocket):
-            # The pocket compares its count with the limit, which it has to be given.
-            if lapsed:
-                shed = pocket.lapse(self.max_consecutive_expiries, lent)
-            else:
-                shed = pocket.release(self.next_position, lent)
+        if not lapsed:
+            place = self.next_position
         else:
-            # This queue compares the count with the limit. The pocket only hears where to stand.
-            if not lapsed:
-                self.leases.reset_expiries(pocket.key)
-                position = self.next_position
-            elif self.leases.count_expiry(pocket.key) < self.max_consecutive_expiries:
-                position = pocket.position
-            else:
-                position = None
-            shed = pocket.end_hold(position, lent)
-        if pocket.position == self.next_position:
-            self._take_position()  # a release that left records
-        if pocket.position is not None:
+            place = PARK if self._parks(lease) else KEEP
+        fate, shed = pocket.end_hold(place, self.ranks.of(pocket.key))
+        self.leases.end(lease, waits_after_lapse=lapsed and fate == "queued")
+        if fate == "queued":
             self.pocket_queue.add(pocket)
-        del self.leases.active[lease.id]
+            if not lapsed:
+                self._take_position()  # the pocket moved to the number that it was offered
         for version in shed:
             self._keep_shed(pocket.key, version, self.latest, lease.consumer)
-        if self.ranks == "b":  # `end` does not say which acked keys left, so compare
-            for key, version in held.items():
-                if key not in pocket.records.records:
-                    self.rank_store.view(pocket.key).remember(key, version.rank)
+        return fate
+
+    def _parks(self, lease: Lease) -> bool:
+        """Whether the lapse of this lease reaches the limit."""
+        return lease.expiries + 1 >= self.max_consecutive_expiries
 
     def _publish_record(self, pocket: Pocket, key: str, rank: int) -> Published:
-        if self.ranks == "b" and key not in pocket.records.records:
-            # Layout b: this queue judges a key that left, by the record queue's own rule.
-            last = self.rank_store.view(pocket.key).last_rank(key)
-            if last is not None and rank == last:
-                raise Refused("equal_rank")
-            if last is not None and rank < last:
-                return Published("stale", Shed(key, rank, None, "stale"))
-        lent = self._lent_ranks(pocket.key)
-        return pocket.publish(key, rank, self.next_position, None, lent)
-
-    def _lent_ranks(self, pocket_key: str) -> View | None:
-        """Layout c: made for one call, and dropped after it."""
-        return self.rank_store.view(pocket_key) if self.ranks == "c" else None
+        return pocket.publish(key, rank, self.next_position, None, self.ranks.of(pocket.key))
 
     def _new_pocket(self, key: str, position: int) -> Pocket:
-        memory = OwnRanks() if self.ranks == "a" else NoRanks()
-        kind = CountingPocket if self.count_on == "pocket" else self.pocket_kind
-        pocket = self.pockets[key] = kind(key, position, memory)
+        pocket = self.pockets[key] = self.pocket_kind(key, position)
         self.pocket_queue.add(pocket)
         return pocket
 
@@ -231,11 +199,7 @@ class Queue:
 
     def _marked(self, lease: Lease, now: int) -> None:
         self._extend(lease, max(now, self.latest))
-        self._reset_expiries(self.pockets[lease.pocket_key])
-
-    def _reset_expiries(self, pocket: Pocket) -> None:
-        if self.count_on == "leases":
-            self.leases.reset_expiries(pocket.key)
+        lease.expiries = 0
 
     def _extend(self, lease: Lease, at: int) -> None:
         self.latest, lease.expires_at = at, at + self.lease_ttl

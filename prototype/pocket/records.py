@@ -8,6 +8,8 @@ Different from the crate: `pull` also adds to an open hold, and there is no held
 
 from dataclasses import dataclass
 
+from ranks import Ranks
+
 
 class Refused(Exception):
     """The call changed nothing. `args[0]` is the reason, in the specification's words."""
@@ -57,16 +59,14 @@ class Record:
 
 
 class RecordQueue:
-    """One pocket's records. It owns a rank memory, or is `lent` one for a call: see `ranks.py`."""
+    """One pocket's records. It keeps no ranks of keys that left: it is lent them for a call."""
 
-    def __init__(self, memory) -> None:
+    def __init__(self) -> None:
         self.records: dict[str, Record] = {}
-        self.memory = memory
 
-    def publish(self, key: str, rank: int, arrival: int, payload: object, lent=None) -> Published:
-        memory = lent or self.memory
+    def publish(self, key: str, rank: int, arrival: int, payload: object, ranks: Ranks) -> Published:
         record = self.records.get(key)
-        newest = record.rank if record else memory.last_rank(key)
+        newest = record.rank if record else ranks.last_rank(key)
         if newest is not None and rank == newest:
             raise Refused("equal_rank")
         if newest is not None and rank < newest:
@@ -107,9 +107,8 @@ class RecordQueue:
         found = [(r.position, key, r.held) for key, r in self.records.items() if r.held]
         return {key: held for _, key, held in sorted(found, key=lambda entry: entry[0])}
 
-    def end(self, lent=None) -> list[Shed]:
+    def end(self, ranks: Ranks) -> list[Shed]:
         """End the hold. Like the crate, it does not report the versions that were acked."""
-        memory = lent or self.memory
         shed = []
         for key, held in self.held().items():
             record = self.records[key]
@@ -122,7 +121,7 @@ class RecordQueue:
                 shed.append(Shed(key, held.rank, held.payload, "nacked", held.note))
             if held.deferred_position is None:
                 del self.records[key]
-                memory.remember(key, held.rank)
+                ranks.remember(key, held.rank)
             else:
                 record.position = held.deferred_position
         return shed
