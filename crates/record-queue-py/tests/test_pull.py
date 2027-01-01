@@ -244,6 +244,31 @@ def test_a_loop_excludes_records_pulled_while_it_builds_its_own(
     assert [record.key for record in held] == ["a", "b"]
 
 
+def test_a_further_pull_that_a_release_overtakes_returns_the_records_it_took(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    q = queue("a", "b")
+    held = q.pull(1)
+    build = rq.HeldRecord.__init__
+
+    def release_then_build(record: rq.HeldRecord[str], *row: Any) -> None:
+        monkeypatch.undo()
+        held.release()
+        build(record, *row)
+
+    monkeypatch.setattr(rq.HeldRecord, "__init__", release_then_build)
+    [record] = held.pull()
+    assert (record.key, record.payload, record.mark) == ("b", "b", rq.Mark.UNSETTLED)
+    for call in (record.ack, record.nack):
+        with pytest.raises(rq.HeldSetEnded):
+            call()
+    assert list(held) == [] and held.ended == rq.Ended((), ())
+    assert [(again.key, again.mark) for again in q.pull()] == [
+        ("a", rq.Mark.UNSETTLED),
+        ("b", rq.Mark.UNSETTLED),
+    ]
+
+
 def test_a_further_pull_that_ran_out_of_stack_loses_no_record() -> None:
     keys = ["a", "b", "c", "d"]
     interrupted = 0
