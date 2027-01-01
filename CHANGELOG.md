@@ -40,6 +40,9 @@ They stay in Git history at commit `aa5ca5b`.
 - `RecordQueue`, which publishes versions and reports which keys have a record. A higher
   rank replaces the stored version, a lower one is shed as stale, and an equal one is
   refused. Each shed version is returned to the caller.
+- `RecordQueue::pull` hands out queued records in order and opens a held set for them.
+  `open_held_set` and `held_records` show what is held. A version published over a held record
+  waits behind it, and a higher rank replaces the waiting version.
 
 ## record-queue-py [Unreleased][record-queue-py-unreleased]
 
@@ -50,6 +53,9 @@ They stay in Git history at commit `aa5ca5b`.
 - The specification of what the Python interface adds to the record queue.
 - `record_queue.RecordQueue` supports `publish(key, *, rank, payload)`, `len(queue)`, and
   `key in queue`. Publish can raise `EqualRank` or `RankOutOfRange`.
+- `queue.pull(limit=None)` returns a `HeldSet` of `HeldRecord`s, and `queue.held` is the open
+  one. A pull raises `AlreadyHeld` while a held set is open; one that takes no record opens
+  none. A held set cannot be released yet.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

@@ -2,9 +2,13 @@
 //! defines what it does.
 
 mod answer;
+mod held_set;
 mod queue;
 
-pub use answer::{PublishOutcome, PublishResult, Refusal, ShedReason, ShedVersion};
+pub use answer::{
+    HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, Refusal, ShedReason, ShedVersion,
+};
+pub use held_set::HeldSet;
 pub use queue::RecordQueue;
 
 /// Returns the version of this crate.

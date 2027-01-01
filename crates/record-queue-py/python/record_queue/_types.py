@@ -10,7 +10,8 @@ class Outcome(Enum):
     NEW_KEY = "new_key"
     """The key had no record, so the version made one."""
     SUPERSEDED = "superseded"
-    """The rank was higher than the stored one, so the version replaced it."""
+    """The rank was higher than the newest stored one. The version replaced that one, or waits
+    behind it if it is held."""
     STALE = "stale"
     """The rank was lower than the stored one, so the version was shed."""
 
@@ -22,6 +23,13 @@ class ShedReason(Enum):
     """A version with a higher rank replaced it."""
     STALE = "stale"
     """It arrived with a rank below the stored one."""
+
+
+class Mark(Enum):
+    """What has been said of a held record."""
+
+    UNSETTLED = "unsettled"
+    """Nothing yet."""
 
 
 @dataclass(frozen=True)

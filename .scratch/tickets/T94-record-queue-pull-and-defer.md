@@ -1,7 +1,7 @@
 ---
 id: T94
 title: "Pull records into a held set, inspect views, and defer publishes while held"
-status: todo
+status: done
 depends_on: [T93]
 parallel_with: []
 branch: ticket/t94-record-queue-pull-and-defer
@@ -201,9 +201,163 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-- **Baseline:**
+Quoted outputs are from commit `0ee6fe1`, the last change before the pull request, unless a
+line names another commit. "Pull request review" below covers the later fixes.
+
+- **Baseline:** `just check` at `9560072`, before any edit: "All checks passed and the
+  worktree is unchanged."
 - **Implementation summary:**
-- **Obligation reconciliation (`record-queue` and `record-queue-py`):**
-- **Verification output:**
+  - `record-queue`: `pull` hands out queued records in `(position, key)` order and opens a held
+    set. `open_held_set` and `held_records` show what is held. The specifications are unchanged.
+  - A record keeps the version it handed out. A newer version waits beside it with its own
+    position, and a still newer one replaces the waiting one.
+  - The queue stores whether a held set is open and builds the `HeldSet` handle when asked, so
+    there is no second copy of the token for `clone` to update.
+  - `pull` clones every payload before it changes a record. A panic in a payload's `Clone`
+    therefore leaves nothing held.
+  - `RecordQueue::new` is no longer `const`, because `Arc::new` is not. The team chose this over
+    creating the token at the first pull, which adds a state. `const` can come back later without
+    breaking a caller.
+  - `record-queue-py`: the maintainer ruled on 2026-12-31 that a Python rank must be a real
+    `int`. `limit` follows the same rule: it takes `None` or a real `int` of any size. No code of
+    an `int` subclass runs while it is read. `AlreadyHeld` has no arguments. `HeldRecord` is read-only.
+  - The two publish models now cover pull and defer, so they are renamed `model.rs` and
+    `test_model.py`.
+- **Obligation reconciliation (`record-queue` and `record-queue-py`):** counted as in `T93`.
+  - `record-queue`: 52 obligations, 35 covered, 17 uncovered.
+  - `record-queue-py`: 33 obligations, 13 covered, 20 uncovered.
+  - The maintainer accepted two more reasons than this ticket allows on 2026-12-31: "part needs"
+    a named later ticket, and "no caller sees `opening`". `T97` and `T99` reconcile them all.
+  - The team, not the maintainer, chose two more. In one, the storage cannot express a breach,
+    or has no such field; the row names the type or field. In another, the guard repeats the
+    selection made by the only rule that reaches it.
+
+| `record-queue`, uncovered | Reason |
+| --- | --- |
+| `enum-comparable.Mark` | Part needs `T97` (`acked` and `nacked`); a `Mark` is compared with itself |
+| `value-equality.HeldView` | Part needs `T97` (a second mark); key, rank and payload are tested |
+| `entity-relationship.RecordQueue.held_sets` | Part needs `T95` (an ended held set); the open one is tested |
+| `projection.RecordQueue.open_held_sets` | Part needs `T95`: no held set can end yet, so nothing is filtered out |
+| `entity-fields.HeldSet` | Part needs `T95` (`status` ended); the queue it belongs to is tested |
+| `when-presence.Record.held_set`, `when-set.HoldRecord.Record.held_set` | `Record` has no `held_set` field, because at most one held set is open |
+| `invariant.Record.HeldBelongsToQueue`, `invariant.Record.HeldBelongsToOpenSet` | The storage cannot express a breach: `Record` has no `held_set` field |
+| `invariant.Record.HeldRankInRange` | The storage cannot express a breach: `Version.rank` is an `i64` |
+| `rule-failure.DeferBehindHeldVersion.1` | Guard restates `RecordRankInRange`; `i64` makes the failure impossible to write |
+| `rule-success.HoldRecord` | Part needs `T97` (`nack_note`); every other field is tested |
+| `when-set.HoldRecord.Record.nack_note` | Needs `T97` (`nack_note`) |
+| `rule-failure.HoldRecord.1`, `rule-failure.HoldRecord.2` | Guard repeats the selection in `PullOpensHeldSet`, which takes stored, queued records |
+| `surface-actor.HeldSetAccess` | Surface names no actor |
+| `surface-provides.HeldSetAccess` | Needs `T95` (`End`), `T96` (`PullMore`) and `T97` (`Ack`, `Nack`) |
+
+| `record-queue-py`, uncovered | Reason |
+| --- | --- |
+| `entity-relationship.PyQueue.holds` | Part needs `T95` (a `HeldSet` with its queue); the open hold is tested |
+| `entity-fields.PyHeldSet` | Part needs `T95` (`queue`, `ended_result`) and `T99` (`exit_block`); `records` is tested |
+| `invariant.PyHeldSet.CoreQueueMatches` | The storage cannot express a breach: `HeldSet` has no `inner` field |
+| `entity-optional.PyHeldSet.inner` | `HeldSet` has no `inner` field, because the core is asked for its open held set |
+| `entity-fields.HeldRecord` | Part needs `T97` (`held_set`); key, rank, payload and mark are tested |
+| `rule-failure` for `PyPull.1`, `WrapOpenedHeldSet.1`, `WrapOpenedHeldSet.2`, `WrapEmptyPull.1`, `WrapEmptyPull.2` | No caller sees `opening` |
+| `rule-success.WrapOpenedHeldSet`, `rule-entity-creation.WrapOpenedHeldSet.1` | Part needs `T95` (`queue`) and `T99` (`exit_block`); the open set and its records are tested |
+| `rule-success.WrapEmptyPull`, `rule-entity-creation.WrapEmptyPull.1` | Part needs `T95` (`ended_result`) and `T99` (`exit_block`); the empty set is tested |
+| `rule-failure.EmptyPullAnswer.2` | Guard repeats the selection in `WrapEmptyPull`: only it creates an ended set with no core set |
+| `surface-actor` for `PyHeldSetAccess`, `HeldRecordAccess` | Surface names no actor |
+| `surface-exposure.PyHeldSetAccess` | Part needs `T95` (`Ended`); the count and the records are tested |
+| `surface-provides.PyHeldSetAccess` | Needs `T95` to `T97` and `T99` |
+| `surface-provides.HeldRecordAccess` | Needs `T97` (`ack`, `nack`) |
+
+  Obligations that `T93` left for a later ticket, outside the counts above:
+
+| Obligation | Now |
+| --- | --- |
+| `rule-failure.Supersede.4`, `surface-exposure.QueueAccess`, `surface-provides.QueueAccess` | Covered by `model::every_rule_fires_around_an_open_held_set` |
+| `surface-provides.PyQueueAccess` | Covered by `test_pull::test_pull_and_defer_example` |
+| `rule-success.PyPublish` | Part needs `T95`: the arrival stored while a held set is open; the one stored otherwise is tested |
+| `projection.RecordQueue.queued_records` | Part needs `T96`: no pull is accepted while a record is held |
+| `entity-fields.RecordQueue` | Part needs `T95` (an ended held set) |
+| `entity-fields.Record` | Part needs `T97` (`nack_note`) |
+| `entity-fields.PyQueue` | Part needs `T95` (a `HeldSet` with its queue) and `T98` (`on_shed`) |
+| `invariant.PyQueue.OpeningHasNoHolds` | No caller sees `opening` |
+
+- **Verification output:** at `0ee6fe1`.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just test` | 0 | "33 tests run: 33 passed, 0 skipped", and 23 doc tests passed |
+| `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
+| `just py-lint` | 0 | "11 files already formatted" |
+| `just py-typecheck` | 0 | "All checks passed!" |
+| `just py-test` | 0 | "53 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.60%, floor 90% |
+
+  `just mutants` for both crates is a report, not a gate: exit 2, 130 mutants, 44 caught, 83
+  unviable, 3 missed. The three are the ones `T93` reported: `__len__` fixed to 1, and
+  `__traverse__` and `__clear__` as no-ops. The tool does not run `pytest`, which fails on each
+  of them when planted in a copy of `0ee6fe1`.
+
 - **Review record:**
+  - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
+    requests, which replaces the pickup rule in §11. The maintainer also ruled that each
+    ticket gets three adversarial rounds by both reviewers, which replaces the single
+    checkpoint and the two-round limit in §14, and that the reviewers are Codex plus
+    whichever of Neon and Opus did not build.
+  - Builder: Claude Code, Claude Opus 5.6. Reviewers: Codex CLI with Sol (`gpt-6.2-sol`, high),
+    and Antigravity CLI with Gemini Neon (high). Triage: a separate Claude Opus 5.6 session
+    that neither wrote nor reviewed the change.
+  - Round 1, correctness, at `0ed9117` (`ai_tmp/review/T94-1/verdicts.md`): 12 findings, 10
+    distinct: 7 valid, 1 partly valid, 2 rejected. Two changed behaviour: a payload whose `Clone`
+    panicked left records held with no open held set, and an `int` subclass could change what
+    `limit` meant. The others were an implicit sort key, missing tests and overclaimed
+    obligations. Rejected, with both reviewers agreeing: an equality test for `PullOutcome`, which
+    is a plain derive and not a specification value; a change to the model for a fault that its
+    next check catches; and, in the partly valid finding, tests for `from None`, which changes only
+    what a traceback shows. Fixed in `161cb16` and `b1904c2`, and the finders reran their
+    reproductions to confirm it.
+  - Round 2, architecture and simplicity, at `b1904c2` (`ai_tmp/review/T94-2/verdicts.md`): 5
+    findings, all rejected. Merging two helpers on `Record`, and sharing an ordering helper in the
+    Rust model, each made the code longer once compiled. Deriving deferral from the ranks would
+    move the models away from the rules' own guards. Moving a free function onto `Record` changed
+    nothing. Returning early for a limit below 1 saves work only when nothing is held, and `T96`
+    needs the general path; Sol still favoured it, and Neon agreed with the rejection.
+  - Round 3, every line justifies its existence, at `b1904c2`
+    (`ai_tmp/review/T94-3/verdicts.md`): ledgers of 414 rows (Sol) and 130 rows (Neon), each
+    covering all 19 files. 7 proposals, 5 valid: two tests cut because the model catches the same
+    faults, and three small edits. Rejected, and withdrawn by Neon: cutting the equality test for
+    `HeldView`, which has an obligation, and dropping the filter on queued records in `pull`,
+    which states the rule. Fixed in `0ee6fe1`.
+- **Pull request review:** Copilot reviewed `bac84ba` and made three comments on pull request 142.
+  The builder reproduced each one, and all three were valid.
+  - The changelog said that any second pull is refused. Fixed in `1d07e14`.
+  - A shallow copy of a queue shared its records but not its held set. Copying or pickling a
+    `RecordQueue` or a `HeldSet` now raises `TypeError` (`077ed32`).
+  - A failure between the core's pull and the Python `HeldSet`, such as a `RecursionError`, left a
+    held set that nobody could reach. `_NativeQueue.pull` now returns nothing, and `queue.held`
+    builds the set from a new `_NativeQueue.held()` when it has none (`235c755`). The team, not the
+    maintainer, chose this over the design above, where `pull` returns the rows and a second lookup
+    is banned: `OpenHoldMatchesCore` and `PyQueueAccess` need the held set to stay reachable.
+  - Copilot then reviewed `6bf6ab3` and made three more comments: two valid, one partly valid. The
+    fix in `235c755` had caused the first two. Code that runs during a pull, such as a signal
+    handler or a finalizer, could open a held set that an empty pull then returned as its own, or
+    read a held set that the pull then replaced. Both are fixed in `2b26383`.
+  - The third was about speed. `pull` now selects the records a limit takes before it sorts them
+    (`30bf5fc`). For one record from a million, that took 20 ms instead of 212 ms with keys in no
+    particular order, and 24 ms instead of 12 ms with keys in arrival order.
+  - `just check` at `30bf5fc`: exit 0, "All checks passed and the worktree is unchanged."; 33 Rust
+    tests and 62 Python tests passed, and line coverage is 97.70%. `just mutants` for both crates:
+    133 mutants, 46 caught, 84 unviable, and the same 3 missed. The obligation counts are unchanged.
 - **Open points:**
+  - `T95` must advance `generation`, with a test: nothing can end a held set before then, so it is
+    always 0 now. It should also test the position of a record published while a set is open, and
+    remove "A held set cannot be released yet" from the changelog. `release` must clear
+    `RecordQueue._held`, and a failure between the core's `end` and that step needs care.
+    A release that runs during a pull needs the same tests as a pull that does.
+  - `T96` must show that a loop over a `HeldSet` takes a snapshot. The copy is made now, but no
+    test can see it. A failure after `HeldSet.pull` adds records can lose them in the same way
+    as above; `_NativeQueue.held()` can supply them. It should share
+    the code in `pull` that selects and sorts.
+  - `T97` reads `Deferred.position`, which has a `dead_code` expect until then. It also stores the
+    mark and adds `HeldRecord.held_set`. It should test the arrival that the bridge passes for a
+    deferred version: a bridge that passed 0 while a set is open would pass every test now.
+    It should also decide whether a `HeldRecord` can be copied, and keep the marks if a held set is
+    rebuilt: a rebuilt record is always unsettled now.
+  - `T98`: a failure after the core accepts a publish can lose the shed version before the caller or
+    `on_shed` gets it. The queue stays correct, so this ticket leaves it.

@@ -14,4 +14,8 @@ class RankOutOfRange(Refusal):
 
 
 class EqualRank(Refusal):
-    """The rank equals the stored rank of the key."""
+    """The rank equals the newest stored rank of the key."""
+
+
+class AlreadyHeld(Refusal):
+    """The queue already has an open held set."""

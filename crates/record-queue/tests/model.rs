@@ -1,0 +1,399 @@
+//! A record queue checked against a model of its specification after every step.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "an integration test file is its own test module"
+)]
+
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
+use record_queue::{
+    HeldSet, HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, RecordQueue, Refusal,
+    ShedReason,
+};
+
+const KEYS: [&str; 4] = ["", "a", "\u{e9}", "e\u{301}"];
+
+type Shed = (String, i64, usize, ShedReason, Option<()>);
+type Answer = Result<(PublishOutcome, Option<Shed>), Refusal>;
+type View = (String, i64, usize, Mark);
+type Pulled = Result<Option<(HeldSet, Vec<View>)>, Refusal>;
+
+fn answer(result: Result<PublishResult<usize>, Refusal>) -> Answer {
+    let result = result?;
+    let shed = result
+        .shed
+        .map(|shed| (shed.key, shed.rank, shed.payload, shed.reason, shed.note));
+    Ok((result.outcome, shed))
+}
+
+fn views(records: Vec<HeldView<usize>>) -> Vec<View> {
+    records
+        .into_iter()
+        .map(|view| (view.key, view.rank, view.payload, view.mark))
+        .collect()
+}
+
+fn pulled(result: Result<PullOutcome<usize>, Refusal>) -> Pulled {
+    Ok(match result? {
+        PullOutcome::Held { held_set, records } => Some((held_set, views(records))),
+        _ => None,
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    /// The key, the rank and the arrival. The payload is the step's index.
+    Publish(&'static str, i64, i64),
+    Pull(Option<i64>),
+}
+
+/// A record as the specification describes it.
+struct Record {
+    key: &'static str,
+    rank: i64,
+    payload: usize,
+    position: i64,
+    held: Option<Held>,
+}
+
+impl Record {
+    fn nothing_deferred(&self) -> bool {
+        let held = self.held.as_ref();
+        held.is_some_and(|held| held.deferred_position.is_none())
+    }
+}
+
+/// The fields a record has only while it is held.
+struct Held {
+    rank: i64,
+    payload: usize,
+    mark: Mark,
+    deferred_position: Option<i64>,
+}
+
+/// The one rule whose `requires` clauses all hold.
+fn only_rule(rules: &[(&'static str, bool)]) -> &'static str {
+    let enabled: Vec<_> = rules.iter().filter(|(_, holds)| *holds).collect();
+    assert_eq!(enabled.len(), 1, "one rule fires, not {enabled:?}");
+    enabled[0].0
+}
+
+/// A queue, and what the rules say it stores.
+#[derive(Default)]
+struct Model {
+    queue: RecordQueue<usize>,
+    records: Vec<Record>,
+    held_set: Option<HeldSet>,
+}
+
+impl Model {
+    /// Publishes, checks the answer, and returns the rule that fired.
+    fn publish(
+        &mut self,
+        key: &'static str,
+        rank: i64,
+        arrival: i64,
+        payload: usize,
+    ) -> &'static str {
+        let actual = answer(self.queue.publish(key.to_owned(), rank, arrival, payload));
+        let record = self.records.iter_mut().find(|record| record.key == key);
+        let exists = |holds: fn(&Record, i64) -> bool| {
+            record.as_ref().is_some_and(|record| holds(record, rank))
+        };
+        let rule = only_rule(&[
+            ("PublishNewKey", record.is_none()),
+            (
+                "Supersede",
+                exists(|record, rank| rank > record.rank && !record.nothing_deferred()),
+            ),
+            (
+                "DeferBehindHeldVersion",
+                exists(|record, rank| rank > record.rank && record.nothing_deferred()),
+            ),
+            (
+                "DropStalePublish",
+                exists(|record, rank| rank < record.rank),
+            ),
+            (
+                "RefusePublishEqualRank",
+                exists(|record, rank| rank == record.rank),
+            ),
+        ]);
+        let shed = |rank, payload, reason| Some((key.to_owned(), rank, payload, reason, None));
+        let expected = match (rule, record) {
+            ("Supersede", Some(record)) => {
+                let shed = shed(record.rank, record.payload, ShedReason::Superseded);
+                (record.rank, record.payload) = (rank, payload);
+                Ok((PublishOutcome::Superseded, shed))
+            }
+            ("DeferBehindHeldVersion", Some(record)) => {
+                (record.rank, record.payload) = (rank, payload);
+                if let Some(held) = &mut record.held {
+                    held.deferred_position = Some(arrival);
+                }
+                Ok((PublishOutcome::Superseded, None))
+            }
+            ("DropStalePublish", _) => Ok((
+                PublishOutcome::Stale,
+                shed(rank, payload, ShedReason::Stale),
+            )),
+            ("RefusePublishEqualRank", _) => Err(Refusal::EqualRank),
+            _ => {
+                assert_eq!(rule, "PublishNewKey");
+                self.records.push(Record {
+                    key,
+                    rank,
+                    payload,
+                    position: arrival,
+                    held: None,
+                });
+                Ok((PublishOutcome::NewKey, None))
+            }
+        };
+        assert_eq!(actual, expected);
+        rule
+    }
+
+    /// Pulls, checks the answer, and returns the rule that fired.
+    fn pull(&mut self, limit: Option<i64>) -> &'static str {
+        let actual = pulled(self.queue.pull(limit));
+        let open = self.held_set.is_some();
+        let queued = self.records.iter().any(|record| record.held.is_none());
+        let rule = only_rule(&[
+            (
+                "PullOpensHeldSet",
+                !open && limit.is_none_or(|limit| limit >= 1) && queued,
+            ),
+            (
+                "PullFindsNothing",
+                !open && (limit.is_some_and(|limit| limit < 1) || !queued),
+            ),
+            ("RefusePullAlreadyHeld", open),
+        ]);
+        let expected = match rule {
+            "PullOpensHeldSet" => {
+                let views = self.hold(limit);
+                self.held_set = self.queue.open_held_set();
+                Ok(self.held_set.clone().map(|held_set| (held_set, views)))
+            }
+            "PullFindsNothing" => Ok(None),
+            _ => Err(Refusal::AlreadyHeld),
+        };
+        assert_eq!(actual, expected);
+        rule
+    }
+
+    /// `take_ordered`, then `HoldRecord` for each record it gives. Returns their views.
+    fn hold(&mut self, limit: Option<i64>) -> Vec<View> {
+        let mut batch: Vec<_> = self
+            .records
+            .iter_mut()
+            .filter(|record| record.held.is_none())
+            .collect();
+        batch.sort_unstable_by_key(|record| (record.position, record.key));
+        let limit = limit.and_then(|limit| usize::try_from(limit).ok());
+        batch.truncate(limit.unwrap_or(usize::MAX));
+        for record in &mut batch {
+            record.held = Some(Held {
+                rank: record.rank,
+                payload: record.payload,
+                mark: Mark::Unsettled,
+                deferred_position: None,
+            });
+        }
+        batch
+            .iter()
+            .filter_map(|record| held_view(record))
+            .collect()
+    }
+
+    /// Checks everything the queue shows against the model, and the invariants it can show.
+    fn check(&self) {
+        let queue = &self.queue;
+        let records = &self.records;
+        assert_eq!(queue.len(), records.len());
+        assert_eq!(queue.is_empty(), records.is_empty());
+        let mut keys: Vec<_> = queue.keys().collect();
+        let mut expected_keys: Vec<_> = records.iter().map(|record| record.key).collect();
+        keys.sort_unstable();
+        expected_keys.sort_unstable();
+        assert_eq!(keys, expected_keys);
+        for key in ["never published", "k1"].iter().chain(&KEYS) {
+            let expected = records.iter().any(|record| record.key == *key);
+            assert_eq!(queue.contains_key(key), expected, "{key:?}");
+        }
+        self.check_held();
+        self.check_stored_versions();
+    }
+
+    fn check_held(&self) {
+        let queue = &self.queue;
+        let held_records = views(queue.held_records());
+        let mut held: Vec<_> = self.records.iter().collect();
+        held.sort_unstable_by_key(|record| (record.position, record.key));
+        let expected: Vec<_> = held.into_iter().filter_map(held_view).collect();
+        assert_eq!(held_records, expected);
+        assert_eq!(queue.open_held_set(), self.held_set);
+        // HeldRecordsNeedOpenSet and OpenHasHeldRecords.
+        assert_eq!(queue.open_held_set().is_some(), !held_records.is_empty());
+        // HeldVersionNotNewer: a held rank never replaces the newest stored one.
+        for (key, rank, _, _) in held_records {
+            let probe = answer(queue.clone().publish(key, rank, 0, 0));
+            assert!(!matches!(probe, Ok((PublishOutcome::Superseded, _))));
+        }
+    }
+
+    fn check_stored_versions(&self) {
+        // A held record with nothing deferred stores one payload, the one its view shows
+        // (HeldCopiesAgree).
+        let mut payloads: Vec<_> = self.queue.payloads().copied().collect();
+        let mut expected: Vec<_> = Vec::new();
+        for record in &self.records {
+            expected.extend(record.held.as_ref().map(|held| held.payload));
+            if !record.nothing_deferred() {
+                expected.push(record.payload);
+            }
+        }
+        payloads.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(payloads, expected);
+        for record in &self.records {
+            // The highest rank replaces any lower version that is not held.
+            let probe = self
+                .queue
+                .clone()
+                .publish(record.key.to_owned(), i64::MAX, 0, 0);
+            let shed = (
+                record.key.to_owned(),
+                record.rank,
+                record.payload,
+                ShedReason::Superseded,
+                None,
+            );
+            let expected = if record.rank == i64::MAX {
+                Err(Refusal::EqualRank)
+            } else {
+                let shed = (!record.nothing_deferred()).then_some(shed);
+                Ok((PublishOutcome::Superseded, shed))
+            };
+            assert_eq!(answer(probe), expected);
+        }
+        if self.held_set.is_none() {
+            // Nothing is held, so a pull shows every record in order.
+            let mut records: Vec<_> = self.records.iter().collect();
+            records.sort_unstable_by_key(|record| (record.position, record.key));
+            let expected: Vec<_> = records
+                .into_iter()
+                .map(|record| {
+                    let key = record.key.to_owned();
+                    (key, record.rank, record.payload, Mark::Unsettled)
+                })
+                .collect();
+            let all = pulled(self.queue.clone().pull(None));
+            let all = all.map(|held| held.map_or(Vec::new(), |(_, views)| views));
+            assert_eq!(all, Ok(expected));
+        }
+    }
+}
+
+fn held_view(record: &Record) -> Option<View> {
+    let held = record.held.as_ref()?;
+    Some((record.key.to_owned(), held.rank, held.payload, held.mark))
+}
+
+/// Runs each step, checks its answer and the queue after it, and returns the rules that fired.
+fn run(steps: &[Step]) -> Vec<&'static str> {
+    let mut model = Model::default();
+    let mut fired = Vec::new();
+    for (payload, &step) in steps.iter().enumerate() {
+        fired.push(match step {
+            Step::Publish(key, rank, arrival) => model.publish(key, rank, arrival, payload),
+            Step::Pull(limit) => model.pull(limit),
+        });
+        model.check();
+    }
+    fired
+}
+
+#[test]
+fn a_new_queue_is_empty() {
+    let model = |queue| Model {
+        queue,
+        ..Model::default()
+    };
+    model(RecordQueue::new()).check();
+    model(RecordQueue::default()).check();
+}
+
+#[test]
+fn ranks_compare_as_signed_64_bit_integers() {
+    let ranks = [i64::MIN, -1, 0, i64::MAX, i64::MAX, 0, -1, i64::MIN];
+    let [new, higher, equal, lower] = [
+        "PublishNewKey",
+        "Supersede",
+        "RefusePublishEqualRank",
+        "DropStalePublish",
+    ];
+    assert_eq!(
+        run(&ranks.map(|rank| Step::Publish("k1", rank, 0))),
+        [new, higher, higher, higher, equal, lower, lower, lower]
+    );
+}
+
+#[test]
+fn keys_that_look_alike_or_are_empty_have_their_own_records() {
+    let steps = ["", "\u{e9}", "e\u{301}"].map(|key| Step::Publish(key, 1, 0));
+    assert_eq!(run(&steps), ["PublishNewKey"; 3]);
+}
+
+#[test]
+fn every_rule_fires_around_an_open_held_set() {
+    let steps = [
+        (Step::Pull(None), "PullFindsNothing"),
+        (Step::Publish("a", 1, 5), "PublishNewKey"),
+        (Step::Publish("", 1, 5), "PublishNewKey"),
+        (Step::Publish("\u{e9}", 1, 6), "PublishNewKey"),
+        (Step::Pull(Some(0)), "PullFindsNothing"),
+        (Step::Pull(Some(2)), "PullOpensHeldSet"),
+        (Step::Pull(Some(0)), "RefusePullAlreadyHeld"),
+        (Step::Publish("a", 1, 7), "RefusePublishEqualRank"),
+        (Step::Publish("a", 0, 7), "DropStalePublish"),
+        (Step::Publish("a", 3, 7), "DeferBehindHeldVersion"),
+        (Step::Publish("a", 2, 8), "DropStalePublish"),
+        (Step::Publish("a", 3, 8), "RefusePublishEqualRank"),
+        (Step::Publish("a", 4, 8), "Supersede"),
+        // A record that is still queued, and a new one.
+        (Step::Publish("\u{e9}", 2, 9), "Supersede"),
+        (Step::Publish("e\u{301}", 1, -1), "PublishNewKey"),
+    ];
+    assert_eq!(
+        run(&steps.map(|(step, _)| step)),
+        steps.map(|(_, rule)| rule)
+    );
+}
+
+fn any_step() -> impl Strategy<Value = Step> {
+    let rank = prop::sample::select(vec![i64::MIN, -1, 0, 1, i64::MAX]);
+    // Small arrivals tie with each other often.
+    let arrival = prop_oneof![any::<i64>(), -1..=1_i64];
+    let limit = prop::option::of(prop::sample::select(vec![i64::MIN, 0, 1, 2, i64::MAX]));
+    prop_oneof![
+        8 => (prop::sample::select(&KEYS), rank, arrival)
+            .prop_map(|(key, rank, arrival)| Step::Publish(key, rank, arrival)),
+        1 => limit.prop_map(Step::Pull),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        failure_persistence: None,
+        rng_seed: RngSeed::Fixed(94),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn any_sequence_follows_the_rules(steps in prop::collection::vec(any_step(), 0..32)) {
+        run(&steps);
+    }
+}
