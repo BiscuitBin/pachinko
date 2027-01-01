@@ -1,6 +1,7 @@
 """The record queue, its held sets and the records in them."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from typing import NoReturn
 
 from record_queue._exceptions import (
@@ -9,6 +10,7 @@ from record_queue._exceptions import (
     HeldSetEnded,
     HeldSetOpen,
     MarkConflict,
+    OnShedFailed,
     RankOutOfRange,
     RecordNotHeld,
 )
@@ -27,6 +29,25 @@ _REFUSALS = {
 
 def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed[T]:
     return Shed(key, rank, payload, ShedReason(reason), note)
+
+
+def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> None:
+    failures: list[tuple[Shed[T], Exception]] = []
+    for version in shed:
+        try:
+            on_shed(version)
+        except Exception as error:
+            failures.append((version, error))
+        except BaseException as stop:
+            if failures:
+                # A stop that refuses a note (for example a frozen dataclass) must still propagate.
+                with suppress(Exception):
+                    BaseException.add_note(
+                        stop, f"on_shed failed for {len(failures)} shed version(s)"
+                    )
+            raise
+    if failures:
+        raise OnShedFailed(failures)
 
 
 class _Hold[T]:
@@ -155,16 +176,26 @@ class HeldSet[T]:
         its old place, or shed if a newer version waits behind it. The newer version is queued: at
         the old place behind an unsettled one, and behind a marked one where the first to wait
         arrived.
-        Releasing an ended set changes nothing and returns the same result again.
+        Releasing an ended set changes nothing, and returns the same result again without calling
+        `on_shed`.
+
+        `on_shed` runs after the queue change commits. Raises `OnShedFailed` if every call was
+        made and at least one raised an `Exception`; any other `BaseException` skips the rest
+        and propagates instead. Do not retry after either: `ended` has the result.
         """
         queue = self._hold.queue
         if queue is not None:
-            queue._native.end(self, self._shed)
+            # Read before the call, because code that reads `ended` during it replaces `_shed`.
+            rows = self._shed
+            ended_here = queue._native.end(self, rows)
             # Before the result is built, because that can fail. The queue goes last, so that a
             # repeated release finishes this if it was interrupted.
             self._rows = []
             self._records = {}
             self._hold.queue = None
+            # Only the release that ended the set delivers, if others run during it.
+            if ended_here and queue._on_shed is not None:
+                _deliver(queue._on_shed, (_shed(*row) for row in rows))
         return self.ended
 
     @property
@@ -217,8 +248,23 @@ class RecordQueue[T]:
     `len(queue)` is the number of keys that have a record.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, on_shed: Callable[[Shed[T]], None] | None = None) -> None:
+        """Create an empty queue.
+
+        If `on_shed` is given, it is normally called once for each shed version after the queue
+        change commits. That is not guaranteed: if an exception interrupts `publish` or `release`,
+        `on_shed` may not be called for a version, while the queue itself stays correct.
+        An `Exception` from `on_shed` does not stop the later calls, and any other `BaseException`
+        does. When a stop ends a block or a loop, a failure of `on_shed` can go unnoticed, so a
+        callback should record its own failures.
+        Calling back into the queue from it is neither prevented nor supported, and nothing is
+        promised.
+        Raises `TypeError` if `on_shed` is neither `None` nor callable.
+        """
+        if on_shed is not None and not callable(on_shed):
+            raise TypeError("on_shed must be callable or None")
         self._native: _NativeQueue[T] = _NativeQueue()
+        self._on_shed = on_shed
 
     def publish(self, key: str, *, rank: int, payload: T) -> Published[T]:
         """Publish a version of `key`, which replaces the stored one only if its rank is higher.
@@ -228,12 +274,18 @@ class RecordQueue[T]:
         Raises `UnicodeEncodeError` if `key` holds a lone surrogate, `RankOutOfRange` if `rank`
         does not fit in a signed 64-bit integer, and `EqualRank` if it equals the newest
         stored rank.
+
+        `on_shed` runs after the queue change commits. Raises `OnShedFailed` if it raises an
+        `Exception`. Do not retry after that or a stop.
         """
         try:
             outcome, row = self._native.publish(key, rank, payload)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]](key) from None
-        return Published(Outcome(outcome), _shed(*row) if row is not None else None)
+        shed = _shed(*row) if row is not None else None
+        if shed is not None and self._on_shed is not None:
+            _deliver(self._on_shed, (shed,))
+        return Published(Outcome(outcome), shed)
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
         """Hold up to `limit` queued records, or all of them, oldest first.

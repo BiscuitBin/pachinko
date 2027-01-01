@@ -74,6 +74,12 @@ They stay in Git history at commit `aa5ca5b`.
   `superseded`.
   Releasing again returns the same result, and `held.ended` reads it. While the set is open,
   `held.ended` raises `HeldSetOpen`.
+- `RecordQueue(on_shed=...)` takes a callable. It normally gets each shed version, in order, after
+  `publish` or `held.release()` has changed the queue, though an interrupting exception can skip a
+  call while leaving the queue correct. An `Exception` from it does not stop the later calls;
+  `OnShedFailed` is raised if every call was made and at least one raised an `Exception`, with
+  `failures` pairing each failed version with its error. Any other `BaseException` skips the later
+  calls and propagates instead.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
