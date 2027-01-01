@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 import record_queue as rq
-from helpers import nested, queue, runs_during
+from helpers import interrupt, nested, queue, runs_during
 
 
 def test_ack_and_nack_example() -> None:
@@ -229,9 +229,6 @@ def test_a_mark_made_before_its_record_is_built_shows_on_it(further: bool) -> No
 def test_a_mark_that_an_exception_interrupts_is_whole_or_absent(
     call: MarkCall, mark: rq.Mark
 ) -> None:
-    def interrupt() -> None:
-        raise InterruptedError
-
     met = set()
     for moment in count():
         q = queue("a")

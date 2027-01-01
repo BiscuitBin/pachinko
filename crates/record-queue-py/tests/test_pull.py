@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import record_queue as rq
-from helpers import nested, queue, runs_during
+from helpers import interrupt, nested, queue, runs_during
 
 
 def test_pull_and_defer_example() -> None:
@@ -174,18 +174,17 @@ def test_a_queue_held_set_or_record_cannot_be_duplicated(
 
 
 def queues_with_an_interrupted_pull() -> Iterator[rq.RecordQueue[str]]:
-    """Yield each queue whose pull opened a held set, then ran out of stack before returning it."""
-    for depth in count():
+    """Yield each queue whose pull opened a held set, then raised before returning it."""
+    for moment in count():
         q = queue("a", "b")
         try:
-            nested(q.pull, depth)
-        except RecursionError:
+            runs_during(q.pull, interrupt, moment)
+            return
+        except InterruptedError:
             try:
-                q.pull()
+                q.pull(0)  # Refused only if the core has an open held set.
             except rq.AlreadyHeld:
                 yield q
-            else:
-                return  # The stack ran out before the held set opened, as it will from here on.
 
 
 def test_held_recovers_a_held_set_that_its_pull_did_not_return() -> None:
