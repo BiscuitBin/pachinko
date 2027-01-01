@@ -19,8 +19,9 @@
 --   - The claim of a pocket. The board asks for the next pocket and then
 --     pulls from it, as one outcome: docs/specs/pachinko.allium.
 --   - How fast an answer is: decision 0023.
---   - New pockets first: open question 6 of docs/specs/pachinko.allium.
---     Until it is ruled, only the position orders pockets.
+--   - New pockets first: decision 0038 rules how it behaves, for after
+--     the MVP. Only the flag's name and the priority model are open. For
+--     the MVP the position alone orders pockets.
 --
 -- Dependencies
 --   docs/specs/pocket.allium (imported as pockets).
@@ -45,7 +46,9 @@ use "./pocket.allium" as pockets
 --
 -- min_by is a black box: the element with the smallest key. No two
 -- pockets have the same position (UniquePocketPosition), so there is one
--- such pocket. Asking changes nothing.
+-- such pocket.
+--
+-- Proposed: asking changes nothing, and the claim is the board's.
 
 rule NextPocket {
     when: AskNextPocket()
@@ -86,8 +89,10 @@ surface PocketOrder {
     @guarantee IndexMatchesPositions
         -- An implementation may keep an index of the order. It then holds
         -- each queued pocket once, at the position on that pocket, and no
-        -- other pocket. A test compares the index with the pockets.
-        -- Decided by the maintainer on 2027-01-01.
+        -- other pocket, after each whole outcome. A test compares the
+        -- index with the pockets. Decided by the maintainer on 2027-01-01.
+        -- The index may name a pocket by its key, because the board keeps
+        -- one pocket for each key.
 
     @guarantee KeptPlacesKeepTheOrder
         -- When the holds of two pockets end and both keep their place,
