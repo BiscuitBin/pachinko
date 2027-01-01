@@ -7,7 +7,7 @@ use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::PyInt;
-use record_queue::{PublishOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
+use record_queue::{PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
 
 pyo3::create_exception!(
     _native,
@@ -63,11 +63,12 @@ impl NativeQueue {
         Ok((outcome_tag(result.outcome)?, shed))
     }
 
-    // Returns no records, because a failure on their way to the caller would lose them.
-    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    /// Returns whether it opened a held set.
+    // It returns no records, because a failure on their way to the caller would lose them.
+    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
-        self.queue.pull(limit).map_err(refusal_to_python)?;
-        Ok(())
+        let outcome = self.queue.pull(limit).map_err(refusal_to_python)?;
+        Ok(matches!(outcome, PullOutcome::Held { .. }))
     }
 
     /// Returns the held records, or an empty list if no held set is open.
@@ -317,7 +318,8 @@ mod tests {
                 let limit = py.eval(limit, None, None).expect("a limit");
                 let held = || queue.call_method0("held").expect("rows").to_string();
                 assert_eq!(held(), "[]");
-                queue.call_method1("pull", (limit,)).expect("no hold");
+                let opened = queue.call_method1("pull", (limit,)).expect("no hold");
+                assert_eq!(opened.is_truthy().expect("a bool"), expected != "[]");
                 assert_eq!(held(), expected);
                 // A waiting version is not the one handed out.
                 queue

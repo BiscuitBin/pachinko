@@ -50,16 +50,19 @@ class RecordQueue[T]:
         `AlreadyHeld` if a held set is open.
         """
         try:
-            self._native.pull(limit)
+            opened = self._native.pull(limit)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]] from None
-        return self.held or HeldSet([])
+        return (opened and self.held) or HeldSet([])
 
     @property
     def held(self) -> HeldSet[T] | None:
         """The open held set, if there is one, even if the `pull` that opened it raised."""
         if self._held is None and (rows := self._native.held()):
-            self._held = HeldSet([HeldRecord(*row) for row in rows])
+            held = HeldSet([HeldRecord(*row) for row in rows])
+            # Checked again, because a signal handler or finalizer can read `held` during the build.
+            if self._held is None:
+                self._held = held
         return self._held
 
     def __reduce__(self) -> NoReturn:
