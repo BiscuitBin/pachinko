@@ -193,7 +193,7 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `a713dbe`, the last change to code, tests and docs, unless a
+Quoted outputs are from commit `ee2c9eb`, the last change to code, tests and docs, unless a
 line names another commit. The commit after it changes only this ticket. The first version was
 finished at `92b566b`. "Update after `T94` merged" covers what came later.
 
@@ -208,7 +208,7 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     record.
   - `notes` yields each stored note, for a garbage collector.
   - `record-queue-py`: a private `_Hold` has the queue and the marks. A `HeldSet` and its records
-    share it, so a kept record does not keep the other payloads of an ended set.
+    share it, so a record kept after a completed release does not keep the other payloads.
   - The native `ack` and `nack` take the `HeldSet`, as `pull_more` and `end` do, and refuse one that
     is not the open set. They also add the mark to the set's own dict, by key. So a mark is in the
     core and in Python alike, or in neither, and a record built after its mark shows it.
@@ -219,10 +219,8 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
   - The native calls take more than the design section above says: `ack(key, held_set, marks)`,
     `nack(key, note, held_set, marks)` and `end(held_set, shed)`. Only the native queue knows which
     set is open, so each call names its set. Each answer goes into something that outlives the call.
-    A set that is not the open one is refused as `HeldSetEnded`, not with a `RuntimeError`.
-  - A `HeldRecord` cannot be copied or pickled, whether its set is open or has ended. It acts on its
-    set, so a copy would be a second record for the same key. A caller who needs the data elsewhere
-    sends the key, the rank and the payload. This is one commit, `ba3af8d`.
+    `ack` and `nack` refuse a set that is not the open one as `HeldSetEnded`, not with a
+    `RuntimeError`. `end` does nothing then, so that a repeated release works.
 - **Obligation reconciliation (full `record-queue` and T97 `record-queue-py`):** counted as in `T93`
   to `T96`. The kinds of reason are those that the ticket allows, "part needs" a later ticket, which
   the maintainer accepted, and two that the team chose: the storage cannot express a breach, and the
@@ -269,7 +267,7 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 | `rule-success.OnCoreEndedWithoutCallback` | Part needs `T99` (a block's ending); dead letters are tested |
 | `surface-provides.PyHeldSetAccess` | Part needs `T99` (`EnterBlock`, `ExitBlock`); `Ack` and `Nack` are tested |
 
-- **Verification output:** at `a713dbe`.
+- **Verification output:** at `ee2c9eb`.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -278,12 +276,13 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 | `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
 | `just py-lint` | 0 | "13 files already formatted" |
 | `just py-typecheck` | 0 | "All checks passed!" |
-| `just py-test` | 0 | "134 passed" |
+| `just py-test` | 0 | "130 passed" |
 | `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.20%, floor 90% |
 
-  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 70
-  mutants, 18 caught, 51 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
-  tool does not run `pytest`, where 8 tests fail on that change.
+  `just mutants` is a report, not a gate. It ran at `a713dbe`, on the Rust lines this ticket
+  changed, and none has changed since: exit 2, 70 mutants, 18 caught, 51 unviable, 1 missed. The
+  missed one makes `__traverse__` do nothing. The tool does not run `pytest`, where 8 tests fail on
+  that change.
 
 - **Review record:**
   - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
@@ -319,31 +318,40 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     `92b566b`.
 - **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
   - `670c777` merges `T96` at `0b21c23`. The guarantees of `T94` to `T96` are kept.
-  - `HeldSetAfterFailure` now covers `Ack` and `Nack` (`d3e52c9`), and `NoCopies` covers a
-    `HeldRecord` (`ba3af8d`).
-  - The maintainer ruled the same day that a further pull that a release overtakes still returns the
-    records it took. The specification now says so (`d3e52c9`).
+  - The maintainer made three rulings on 2026-12-31, and the specification now has each:
+    - "Yes, return them": a further pull that a release overtakes still returns the records it took
+      (`d3e52c9`).
+    - "Yes, promise it": an `ack` or `nack` that fails leaves the mark fully recorded, or not at all.
+      `HeldSetAfterFailure` says so (`d3e52c9`).
+    - "Refuse every copy": a `HeldRecord` cannot be copied or pickled, whether its set is open or has
+      ended. It acts on its set, so a copy would be a second record for the same key. A caller who
+      needs the data elsewhere sends the key, the rank and the payload. `NoCopies` says so
+      (`ba3af8d`).
   - Two limits that the first version recorded are gone. A finalizer in the middle of `held.pull()`
     now finds every record that the core holds. And a `sys.setprofile` callback that releases the
     set as a native mark starts now gets the mark refused.
-  - New tests: marks with two queues open, and a pull, a release or an exception at every call and
-    return of a mark. They replace three tests that waited for the garbage collector. Those three
-    still pass at `a713dbe`.
+  - New tests mark with two queues open. Others act at every call and return: a release and then a
+    pull, or an exception, during a mark; and a mark during a pull or a release. They replace three
+    tests that waited for the garbage collector. Those three still pass at `a713dbe`.
   - The first version of the merge had a fault, which a last check before the review found: a key with
     a lone surrogate could be refused as `RecordNotHeld` just after the set had ended. Fixed, with a
     test, in `a713dbe`.
-  - `T95`'s test of a pull that raised no longer runs out of stack. It raises at every call and
-    return instead (`1bf4ddf`). `_Hold` needs one more frame before the native pull, so on Python
-    3.15 such a pull now fails before it opens a set, and the test had no case left.
-  - The builder planted 42 faults at `a713dbe`, and the tests caught 40. The other two change the
-    order in which `release` clears the rows, the records and the queue. Code that runs when one of
-    them is freed sees the set ended in any order. Only an interrupt could tell them apart, and the
-    specification excludes those.
+  - `T95`'s test of a pull that raised no longer runs out of stack. `RecursionError` is raised at
+    every call and return instead (`1bf4ddf`, `ee2c9eb`). `_Hold` needs one more frame before the
+    native pull, so on Python 3.15 such a pull now fails before it opens a set, and the test had no
+    case left.
+  - The builder planted 45 faults at `ee2c9eb`, and the tests caught 43. The other two change the
+    order in which `release` clears the rows, the records and the queue. A finalizer can tell the
+    orders apart, after a further pull that failed. It sees the set ended in each, and the
+    specification promises no order.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
-    `Ended` has two lists, so the order between them is then lost. `T98` has to take it from the rows.
-  - A record kept after a release still keeps the marks of its whole set: the marked keys, with no
-    payload and no note.
+    `Ended` has two tuples, so the order between them is then lost. `T98` has to take it from the rows.
+  - A record kept after a completed release still keeps the marks of its whole set: the marked keys,
+    with no payload and no note.
+  - If an ordinary exception comes just after the native `end`, a kept record also keeps the queue,
+    until the record goes or the release is repeated. `release` has to clear the queue last, so that
+    a repeated release can finish.
   - The release, mark and pull tests also pass on Python 3.15.0. A free-threaded build was not tried.
   - `T99` must reconcile the two Python rows above.
