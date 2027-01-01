@@ -23,10 +23,11 @@
 --
 -- Excludes
 --   - Queue semantics already governed by core.
---   - Wrong Python argument types (such as a non-RankMemory value
---     passed to OpenQueue, or a non-str key passed to Publish, Ack, or
---     Nack): ordinary Python TypeError. (Contains returns False at run
---     time for non-strings; its static type annotation takes str.)
+--   - Wrong Python argument types (such as a rank_memory passed to
+--     OpenQueue that is neither None nor a RankMemory, or a non-str key
+--     passed to Publish, Ack, or Nack): ordinary Python TypeError.
+--     (Contains returns False at run time for non-strings; its static
+--     type annotation takes str.)
 --   - Durability and crash/interrupt recovery (e.g. write-ahead log):
 --     belongs to a later layer.
 --   - Thread safety: nothing is promised; callers sharing a queue use
