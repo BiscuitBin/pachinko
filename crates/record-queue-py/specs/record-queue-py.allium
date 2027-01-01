@@ -26,9 +26,10 @@
 --     annotation takes str.)
 --   - Durability (e.g. write-ahead log), and recovery from a crash, an
 --     interrupt such as KeyboardInterrupt, or running out of memory:
---     belongs to a later layer. An ordinary exception raised inside Pull,
---     PullMore, Ack, Nack or Release, such as RecursionError, is not
---     excluded: see HeldSetAfterFailure.
+--     belongs to a later layer. An ordinary exception raised inside
+--     Publish, Pull, PullMore, Ack, Nack or Release, such as
+--     RecursionError, is not excluded: see HeldSetAfterFailure and
+--     OnShedDelivery.
 --   - Thread safety: nothing is promised; callers sharing a queue use
 --     their own lock.
 --   - Multi-pocket features: docs/specs/pachinko.allium.
@@ -42,9 +43,9 @@
 --   Domain words follow core's Vocabulary.
 --   on_shed: optional per-queue callable taking one core/ShedVersion
 --     (named Shed in Python) and returning None (typed String? below for
---     an opaque callable), invoked after the queue change and wrapper
---     state update complete so shed versions are delivered even when an
---     exception exits a with block.
+--     an opaque callable), normally invoked after the queue change and
+--     wrapper state update complete (see OnShedDelivery), so shed
+--     versions are delivered even when an exception exits a with block.
 --   CodeEnding: how a piece of caller code (a with block or an on_shed
 --     call) ended: returned, raised_error (an ordinary Exception), or
 --     raised_stop (a non-Exception BaseException such as
@@ -216,11 +217,12 @@ entity HeldRecord {
     mark: core/Mark
 }
 
--- Observable lifecycle of on_shed delivery after publish, release, or
--- with-block exit has committed its queue change (and cached held.ended
--- on release/exit). waiting holds the versions not yet finished
--- (current is waiting.first); failed holds each failed shed paired with
--- the Exception object its callback raised, in delivery order.
+-- Observable lifecycle of on_shed delivery in the normal case (see
+-- OnShedDelivery) after publish, release, or with-block exit has
+-- committed its queue change (and cached held.ended on release/exit).
+-- waiting holds the versions not yet finished (current is
+-- waiting.first); failed holds each failed shed paired with the
+-- Exception object its callback raised, in delivery order.
 entity Delivery {
     queue: PyQueue
     held_set: PyHeldSet?
@@ -380,6 +382,7 @@ rule OnPublishWithoutCallback {
     )
 }
 
+-- Normal case; see OnShedDelivery if an exception interrupts publish.
 rule OnPublishStartsDelivery {
     when: core/Published(core_queue, _, outcome, shed)
     let py_queue = PyQueue{status: ready, inner: core_queue}
@@ -599,10 +602,11 @@ rule PyRecordNack {
 }
 
 -- Release, ended, and context manager ----------------------
--- Release and ExitBlock share core/End and Delivery. Releasing caches
+-- Release and ExitBlock share core/End and Delivery. In the normal case
+-- (see HeldSetAfterFailure and OnShedDelivery), releasing caches
 -- ended_result before Delivery starts so held.ended is ready even if a
--- callback fails or stops; repeating release returns the cached result
--- without calling core/End or on_shed again.
+-- callback fails or stops, and repeating release returns the cached
+-- result without calling core/End or on_shed again.
 
 rule ReleaseOpenHeldSet {
     when: Release(held_set)
@@ -696,6 +700,7 @@ rule OnCoreEndedWithoutCallback {
             )
 }
 
+-- Normal case; see OnShedDelivery if an exception interrupts release.
 rule OnCoreEndedStartsDelivery {
     when: core/Ended(core_held_set, shed_list)
     let held_set = PyHeldSet{inner: core_held_set}
@@ -909,6 +914,13 @@ surface PyQueueAccess {
         -- would be a second one for the same key and hold
         -- (OneHeldRecordPerKeyPerHold).
 
+    @guarantee OnShedDelivery
+        -- Normally on_shed is called once for each shed version. That is
+        -- not guaranteed: if an exception interrupts publish or release,
+        -- on_shed may not be called for a version. The queue itself stays
+        -- correct (see HeldSetAfterFailure for held.ended after an
+        -- interrupted release).
+
     @guarantee OnShedReentrancy
         -- Calling back into the queue from on_shed is neither prevented
         -- nor supported, and no promise is made about what happens or
@@ -1024,7 +1036,8 @@ surface HeldRecordAccess {
         RecordNack(record, note?)
 }
 
--- The caller's own on_shed callable as a party at a boundary.
+-- The caller's own on_shed callable as a party at a boundary (see
+-- OnShedDelivery).
 surface ShedCallback {
     context delivery: Delivery where status = delivering
 

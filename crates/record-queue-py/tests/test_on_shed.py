@@ -295,3 +295,21 @@ def test_two_open_queues_call_only_their_own_on_shed() -> None:
     assert first_seen == [deferred, held_v1] and second_seen == [deferred]
     second_held.release()
     assert first_seen == [deferred, held_v1] and second_seen == [deferred, held_v1]
+
+
+def test_a_finalizer_that_releases_its_own_set_delivers_each_shed_once() -> None:
+    class Payload:
+        def __del__(self) -> None:
+            held.release()
+
+    seen: list[rq.Shed[object]] = []
+    q: rq.RecordQueue[object] = rq.RecordQueue(on_shed=seen.append)
+    q.publish("x", rank=1, payload=Payload())
+    q.publish("a", rank=1, payload=0)
+    held = q.pull()
+    held.ack("x")
+    held.nack("a")
+    ended = held.release()
+    expected = rq.Shed("a", 1, 0, rq.ShedReason.NACKED, None)
+    assert ended == rq.Ended((expected,), ())
+    assert seen == [expected]

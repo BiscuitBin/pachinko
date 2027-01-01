@@ -78,8 +78,8 @@ assert len(seen) == 3
 - Commit the queue change (and cache `held.ended` and clear `queue.held` on `release()`)
   **before** calling `on_shed` for the first version; repeating `release()` returns cached
   `Ended` without calling `on_shed`.
-- Deliver in core order (`[shed]` for `publish` when `shed is not None`; the flat ordered
-  list that `_native.end(rows)` fills — a list the set already has — for `release()`,
+- Deliver in core order (`[shed]` for `publish` when `shed is not None`; a copy of the flat
+  ordered list `_shed` that `_native.end(held_set, shed)` fills on the set for `release()`,
   tested with multiple unsettled deferred records so `T98` does not depend on `T96` or
   `T97`). Share one end-cache-deliver helper for `T99`.
 - Follow `CallbackStepReturns`, `CallbackStepRaisesError` (keep delivering remaining

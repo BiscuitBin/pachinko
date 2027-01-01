@@ -191,6 +191,9 @@ class HeldSet[T]:
             rows = self._shed[:] if queue._on_shed is not None else ()
             self._rows = []
             self._records = {}
+            if self._hold.queue is None:
+                # Code freed above already released this set and delivered its versions.
+                return self.ended
             self._hold.queue = None
             if queue._on_shed is not None:
                 _deliver(queue._on_shed, (_shed(*row) for row in rows))
@@ -249,10 +252,12 @@ class RecordQueue[T]:
     def __init__(self, *, on_shed: Callable[[Shed[T]], None] | None = None) -> None:
         """Create an empty queue.
 
-        If `on_shed` is given, it is called with each shed version after the queue change commits.
-        An `Exception` from it does not stop the later calls, and any other `BaseException` does.
-        When a stop ends a block or a loop, nobody may see that `on_shed` failed, so a callback
-        should record its own failures.
+        If `on_shed` is given, it is normally called once for each shed version after the queue
+        change commits. That is not guaranteed: if an exception interrupts `publish` or `release`,
+        `on_shed` may not be called for a version, while the queue itself stays correct.
+        An `Exception` from `on_shed` does not stop the later calls, and any other `BaseException`
+        does. When a stop ends a block or a loop, nobody may see that `on_shed` failed, so a
+        callback should record its own failures.
         Calling back into the queue from it is neither prevented nor supported, and nothing is
         promised.
         Raises `TypeError` if `on_shed` is neither `None` nor callable.
