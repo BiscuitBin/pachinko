@@ -23,7 +23,7 @@ The Rust/Tokio ecosystem does not have one universal Erlang/OTP clone. Instead, 
 | --- | --- | --- |
 | **1-3 stateful tasks** with custom lane priority or exact shutdown timing | **Plain Tokio primitives** (`mpsc` + `oneshot` + `select!` + `JoinSet`/`CancellationToken`) | Zero framework overhead, full control over `biased;` priority lanes, easy disconnected-caller checks, zero macro magic. |
 | **Production-proven `gen_server` model** on Tokio | **`ractor`** (+ optional **`ractor-supervisor`**) | Highest adoption among modern Tokio actor crates (311K+ monthly downloads), Meta production usage, explicit `State` separation, `call`/`cast`, timers, registry, and `pg` process groups. Caveat: unbounded user mailboxes and DIY restarts unless you add `ractor-supervisor`. |
-| **Ergonomic Tokio actors + built-in OTP restart strategies** | **`kameo`** | Bounded mailboxes by default (64), `OneForOne`/`OneForAll`/`RestForOne` supervision since 0.20, live terminal console (`kameo_console`), MIT/Apache-2.0. Watch for early-maturity edge cases in group restarts (for example, GitHub issue `#393`). |
+| **Ergonomic Tokio actors + built-in OTP restart strategies** | **`kameo`** | Bounded mailboxes by default (64), `OneForOne`/`OneForAll`/`RestForOne` supervision since 0.20, live terminal console (`kameo_console`), MIT/Apache-2.0. Watch for early-maturity supervision edge cases (for example, terminal-child retention and a reported group-restart bug in GitHub issue `#393`). |
 | **Strict OTP supervision semantics** (and willing to adopt a young single-maintainer crate) | **`beamless`** or **`otp-actor`** | Both target verbatim OTP strategies (`OneForOne`, `OneForAll`, `RestForOne`), bounded mailboxes, and crash-visible panics; `beamless` documents every OTP departure in detail, while `otp-actor` adds 0-ms `watch`-based client rebinding across restarts. |
 | **Pure synchronous state-machine actors** with built-in unit testing | **`tellus`** | Synchronous `receive` (no mid-handler `.await` limbo), `TestContext`, ordered death watch, built-in event sourcing and QUIC clustering. Young (2026); no sibling group restarts (`OneForAll`/`RestForOne`). |
 | **Coordinated graceful shutdown of Tokio subsystems** (fail-fast, no auto-restart) | **`tokio-graceful-shutdown`** (or **`super-visor`** for minimal ordered start/stop) | Mature (v0.20.0, 220+ dependents), nested subsystem trees, OS signal handling, panic/error propagation, and partial shutdown. |
@@ -102,7 +102,7 @@ flowchart LR
 - **Ergonomic Tokio actors:** Actors implement `#[derive(Actor)]` (holding state directly via `&mut self`) and one `impl Message<T> for MyActor` per message type, with `ask` (request-reply, optional timeout) and `tell` (fire-and-forget) *(checked on docs.rs)*.
 - **Backpressure by default:** Every actor spawns with a **bounded mailbox (capacity 64)** by default, applying natural async backpressure; unbounded mailboxes and dedicated blocking threads (`spawn_in_thread`) are one method call away *(checked on docs.rs)*.
 - **OTP supervision and live TUI:** Since `0.20`, `kameo` ships a `supervision` module supporting `OneForOne`, `OneForAll`, and `RestForOne` strategies, restart limits, and `supervise_with` factories for non-`Clone` state *(checked on docs.rs, reported)*. Its companion **`kameo_console`** (`v0.1.4`, Jul 2026) provides an Erlang Observer-like terminal UI displaying the live supervision tree, mailbox backpressure, throughput, restarts, and wait-for-cycle deadlock detection *(checked on lib.rs)*.
-- **Caveats:** Fast-moving API (21 breaking releases in 36 releases as of `0.22.2`). Supervision edge cases are still shaking out - for example, GitHub issue `#393` (Aug 2026) confirmed that terminal children in `OneForAll` or `RestForOne` remained retained in `Links::children` on `0.22.2` and could break sibling restarts *(checked on GitHub)*.
+- **Caveats:** Fast-moving API (21 breaking releases in 36 releases as of `0.22.2`). Supervision edge cases are still shaking out - for example, open GitHub issue `#393` (Aug 2026) reports that terminal children remain retained in `Links::children` until supervisor shutdown on `0.22.2`, and an Oct 2026 follow-up comment on `#393` reports that a leftover terminal entry also prevents sibling restarts under `OneForAll` and `RestForOne` *(checked on GitHub, reported)*.
 
 #### 3. `elfo`
 
@@ -274,11 +274,12 @@ enum ChildExit {
     Failed(String),
 }
 
-/// Supervises a single restartable worker with a restart limit and backoff.
+/// Supervises a single restartable worker with a restart limit, backoff, and bounded stop.
 async fn supervise_one<F, Fut>(
     mut factory: F,
     shutdown: CancellationToken,
     max_restarts: usize,
+    stop_grace: Duration,
 ) -> Result<(), String>
 where
     F: FnMut(CancellationToken) -> Fut,
@@ -286,21 +287,36 @@ where
 {
     let mut restarts = 0;
     loop {
+        if shutdown.is_cancelled() {
+            return Ok(());
+        }
+
         let child_token = shutdown.child_token();
         let mut set = JoinSet::new();
         set.spawn(factory(child_token));
 
-        let exit = match set.join_next().await {
-            Some(Ok(Ok(()))) => ChildExit::Clean,
-            Some(Ok(Err(err))) => ChildExit::Failed(err),
-            Some(Err(join_err)) if join_err.is_panic() => {
-                ChildExit::Failed("child task panicked".to_owned())
+        let exit = tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => {
+                // Give the child a bounded grace window to exit, then abort it
+                // (abort takes effect at the task's next `.await`).
+                if tokio::time::timeout(stop_grace, set.join_next()).await.is_err() {
+                    set.abort_all();
+                }
+                return Ok(());
             }
-            Some(Err(join_err)) => ChildExit::Failed(join_err.to_string()),
-            None => ChildExit::Clean,
+            res = set.join_next() => match res {
+                Some(Ok(Ok(()))) => ChildExit::Clean,
+                Some(Ok(Err(err))) => ChildExit::Failed(err),
+                Some(Err(join_err)) if join_err.is_panic() => {
+                    ChildExit::Failed("child task panicked".to_owned())
+                }
+                Some(Err(join_err)) => ChildExit::Failed(join_err.to_string()),
+                None => ChildExit::Clean,
+            },
         };
 
-        if shutdown.is_cancelled() || matches!(exit, ChildExit::Clean) {
+        if matches!(exit, ChildExit::Clean) {
             return Ok(());
         }
 
@@ -310,8 +326,9 @@ where
         }
 
         tokio::select! {
+            biased;
             _ = shutdown.cancelled() => return Ok(()),
-            _ = tokio::time::sleep(Duration::from_millis(100 * restarts as u64)) => {}
+            _ = tokio::time::sleep(Duration::from_millis(100u64.saturating_mul(restarts as u64))) => {}
         }
     }
 }
@@ -349,12 +366,12 @@ This section evaluates every category against `pachinko`'s accepted architecture
 
 - **License gate (`deny.toml`):** `ractor` (MIT), `kameo` (MIT/Apache-2.0), `elfo` (MIT), `beamless` (MIT/Apache-2.0), `otp-actor` (MIT/Apache-2.0), `tellus` (Apache-2.0), `tokio-graceful-shutdown` (MIT/Apache-2.0), `task-supervisor` (MIT), `taskvisor` (Apache-2.0), `super-visor` (MIT/Apache-2.0), and `processmanager` (MIT/Apache-2.0) all pass the permissive license allowlist. **`xtra` (MPL-2.0) fails `deny.toml`.**
 - **Maintenance gate (`deny.toml`):** `bastion`, `riker`, `coerce`, `act-zero`, and `xtra` risk `unmaintained` advisories or stale transitive trees.
-- **Decision 0007 bar:** Because `pachinko` currently has only **three top-level runtime tasks** (the Axum/Hyper HTTP server, the single queue owner task, and the tick loop), adopting an actor framework would be hard to justify under [decision 0007](../../../docs/decisions/0007-dependency-policy.md) ("why the crate cannot do without it").
+- **Decision 0007 bar:** Because `pachinko`'s planned service design ([decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md)) has only **three top-level runtime tasks** (the Axum/Hyper HTTP server, the single queue owner task, and the tick loop; `crates/pachinko` is still a stub today), adopting an actor framework would be hard to justify under [decision 0007](../../../docs/decisions/0007-dependency-policy.md) ("why the crate cannot do without it").
 
 ### Recommendation for `pachinko`
 
-1. **Owner task (`gen_server` role):** Keep **plain Tokio primitives** (Alice Ryhl's pattern + a `biased;` `tokio::select!` with separate `tick_rx` and bounded `cmd_rx`, plus `reply_tx.is_closed()` checks on pulls). It satisfies every rule in [decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md) and [HTTP API](../../../docs/reference/http-api.md) in roughly 100 lines with zero extra dependencies and straightforward deterministic testing under `tokio::time::pause()`.
-2. **Top-level task coordination (`supervisor` role):** Start with a small, explicit coordinator built on **`CancellationToken` + `JoinSet` / `TaskTracker`** so `pachinko`'s exact two-stage `--shutdown-grace-ms` contract, saved-error reporting, and exit-code rules are tested directly against the six failure paths documented in [HTTP service traps](../service-runtime/README.md). If `pachinko` later grows more background subsystems (for example, WAL compaction, metrics exporters, or replication streams), **`tokio-graceful-shutdown`** is the cleanest fail-fast subsystem tree to reconsider.
+1. **Owner task (`gen_server` role):** Keep **plain Tokio primitives** (Alice Ryhl's pattern + a `biased;` `tokio::select!` with separate `tick_rx` and bounded `cmd_rx`, plus `reply_tx.is_closed()` checks on pulls). It satisfies every rule in [decision 0019](../../../docs/decisions/0019-service-runtime-tokio-and-http.md) and [HTTP API](../../../docs/reference/http-api.md) in roughly 100 lines with no actor-framework dependency beyond `tokio` (plus `tokio-util` if using `CancellationToken` and `TaskTracker`) and straightforward deterministic testing under `tokio::time::pause()`.
+2. **Top-level task coordination (`supervisor` role):** Start with a small, explicit coordinator built on `tokio::task::JoinSet` together with `tokio-util`'s `CancellationToken` (and `TaskTracker` if needed for draining handlers) so `pachinko`'s exact two-stage `--shutdown-grace-ms` contract, saved-error reporting, and exit-code rules are tested directly against the six failure paths documented in [HTTP service traps](../service-runtime/README.md). If `pachinko` later grows more background subsystems (for example, WAL compaction, metrics exporters, or replication streams), **`tokio-graceful-shutdown`** is the cleanest fail-fast subsystem tree to reconsider.
 3. **When to revisit actor frameworks:** Only if a future architecture decision replaces the single owner task with **sharded/partitioned actors** (for example, one actor per pocket backed by durable storage) or **distributed multi-node clustering**. At that point, **`ractor`** (for mature `gen_server` ergonomics) and **`kameo`** (for bounded mailboxes, built-in OTP strategies, and `kameo_console`) are the first two candidates to prototype, with **`beamless`** and **`otp-actor`** worth re-checking once they gain broader production adoption.
 
 ## 6. Limits of This Survey and Primary References
