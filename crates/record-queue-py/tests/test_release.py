@@ -1,5 +1,6 @@
 """Releasing a `HeldSet`, and reading what its end shed."""
 
+import gc
 import sys
 import weakref
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from itertools import count, takewhile
 
 import pytest
 import record_queue as rq
-from helpers import nested, queue, runs_during
+from helpers import interrupt, nested, queue, runs_during
 
 
 def test_release_example() -> None:
@@ -58,23 +59,49 @@ def test_a_release_ends_only_the_hold_of_its_own_queue() -> None:
         second.pull()
 
 
-def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None:
+def test_code_run_by_what_a_release_frees_sees_the_final_result() -> None:
     seen = []
 
     def look(_: object) -> None:
-        seen.append((held.ended, len(held)))
+        q = queue_ref()
+        seen.append((held.ended, len(held), q and len(q)))
 
     class Payload:
         __del__ = look
 
     q: rq.RecordQueue[object] = rq.RecordQueue()
-    q.publish("a", rank=1, payload=None)
-    q.publish("b", rank=1, payload=Payload())
-    held = q.pull(1)
+    queue_ref = weakref.ref(q)
+    q.publish("acked", rank=1, payload=Payload())
+    q.publish("nacked", rank=1, payload=None)
+    q.publish("queued", rank=1, payload=Payload())
+    held = q.pull(2)
+    held.ack("acked")
+    held.nack("nacked", note="bad")
     record = weakref.ref(next(iter(held)), look)
     del q
+    ended = held.release()
+    assert ended == rq.Ended((rq.Shed("nacked", 1, None, rq.ShedReason.NACKED, "bad"),), ())
+    # The record and the payload it consumed, while one key is stored, and then the payload that
+    # goes with the queue.
+    assert record() is None and seen == [(ended, 0, 1), (ended, 0, 1), (ended, 0, None)]
+
+
+def test_a_record_kept_after_a_release_keeps_no_other_payload_or_note() -> None:
+    class Object:
+        pass
+
+    payload, note = Object(), Object()
+    others = weakref.ref(payload), weakref.ref(note)
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    q.publish("kept", rank=1, payload=None)
+    q.publish("other", rank=1, payload=payload)
+    held = q.pull()
+    kept = next(iter(held))
+    held.nack("other", note=note)
     held.release()
-    assert record() is None and seen == [(rq.Ended((), ()), 0)] * 2
+    del q, held, payload, note
+    gc.collect()
+    assert kept.key == "kept" and [other() for other in others] == [None, None]
 
 
 def test_only_the_result_keeps_a_shed_payload() -> None:
@@ -152,19 +179,17 @@ def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[
     was_open = q.held is held
     assert len(held) == (2 if was_open else 0)
     assert [record.key for record in held] == (["a", "b"] if was_open else [])
+    ended = rq.Ended((), (rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None),))
     if not was_open:
         with pytest.raises(rq.HeldSetEnded):
             held.pull("1")  # type: ignore
-    shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
-    assert held.release() == held.ended == rq.Ended((), (shed,))
+        assert held.ended == ended
+    assert held.release() == held.ended == ended
     assert [(record.key, record.rank) for record in q.pull()] == [("a", 2), ("b", 1)]
     return was_open
 
 
 def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
-    def interrupt() -> None:
-        raise KeyboardInterrupt
-
     was_open = set()
     for moment in count():
         q = queue("a", "b")
@@ -173,7 +198,7 @@ def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
         try:
             runs_during(held.release, interrupt, moment)
             break
-        except KeyboardInterrupt:
+        except RecursionError:
             was_open.add(check_after_an_interrupted_release(q, held))
     assert was_open == {True, False}
 

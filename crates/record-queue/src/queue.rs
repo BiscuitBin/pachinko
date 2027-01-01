@@ -3,7 +3,6 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::iter;
-use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
 
@@ -26,22 +25,21 @@ use crate::held_set::HeldSet;
 /// ```
 #[derive(Debug)]
 pub struct RecordQueue<P, N = ()> {
-    records: BTreeMap<String, Record<P>>,
+    records: BTreeMap<String, Record<P, N>>,
     /// Marks this queue's held sets as its own.
     token: Arc<()>,
     /// The generation of the open held set, or of the next one.
     generation: u64,
     /// Whether a held set is open. One is exactly while a record is held.
     open: bool,
-    note: PhantomData<N>,
 }
 
 #[derive(Clone, Debug)]
-struct Record<P> {
+struct Record<P, N> {
     /// The version a pull hands out, or has handed out.
     version: Version<P>,
     position: i64,
-    state: State<P>,
+    state: State<P, N>,
 }
 
 #[derive(Clone, Debug)]
@@ -51,9 +49,14 @@ struct Version<P> {
 }
 
 #[derive(Clone, Debug)]
-enum State<P> {
+enum State<P, N> {
     Queued,
-    Held { deferred: Option<Deferred<P>> },
+    Held {
+        mark: Mark,
+        /// The note of the first nack. Only a nacked record has one.
+        nack_note: Option<N>,
+        deferred: Option<Deferred<P>>,
+    },
 }
 
 /// A newer version that waits behind the held one.
@@ -61,18 +64,17 @@ enum State<P> {
 struct Deferred<P> {
     version: Version<P>,
     /// The arrival of the first version deferred in this hold.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by a hold's end in T97"))]
     position: i64,
 }
 
-impl<P> Record<P> {
+impl<P, N> Record<P, N> {
     const fn is_queued(&self) -> bool {
         matches!(self.state, State::Queued)
     }
 
     const fn deferred(&self) -> Option<&Deferred<P>> {
         match &self.state {
-            State::Held { deferred } => deferred.as_ref(),
+            State::Held { deferred, .. } => deferred.as_ref(),
             State::Queued => None,
         }
     }
@@ -88,8 +90,9 @@ impl<P> Record<P> {
             State::Queued => &mut self.version,
             State::Held {
                 deferred: Some(deferred),
+                ..
             } => &mut deferred.version,
-            State::Held { deferred } => {
+            State::Held { deferred, .. } => {
                 *deferred = Some(Deferred {
                     version,
                     position: arrival,
@@ -109,7 +112,6 @@ impl<P: Clone, N: Clone> Clone for RecordQueue<P, N> {
             token: Arc::new(()),
             generation: self.generation,
             open: self.open,
-            note: PhantomData,
         }
     }
 }
@@ -137,7 +139,6 @@ impl<P, N> RecordQueue<P, N> {
             token: Arc::new(()),
             generation: 0,
             open: false,
-            note: PhantomData,
         }
     }
 
@@ -307,7 +308,11 @@ impl<P, N> RecordQueue<P, N> {
             .map(|(key, record)| held_view(key, record))
             .collect();
         for (_, record) in queued {
-            record.state = State::Held { deferred: None };
+            record.state = State::Held {
+                mark: Mark::Unsettled,
+                nack_note: None,
+                deferred: None,
+            };
         }
         views
     }
@@ -323,55 +328,190 @@ impl<P, N> RecordQueue<P, N> {
         Ok(())
     }
 
-    /// Ends a held set, and queues its records again at their old positions.
+    /// Acks a held record, so that the held version is consumed when the held set ends.
     ///
-    /// A held version with a newer one waiting behind it is shed, and the newer one is queued.
-    /// Returns the shed versions, smallest position first and then by key. The queue keeps no copy.
+    /// The record stays held until then. Acking it again changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::WrongQueue`] if another queue opened the held set, or else
+    /// [`Refusal::HeldSetEnded`] if it has ended. Then [`Refusal::RecordNotHeld`] if the set does
+    /// not hold `key`, and [`Refusal::MarkConflict`] if the record is nacked.
+    ///
+    /// ```
+    /// use record_queue::{Mark, RecordQueue};
+    ///
+    /// let mut queue: RecordQueue<&str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.pull(None)?;
+    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// queue.ack(&held_set, "k1")?;
+    /// assert_eq!(queue.held_records()[0].mark, Mark::Acked);
+    /// # Ok::<(), record_queue::Refusal>(())
+    /// ```
+    pub fn ack(&mut self, held_set: &HeldSet, key: &str) -> Result<(), Refusal> {
+        self.mark(held_set, key, Mark::Acked, None)
+    }
+
+    /// Nacks a held record, so that the held version is shed when the held set ends.
+    ///
+    /// The record stays held until then. The shed version carries `note`. Nacking the record again
+    /// changes nothing: the first note stands, even if it was `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::WrongQueue`] if another queue opened the held set, or else
+    /// [`Refusal::HeldSetEnded`] if it has ended. Then [`Refusal::RecordNotHeld`] if the set does
+    /// not hold `key`, and [`Refusal::MarkConflict`] if the record is acked.
+    ///
+    /// ```
+    /// use record_queue::{Mark, RecordQueue, Refusal};
+    ///
+    /// let mut queue: RecordQueue<&str, &str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.pull(None)?;
+    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// queue.nack(&held_set, "k1", Some("bad"))?;
+    /// assert_eq!(queue.held_records()[0].mark, Mark::Nacked);
+    /// assert_eq!(queue.ack(&held_set, "k1"), Err(Refusal::MarkConflict));
+    /// # Ok::<(), Refusal>(())
+    /// ```
+    pub fn nack(&mut self, held_set: &HeldSet, key: &str, note: Option<N>) -> Result<(), Refusal> {
+        self.mark(held_set, key, Mark::Nacked, note)
+    }
+
+    /// Marks a held record. The first mark stands, with its note.
+    fn mark(
+        &mut self,
+        held_set: &HeldSet,
+        key: &str,
+        new: Mark,
+        note: Option<N>,
+    ) -> Result<(), Refusal> {
+        self.check_open(held_set)?;
+        let state = self.records.get_mut(key).map(|record| &mut record.state);
+        let Some(State::Held {
+            mark, nack_note, ..
+        }) = state
+        else {
+            return Err(Refusal::RecordNotHeld);
+        };
+        if *mark == Mark::Unsettled {
+            (*mark, *nack_note) = (new, note);
+        } else if *mark != new {
+            return Err(Refusal::MarkConflict);
+        }
+        Ok(())
+    }
+
+    /// Ends a held set, and returns the versions this sheds, smallest position first and then by key.
+    ///
+    /// The mark of each held version, and whether a newer version waits behind it, decide what
+    /// becomes of it:
+    ///
+    /// | Mark | Held version | Newer version, if any |
+    /// | --- | --- | --- |
+    /// | [`Unsettled`](Mark::Unsettled) | queued again, or shed if there is a newer one | queued at the old position |
+    /// | [`Acked`](Mark::Acked) | consumed | queued at the arrival of the first one that waited |
+    /// | [`Nacked`](Mark::Nacked) | shed, with its note | queued at the arrival of the first one that waited |
+    ///
+    /// A key with nothing queued has no record any more. The queue keeps no copy of a shed version.
     ///
     /// # Errors
     ///
     /// [`Refusal::WrongQueue`] if another queue opened the held set, or else
     /// [`Refusal::HeldSetEnded`] if it has ended.
     ///
+    /// # Panics
+    ///
+    /// Panics if dropping the payload of an acked version panics. The list of shed versions is then
+    /// lost, but the held set has ended, and each version that stays is queued as the table says.
+    ///
     /// ```
-    /// use record_queue::{RecordQueue, Refusal};
+    /// use record_queue::{RecordQueue, Refusal, ShedReason};
     ///
     /// let mut queue: RecordQueue<&str> = RecordQueue::new();
     /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.publish("k2".to_owned(), 1, 1, "v2")?;
     /// queue.pull(None)?;
-    /// queue.publish("k1".to_owned(), 2, 1, "v2")?;
-    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// let held_set = queue.open_held_set().expect("the pull held both");
+    /// queue.ack(&held_set, "k1")?;
+    /// queue.nack(&held_set, "k2", None)?;
     /// let shed = queue.end(&held_set)?;
     /// assert_eq!(shed.len(), 1);
-    /// assert_eq!(shed[0].payload, "v1");
+    /// assert_eq!((shed[0].payload, shed[0].reason), ("v2", ShedReason::Nacked));
+    /// assert!(queue.is_empty());
     /// assert_eq!(queue.end(&held_set), Err(Refusal::HeldSetEnded));
     /// # Ok::<(), Refusal>(())
     /// ```
     pub fn end(&mut self, held_set: &HeldSet) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
         self.check_open(held_set)?;
-        let mut shed: Vec<_> = self
-            .records
-            .iter_mut()
-            .filter_map(|(key, record)| {
-                let state = mem::replace(&mut record.state, State::Queued);
-                let State::Held { deferred } = state else {
-                    return None;
-                };
-                let version = mem::replace(&mut record.version, deferred?.version);
-                let shed = ShedVersion {
-                    key: key.clone(),
-                    rank: version.rank,
-                    payload: version.payload,
-                    reason: ShedReason::Superseded,
-                    note: None,
-                };
-                Some((record.position, shed))
-            })
-            .collect();
-        shed.sort_by(|(a, x), (b, y)| (a, &x.key).cmp(&(b, &y.key)));
         self.open = false;
         self.generation += 1;
-        Ok(shed.into_iter().map(|(_, shed)| shed).collect())
+        let mut shed = Vec::new();
+        // Dropped only after every record is back, because dropping a payload can panic.
+        let mut consumed = Vec::new();
+        for (key, record) in self.take_changed() {
+            let State::Held {
+                mark,
+                nack_note,
+                deferred,
+            } = record.state
+            else {
+                continue;
+            };
+            // Why the held version is shed, if it is, and the position that a newer one takes over. An
+            // unsettled version is here only because a newer one waits.
+            let (reason, place) = match mark {
+                Mark::Unsettled => (Some(ShedReason::Superseded), Some(record.position)),
+                Mark::Acked => (None, None),
+                Mark::Nacked => (Some(ShedReason::Nacked), None),
+            };
+            if let Some(newer) = deferred {
+                let newer = Record {
+                    version: newer.version,
+                    position: place.unwrap_or(newer.position),
+                    state: State::Queued,
+                };
+                self.records.insert(key.clone(), newer);
+            }
+            let version = record.version;
+            if let Some(reason) = reason {
+                shed.push(ShedVersion {
+                    key,
+                    rank: version.rank,
+                    payload: version.payload,
+                    reason,
+                    note: nack_note,
+                });
+            } else {
+                consumed.push(version);
+            }
+        }
+        // Before `shed` moves out, because a panic would leak it after that.
+        drop(consumed);
+        Ok(shed)
+    }
+
+    /// Takes out each held record whose held version leaves at the end of its set, in order.
+    ///
+    /// The others are unsettled, with no newer version. They are queued again where they are, because
+    /// taking them out and putting them back costs far more.
+    fn take_changed(&mut self) -> Vec<(String, Record<P, N>)> {
+        let held = self.records.extract_if(.., |_, record| {
+            if let State::Held {
+                mark: Mark::Unsettled,
+                deferred: None,
+                ..
+            } = record.state
+            {
+                record.state = State::Queued;
+            }
+            !record.is_queued()
+        });
+        let mut changed: Vec<_> = held.collect();
+        changed.sort_by(|(a, x), (b, y)| (x.position, a).cmp(&(y.position, b)));
+        changed
     }
 
     /// Returns the handle of the open held set, if there is one.
@@ -498,14 +638,43 @@ impl<P, N> RecordQueue<P, N> {
             iter::once(&record.version.payload).chain(deferred)
         })
     }
+
+    /// Returns a reference to each stored note, once each, in no promised order.
+    ///
+    /// Like [`payloads`](Self::payloads), it is not in the specification, and is there for a
+    /// Python binding's garbage collector.
+    ///
+    /// ```
+    /// use record_queue::RecordQueue;
+    ///
+    /// let mut queue: RecordQueue<&str, &str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.pull(None)?;
+    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// queue.nack(&held_set, "k1", Some("bad"))?;
+    /// assert!(queue.notes().eq(&["bad"]));
+    /// # Ok::<(), record_queue::Refusal>(())
+    /// ```
+    pub fn notes(&self) -> impl Iterator<Item = &N> {
+        self.records
+            .values()
+            .filter_map(|record| match &record.state {
+                State::Held { nack_note, .. } => nack_note.as_ref(),
+                State::Queued => None,
+            })
+    }
 }
 
-fn held_view<P: Clone>(key: &str, record: &Record<P>) -> HeldView<P> {
+fn held_view<P: Clone, N>(key: &str, record: &Record<P, N>) -> HeldView<P> {
     HeldView {
         key: key.to_owned(),
         rank: record.version.rank,
         payload: record.version.payload.clone(),
-        mark: Mark::Unsettled,
+        mark: match record.state {
+            State::Held { mark, .. } => mark,
+            // A pull makes its views before it holds the records.
+            State::Queued => Mark::Unsettled,
+        },
     }
 }
 

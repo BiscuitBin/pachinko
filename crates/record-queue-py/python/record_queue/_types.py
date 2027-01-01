@@ -23,6 +23,8 @@ class ShedReason(Enum):
     """A version with a higher rank replaced it."""
     STALE = "stale"
     """It arrived with a rank below the stored one."""
+    NACKED = "nacked"
+    """It was nacked, and its held set ended."""
 
 
 class Mark(Enum):
@@ -30,6 +32,10 @@ class Mark(Enum):
 
     UNSETTLED = "unsettled"
     """Nothing yet."""
+    ACKED = "acked"
+    """Its held version is consumed when the held set ends."""
+    NACKED = "nacked"
+    """Its held version is shed when the held set ends."""
 
 
 @dataclass(frozen=True)

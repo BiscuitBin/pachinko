@@ -1,12 +1,12 @@
 //! The native half of `record_queue.RecordQueue`.
 //!
-//! Outcomes and shed reasons cross to Python as string tags, and a refusal as a
+//! Outcomes, marks and shed reasons cross to Python as string tags, and a refusal as a
 //! [`_NativeRefusal`] that carries one. The Python package turns each tag into its public type.
 
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
-use pyo3::types::{PyInt, PyList};
+use pyo3::types::{PyDict, PyInt, PyList, PyString};
 use record_queue::{
     HeldSet, HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
 };
@@ -96,14 +96,44 @@ impl NativeQueue {
         held_set: &Bound<'_, PyAny>,
         rows: &Bound<'py, PyList>,
     ) -> PyResult<Option<Bound<'py, PyList>>> {
-        let Some((core, _)) = self.open.as_ref().filter(|(_, open)| held_set.is(open)) else {
+        let Ok(core) = self.open_core(held_set) else {
             return Ok(None);
         };
         let limit = limit.map(limit_from_python).transpose()?.flatten();
-        let records = self.queue.pull_more(core, limit);
+        let records = self.queue.pull_more(&core, limit);
         let start = rows.len();
         add_rows(rows, records.map_err(refusal_to_python)?)?;
         Ok(Some(rows.get_slice(start, rows.len())))
+    }
+
+    /// Acks `key` in `held_set`, and adds its tag to `marks`.
+    // Python need not do anything more, so a mark is in the core and in `marks`, or in neither. The
+    // key is converted in the body, so an ended set is refused before a broken key.
+    fn ack(
+        &mut self,
+        key: &Bound<'_, PyString>,
+        held_set: &Bound<'_, PyAny>,
+        marks: &Bound<'_, PyDict>,
+    ) -> PyResult<()> {
+        let core = self.open_core(held_set)?;
+        let key = key.to_str()?;
+        self.queue.ack(&core, key).map_err(refusal_to_python)?;
+        marks.set_item(key, "acked")
+    }
+
+    /// Nacks `key` in `held_set`, and adds its tag to `marks`, as `ack` does.
+    fn nack(
+        &mut self,
+        key: &Bound<'_, PyString>,
+        note: Option<Py<PyAny>>,
+        held_set: &Bound<'_, PyAny>,
+        marks: &Bound<'_, PyDict>,
+    ) -> PyResult<()> {
+        let core = self.open_core(held_set)?;
+        let key = key.to_str()?;
+        let answer = self.queue.nack(&core, key, note.map(PyObj));
+        answer.map_err(refusal_to_python)?;
+        marks.set_item(key, "nacked")
     }
 
     /// Returns the open held set, if there is one.
@@ -134,21 +164,29 @@ impl NativeQueue {
             .is_ok_and(|key| self.queue.contains_key(key))
     }
 
-    // Python forbids attaching here, so this must not clone a payload.
+    // Python forbids attaching here, so this must not clone a payload or a note.
     #[expect(
         clippy::same_name_method,
         reason = "`#[pymethods]` puts a trait method of this name beside it"
     )]
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
         visit.call(self.open.as_ref().map(|(_, open)| open))?;
-        self.queue
-            .payloads()
-            .try_for_each(|payload| visit.call(&payload.0))
+        let mut stored = self.queue.payloads().chain(self.queue.notes());
+        stored.try_for_each(|object| visit.call(&object.0))
     }
 
     fn __clear__(&mut self) {
         self.open = None;
         self.queue = RecordQueue::new();
+    }
+}
+
+impl NativeQueue {
+    /// Returns the core's held set for `held_set`, and refuses one that is not the open one.
+    fn open_core(&self, held_set: &Bound<'_, PyAny>) -> PyResult<HeldSet> {
+        let open = self.open.as_ref().filter(|(_, open)| held_set.is(open));
+        open.map(|(core, _)| core.clone())
+            .ok_or_else(|| _NativeRefusal::new_err("held_set_ended"))
     }
 }
 
@@ -176,6 +214,8 @@ fn refusal_to_python(refusal: Refusal) -> PyErr {
     match refusal {
         Refusal::EqualRank => _NativeRefusal::new_err("equal_rank"),
         Refusal::AlreadyHeld => _NativeRefusal::new_err("already_held"),
+        Refusal::RecordNotHeld => _NativeRefusal::new_err("record_not_held"),
+        Refusal::MarkConflict => _NativeRefusal::new_err("mark_conflict"),
         _ => PyRuntimeError::new_err(refusal.to_string()),
     }
 }
@@ -199,6 +239,7 @@ fn shed_to_python(shed: ShedVersion<PyObj, PyObj>) -> PyResult<ShedRow> {
     let reason = match shed.reason {
         ShedReason::Superseded => "superseded",
         ShedReason::Stale => "stale",
+        ShedReason::Nacked => "nacked",
         _ => return Err(PyRuntimeError::new_err("unexpected shed reason")),
     };
     let note = shed.note.map(|note| note.0);
@@ -428,6 +469,42 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_adds_its_tag_or_is_refused_in_tags_and_needs_the_open_held_set() {
+        Python::attach(|py| {
+            let queue = queue_of(&[("a", 1), ("b", 1), ("c", 1)], py);
+            let (set, other) = (PyDict::new(py), PyDict::new(py));
+            let marks = PyDict::new(py);
+            let key = |key| py.eval(key, None, None).expect("a key");
+            let ack = |name, set| queue.call_method1("ack", (key(name), set, &marks));
+            let nack = |name, set| queue.call_method1("nack", (key(name), "note", set, &marks));
+            let ended = "_NativeRefusal: held_set_ended";
+            assert_eq!(refused(ack(c"'a'", &set), py), ended);
+            assert_eq!(refused(nack(c"'a'", &set), py), ended);
+            pull(&queue, 2, &set).expect("no hold");
+            for name in [c"'a'", c"'\\ud800'"] {
+                assert_eq!(refused(ack(name, &other), py), ended);
+                assert_eq!(refused(nack(name, &other), py), ended);
+            }
+            assert!(marks.is_empty());
+            for _ in 0..2 {
+                ack(c"'a'", &set).expect("a is held");
+                nack(c"'b'", &set).expect("b is held");
+            }
+            for (name, expected) in [
+                (c"'c'", "_NativeRefusal: record_not_held"),
+                (c"'\\ud800'", "UnicodeEncodeError"),
+            ] {
+                assert_eq!(refused(ack(name, &set), py), expected);
+                assert_eq!(refused(nack(name, &set), py), expected);
+            }
+            let conflict = "_NativeRefusal: mark_conflict";
+            assert_eq!(refused(ack(c"'b'", &set), py), conflict);
+            assert_eq!(refused(nack(c"'a'", &set), py), conflict);
+            assert_eq!(marks.to_string(), "{'a': 'acked', 'b': 'nacked'}");
+        });
+    }
+
+    #[test]
     fn an_end_answers_in_rows_by_position_and_queues_at_the_arrivals_spent() {
         Python::attach(|py| {
             let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
@@ -439,14 +516,17 @@ mod tests {
                 shed.to_string()
             };
             pull(&queue, 2, &set).expect("no hold");
-            // "b" and "c" are deferred. "Z" is new, and sorts before the keys that arrived first.
-            for (key, rank) in [("b", 2), ("c", 2), ("Z", 1)] {
+            let nacked = queue.call_method1("nack", ("c", "n", &set, PyDict::new(py)));
+            nacked.expect("c is held");
+            // "d" and "Z" arrive on either side of the newer "c". At the same arrival as one of
+            // them, "c" would go on the other side of it.
+            for (key, rank) in [("b", 2), ("d", 1), ("c", 2), ("Z", 1)] {
                 let answer = queue.call_method1("publish", (key, rank, "y"));
                 answer.expect("accepted");
             }
             assert_eq!(
                 end(),
-                "[('c', 1, 'x', 'superseded', None), ('b', 1, 'x', 'superseded', None)]"
+                "[('c', 1, 'x', 'nacked', 'n'), ('b', 1, 'x', 'superseded', None)]"
             );
             // The end of the first held set does not reach the later one.
             let rows = pull(&queue, py.None(), &later).expect("no hold");
@@ -455,7 +535,7 @@ mod tests {
             assert!(open.is(&later));
             assert_eq!(
                 rows.to_string(),
-                "[('c', 2, 'y'), ('b', 2, 'y'), ('a', 1, 'x'), ('Z', 1, 'y')]"
+                "[('b', 2, 'y'), ('a', 1, 'x'), ('d', 1, 'y'), ('c', 2, 'y'), ('Z', 1, 'y')]"
             );
         });
     }

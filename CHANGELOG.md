@@ -45,9 +45,13 @@ They stay in Git history at commit `aa5ca5b`.
   waits behind it, and a higher rank replaces the waiting version.
 - `RecordQueue::pull_more` hands out more queued records into an open held set, and returns only
   those.
-- `RecordQueue::end` ends a held set and queues its records again at their old positions. It
-  returns each held version that a newer one was waiting behind. A held set that has ended,
-  or that another queue opened, is refused.
+- `RecordQueue::ack` and `RecordQueue::nack` mark a held record, and a nack can carry a note.
+  A repeat changes nothing, and the other mark is refused.
+- `RecordQueue::end` ends a held set and returns the versions this sheds. An acked version is
+  consumed and a nacked one is shed. An unsettled one is queued again at its old position, or shed
+  if a newer version waits behind it. The newer version is queued: at the old position behind an
+  unsettled one, and behind a marked one where the first to wait arrived. A held set that has
+  ended, or that another queue opened, is refused.
 
 ## record-queue-py [Unreleased][record-queue-py-unreleased]
 
@@ -63,7 +67,11 @@ They stay in Git history at commit `aa5ca5b`.
   none.
 - `held.pull(limit=None)` holds more records in an open `HeldSet`, and returns a list of only
   those. It raises `HeldSetEnded` if the set has ended.
-- `held.release()` ends a held set and returns an `Ended`, which lists the versions it shed.
+- `held.ack(key)` and `held.nack(key, *, note=None)` mark a held record, and so do `record.ack()`
+  and `record.nack(*, note=None)`. They can raise `RecordNotHeld`, `MarkConflict` or `HeldSetEnded`.
+- `held.release()` ends a held set and returns an `Ended`, which lists the versions it shed: the
+  nacked ones in `dead_letters`, and the unsettled ones that a newer version waited behind in
+  `superseded`.
   Releasing again returns the same result, and `held.ended` reads it. While the set is open,
   `held.ended` raises `HeldSetOpen`.
 

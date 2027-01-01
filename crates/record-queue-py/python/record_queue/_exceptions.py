@@ -25,5 +25,13 @@ class HeldSetEnded(Refusal):
     """The held set has ended."""
 
 
+class RecordNotHeld(Refusal):
+    """The held set does not hold the key."""
+
+
+class MarkConflict(Refusal):
+    """The held record already has the other mark."""
+
+
 class HeldSetOpen(Refusal):
     """The held set is still open, so it has no result yet."""

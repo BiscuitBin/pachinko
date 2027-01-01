@@ -13,17 +13,18 @@ use record_queue::{
 
 const KEYS: [&str; 4] = ["", "a", "\u{e9}", "e\u{301}"];
 
-type Shed = (String, i64, usize, ShedReason, Option<()>);
+type Queue = RecordQueue<usize, usize>;
+type Shed = (String, i64, usize, ShedReason, Option<usize>);
 type Answer = Result<(PublishOutcome, Option<Shed>), Refusal>;
 type View = (String, i64, usize, Mark);
 type Pulled = Result<Option<(HeldSet, Vec<View>)>, Refusal>;
 
-fn answer(result: Result<PublishResult<usize>, Refusal>) -> Answer {
+fn answer(result: Result<PublishResult<usize, usize>, Refusal>) -> Answer {
     let result = result?;
     Ok((result.outcome, result.shed.map(shed_fields)))
 }
 
-fn shed_fields(shed: ShedVersion<usize>) -> Shed {
+fn shed_fields(shed: ShedVersion<usize, usize>) -> Shed {
     (shed.key, shed.rank, shed.payload, shed.reason, shed.note)
 }
 
@@ -49,7 +50,10 @@ enum Step {
     /// Pulls into the held set that many pulls before the newest. Before the first is another
     /// queue's set, and the count starts again after that.
     PullMore(usize, Option<i64>),
-    /// Ends a held set, counted in the same way.
+    /// Acks a key in a held set, counted in the same way.
+    Ack(usize, &'static str),
+    /// Nacks a key, with the step's index as the note or with none.
+    Nack(usize, &'static str, bool),
     End(usize),
 }
 
@@ -74,6 +78,7 @@ struct Held {
     rank: i64,
     payload: usize,
     mark: Mark,
+    nack_note: Option<usize>,
     deferred_position: Option<i64>,
 }
 
@@ -93,15 +98,17 @@ fn only_rule(rules: &[(&'static str, bool)]) -> &'static str {
 
 /// A queue, and what the rules say it stores.
 struct Model {
-    queue: RecordQueue<usize>,
+    queue: Queue,
     records: Vec<Record>,
     /// An open set of another queue, then each set of this one, oldest first.
     sets: Vec<Set>,
+    /// The `Freed` rules that fired, in order.
+    freed: Vec<&'static str>,
 }
 
 impl Model {
-    fn new(queue: RecordQueue<usize>) -> Self {
-        let mut other: RecordQueue<usize> = RecordQueue::new();
+    fn new(queue: Queue) -> Self {
+        let mut other = Queue::new();
         assert!(other.publish("a".to_owned(), 0, 0, 0).is_ok());
         assert!(other.pull(None).is_ok());
         let foreign = other.open_held_set().map(|handle| Set {
@@ -113,6 +120,7 @@ impl Model {
             queue,
             records: Vec::new(),
             sets: foreign.into_iter().collect(),
+            freed: Vec::new(),
         }
     }
 
@@ -245,6 +253,7 @@ impl Model {
                 rank: record.rank,
                 payload: record.payload,
                 mark: Mark::Unsettled,
+                nack_note: None,
                 deferred_position: None,
             });
         }
@@ -267,6 +276,66 @@ impl Model {
             "PullIntoHeldSet" => Ok(self.hold(limit)),
             "RefusePullMoreWrongQueue" => Err(Refusal::WrongQueue),
             _ => Err(Refusal::HeldSetEnded),
+        };
+        assert_eq!(actual, expected);
+        rule
+    }
+
+    /// Acks or nacks a key, checks the answer, and returns the rule that fired.
+    fn mark(
+        &mut self,
+        back: usize,
+        key: &'static str,
+        new: Mark,
+        note: Option<usize>,
+    ) -> &'static str {
+        let set = &self.sets[self.index(back)];
+        let (actual, other, rules) = if new == Mark::Acked {
+            let rules = [
+                "AckMarksRecord",
+                "AckRepeats",
+                "RefuseAckWrongQueue",
+                "RefuseAckEnded",
+                "RefuseAckNotHeld",
+                "RefuseAckMarkConflict",
+            ];
+            (self.queue.ack(&set.handle, key), Mark::Nacked, rules)
+        } else {
+            let rules = [
+                "NackMarksRecord",
+                "NackRepeats",
+                "RefuseNackWrongQueue",
+                "RefuseNackEnded",
+                "RefuseNackNotHeld",
+                "RefuseNackMarkConflict",
+            ];
+            (self.queue.nack(&set.handle, key, note), Mark::Acked, rules)
+        };
+        let open = set.own && set.open;
+        let record = self.records.iter_mut().find(|record| record.key == key);
+        let held = record.and_then(|record| record.held.as_mut());
+        let mark = held.as_ref().map(|held| held.mark);
+        let holds = [
+            open && mark == Some(Mark::Unsettled),
+            open && mark == Some(new),
+            !set.own,
+            set.own && !set.open,
+            open && mark.is_none(),
+            open && mark == Some(other),
+        ];
+        let rule = only_rule(&std::array::from_fn::<_, 6, _>(|i| (rules[i], holds[i])));
+        let expected = match rule {
+            "AckMarksRecord" | "NackMarksRecord" => {
+                if let Some(held) = held {
+                    (held.mark, held.nack_note) = (new, note);
+                }
+                Ok(())
+            }
+            "AckRepeats" | "NackRepeats" => Ok(()),
+            "RefuseAckWrongQueue" | "RefuseNackWrongQueue" => Err(Refusal::WrongQueue),
+            "RefuseAckEnded" | "RefuseNackEnded" => Err(Refusal::HeldSetEnded),
+            "RefuseAckNotHeld" | "RefuseNackNotHeld" => Err(Refusal::RecordNotHeld),
+            _ => Err(Refusal::MarkConflict),
         };
         assert_eq!(actual, expected);
         rule
@@ -300,26 +369,45 @@ impl Model {
         self.records
             .sort_unstable_by_key(|record| (record.position, record.key));
         let mut shed = Vec::new();
-        for record in &mut self.records {
+        self.records.retain_mut(|record| {
             let Some(held) = record.held.take() else {
-                continue;
+                return true;
             };
-            let unsettled = held.mark == Mark::Unsettled;
+            let marked =
+                |mark, deferred| held.mark == mark && held.deferred_position.is_some() == deferred;
             let rule = only_rule(&[
-                (
-                    "RequeueUnsettledRecord",
-                    unsettled && held.deferred_position.is_none(),
-                ),
+                ("RequeueUnsettledRecord", marked(Mark::Unsettled, false)),
                 (
                     "SupersedeUnsettledHeldVersion",
-                    unsettled && held.deferred_position.is_some(),
+                    marked(Mark::Unsettled, true),
+                ),
+                ("ConsumeAckedRecord", marked(Mark::Acked, false)),
+                (
+                    "ConsumeAckedVersionQueueDeferred",
+                    marked(Mark::Acked, true),
+                ),
+                ("DeadLetterNackedRecord", marked(Mark::Nacked, false)),
+                (
+                    "DeadLetterNackedVersionQueueDeferred",
+                    marked(Mark::Nacked, true),
                 ),
             ]);
-            if rule == "SupersedeUnsettledHeldVersion" {
-                let key = record.key.to_owned();
-                shed.push((key, held.rank, held.payload, ShedReason::Superseded, None));
+            self.freed.push(rule);
+            let reason = match rule {
+                "SupersedeUnsettledHeldVersion" => Some((ShedReason::Superseded, None)),
+                "DeadLetterNackedRecord" | "DeadLetterNackedVersionQueueDeferred" => {
+                    Some((ShedReason::Nacked, held.nack_note))
+                }
+                _ => None,
+            };
+            shed.extend(reason.map(|(reason, note)| {
+                (record.key.to_owned(), held.rank, held.payload, reason, note)
+            }));
+            if rule.ends_with("QueueDeferred") {
+                record.position = held.deferred_position.unwrap_or_default();
             }
-        }
+            !["ConsumeAckedRecord", "DeadLetterNackedRecord"].contains(&rule)
+        });
         shed
     }
 
@@ -376,12 +464,22 @@ impl Model {
         payloads.sort_unstable();
         expected.sort_unstable();
         assert_eq!(payloads, expected);
+        // OnlyNackedHasNackNote: a note is stored only for a held record that has one here.
+        let held = self
+            .records
+            .iter()
+            .filter_map(|record| record.held.as_ref());
+        let mut notes: Vec<_> = self.queue.notes().copied().collect();
+        let mut expected: Vec<_> = held.filter_map(|held| held.nack_note).collect();
+        notes.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(notes, expected);
         for record in &self.records {
             // The highest rank replaces any lower version that is not held.
             let probe = self
                 .queue
                 .clone()
-                .publish(record.key.to_owned(), i64::MAX, 0, 0);
+                .publish(record.key.to_owned(), i64::MAX, 0, usize::MAX);
             let shed = (
                 record.key.to_owned(),
                 record.rank,
@@ -420,20 +518,26 @@ fn held_view(record: &Record) -> Option<View> {
     Some((record.key.to_owned(), held.rank, held.payload, held.mark))
 }
 
-/// Runs each step, checks its answer and the queue after it, and returns the rules that fired.
-fn run(steps: &[Step]) -> Vec<&'static str> {
+/// Runs each step, checks its answer and the queue after it, and returns the rule that each one
+/// fired, and then the `Freed` rules that the ends fired.
+fn run(steps: &[Step]) -> (Vec<&'static str>, Vec<&'static str>) {
     let mut model = Model::new(RecordQueue::new());
     let mut fired = Vec::new();
+    // Each step's index is its payload or its note, so that no two are alike.
     for (payload, &step) in steps.iter().enumerate() {
         fired.push(match step {
             Step::Publish(key, rank, arrival) => model.publish(key, rank, arrival, payload),
             Step::Pull(limit) => model.pull(limit),
             Step::PullMore(back, limit) => model.pull_more(back, limit),
+            Step::Ack(back, key) => model.mark(back, key, Mark::Acked, None),
+            Step::Nack(back, key, noted) => {
+                model.mark(back, key, Mark::Nacked, noted.then_some(payload))
+            }
             Step::End(back) => model.end(back),
         });
         model.check();
     }
-    fired
+    (fired, model.freed)
 }
 
 #[test]
@@ -452,7 +556,7 @@ fn ranks_compare_as_signed_64_bit_integers() {
         "DropStalePublish",
     ];
     assert_eq!(
-        run(&ranks.map(|rank| Step::Publish("k1", rank, 0))),
+        run(&ranks.map(|rank| Step::Publish("k1", rank, 0))).0,
         [new, higher, higher, higher, equal, lower, lower, lower]
     );
 }
@@ -460,7 +564,7 @@ fn ranks_compare_as_signed_64_bit_integers() {
 #[test]
 fn keys_that_look_alike_or_are_empty_have_their_own_records() {
     let steps = ["", "\u{e9}", "e\u{301}"].map(|key| Step::Publish(key, 1, 0));
-    assert_eq!(run(&steps), ["PublishNewKey"; 3]);
+    assert_eq!(run(&steps).0, ["PublishNewKey"; 3]);
 }
 
 #[test]
@@ -502,21 +606,85 @@ fn every_rule_fires_around_held_sets() {
         (Step::End(0), "EndHeldSet"),
     ];
     assert_eq!(
-        run(&steps.map(|(step, _)| step)),
+        run(&steps.map(|(step, _)| step)).0,
         steps.map(|(_, rule)| rule)
     );
 }
 
+#[test]
+fn every_rule_of_a_mark_and_of_a_held_version_fires() {
+    let steps = [
+        (Step::Ack(0, "a"), "RefuseAckWrongQueue"),
+        (Step::Nack(0, "a", true), "RefuseNackWrongQueue"),
+        (Step::Publish("a", 1, 0), "PublishNewKey"),
+        (Step::Publish("", 1, 0), "PublishNewKey"),
+        (Step::Publish("\u{e9}", 1, -1), "PublishNewKey"),
+        (Step::Pull(Some(2)), "PullOpensHeldSet"),
+        (Step::Publish("e\u{301}", 1, 1), "PublishNewKey"),
+        (Step::Ack(0, "a"), "RefuseAckNotHeld"),
+        (Step::Nack(0, "a", true), "RefuseNackNotHeld"),
+        (Step::Ack(0, "never published"), "RefuseAckNotHeld"),
+        (Step::Nack(0, "never published", true), "RefuseNackNotHeld"),
+        (Step::Ack(0, ""), "AckMarksRecord"),
+        (Step::Ack(0, ""), "AckRepeats"),
+        (Step::Nack(0, "", true), "RefuseNackMarkConflict"),
+        (Step::Nack(0, "\u{e9}", true), "NackMarksRecord"),
+        (Step::Nack(0, "\u{e9}", true), "NackRepeats"),
+        (Step::Nack(0, "\u{e9}", false), "NackRepeats"),
+        (Step::Ack(0, "\u{e9}"), "RefuseAckMarkConflict"),
+        // A record that a later pull adds, and one that nobody marks.
+        (Step::PullMore(0, None), "PullIntoHeldSet"),
+        (Step::Nack(0, "e\u{301}", false), "NackMarksRecord"),
+        (Step::Nack(0, "e\u{301}", true), "NackRepeats"),
+        (Step::End(0), "EndHeldSet"),
+        (Step::Ack(0, "a"), "RefuseAckEnded"),
+        (Step::Nack(0, "a", true), "RefuseNackEnded"),
+        // Again, with a newer version of each key that arrives after the mark.
+        (Step::Publish("", 1, 2), "PublishNewKey"),
+        (Step::Publish("\u{e9}", 1, 2), "PublishNewKey"),
+        (Step::Pull(None), "PullOpensHeldSet"),
+        (Step::Ack(1, "a"), "RefuseAckEnded"),
+        (Step::Nack(1, "a", true), "RefuseNackEnded"),
+        (Step::Ack(0, ""), "AckMarksRecord"),
+        (Step::Nack(0, "\u{e9}", true), "NackMarksRecord"),
+        (Step::Publish("", 2, 5), "DeferBehindHeldVersion"),
+        (Step::Publish("\u{e9}", 2, 4), "DeferBehindHeldVersion"),
+        (Step::Publish("a", 2, 3), "DeferBehindHeldVersion"),
+        (Step::Publish("\u{e9}", 3, 6), "Supersede"),
+        (Step::Ack(0, ""), "AckRepeats"),
+        (Step::Nack(0, "\u{e9}", false), "NackRepeats"),
+        (Step::End(0), "EndHeldSet"),
+    ];
+    let (fired, freed) = run(&steps.map(|(step, _)| step));
+    assert_eq!(fired, steps.map(|(_, rule)| rule));
+    assert_eq!(
+        freed,
+        [
+            "DeadLetterNackedRecord",
+            "ConsumeAckedRecord",
+            "RequeueUnsettledRecord",
+            "DeadLetterNackedRecord",
+            "SupersedeUnsettledHeldVersion",
+            "ConsumeAckedVersionQueueDeferred",
+            "DeadLetterNackedVersionQueueDeferred",
+        ]
+    );
+}
+
 fn any_step() -> impl Strategy<Value = Step> {
+    let key = prop::sample::select(&KEYS);
     let rank = prop::sample::select(vec![i64::MIN, -1, 0, 1, i64::MAX]);
     // Small arrivals tie with each other often.
     let arrival = prop_oneof![any::<i64>(), -1..=1_i64];
     let limit = prop::option::of(prop::sample::select(vec![i64::MIN, 0, 1, 2, i64::MAX]));
     prop_oneof![
-        8 => (prop::sample::select(&KEYS), rank, arrival)
+        8 => (key.clone(), rank, arrival)
             .prop_map(|(key, rank, arrival)| Step::Publish(key, rank, arrival)),
         2 => limit.clone().prop_map(Step::Pull),
         2 => (0..3_usize, limit).prop_map(|(back, limit)| Step::PullMore(back, limit)),
+        2 => (0..3_usize, key.clone()).prop_map(|(back, key)| Step::Ack(back, key)),
+        2 => (0..3_usize, key, any::<bool>())
+            .prop_map(|(back, key, noted)| Step::Nack(back, key, noted)),
         2 => (0..3_usize).prop_map(Step::End),
     ]
 }

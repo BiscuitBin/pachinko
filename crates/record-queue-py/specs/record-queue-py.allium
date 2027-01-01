@@ -27,8 +27,8 @@
 --   - Durability (e.g. write-ahead log), and recovery from a crash, an
 --     interrupt such as KeyboardInterrupt, or running out of memory:
 --     belongs to a later layer. An ordinary exception raised inside Pull,
---     PullMore or Release, such as RecursionError, is not excluded: see
---     HeldSetAfterFailure.
+--     PullMore, Ack, Nack or Release, such as RecursionError, is not
+--     excluded: see HeldSetAfterFailure.
 --   - Thread safety: nothing is promised; callers sharing a queue use
 --     their own lock.
 --   - Multi-pocket features: docs/specs/pachinko.allium.
@@ -894,16 +894,20 @@ surface PyQueueAccess {
     @guarantee HeldSetAfterFailure
         -- If Pull or PullMore raises an ordinary exception and the hold is
         -- still open, queue.held gives its PyHeldSet with every record the
-        -- core holds, until the hold ends. If Release raises one, the
-        -- PyHeldSet is either still open and unchanged, or ended in the
-        -- core and in Python alike; the next Release that completes gives
-        -- the full Ended in both cases.
+        -- core holds, until the hold ends. If Ack or Nack raises one, the
+        -- mark is either in the core and in the HeldRecord alike, or in
+        -- neither. If Release raises one, the PyHeldSet is either still
+        -- open and unchanged, or ended in the core and in Python alike; the
+        -- next Release that completes gives the full Ended in both cases.
 
     @guarantee NoCopies
         -- copy.copy, copy.deepcopy and pickling raise TypeError for a
         -- PyQueue and for a PyHeldSet, because a copy would be a second
         -- one for the same core/RecordQueue or core/HeldSet
-        -- (OnePyQueuePerCore, OnePyHeldSetPerCore).
+        -- (OnePyQueuePerCore, OnePyHeldSetPerCore). They do so for a
+        -- HeldRecord too, whether its hold is open or ended, because a copy
+        -- would be a second one for the same key and hold
+        -- (OneHeldRecordPerKeyPerHold).
 
     @guarantee OnShedReentrancy
         -- Calling back into the queue from on_shed is neither prevented
@@ -1000,7 +1004,10 @@ surface PyHeldSetAccess {
         -- order as HeldRecord views; starting a loop over an ended set
         -- yields nothing. A retained HeldRecord stays readable via
         -- HeldRecordAccess after its hold ends (key, rank, payload,
-        -- final mark); ack() and nack() raise HeldSetEnded.
+        -- final mark); ack() and nack() raise HeldSetEnded. If a Release
+        -- runs inside PullMore, such as from a finalizer, after core has
+        -- held the batch, PullMore still returns that batch, as such
+        -- retained HeldRecords.
 }
 
 surface HeldRecordAccess {

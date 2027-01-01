@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import record_queue as rq
-from helpers import nested, queue, runs_during
+from helpers import interrupt, nested, queue, runs_during
 
 
 def test_pull_and_defer_example() -> None:
@@ -155,9 +155,18 @@ def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
             setattr(record, name, None)
 
 
+def a_record_of_an_ended_set() -> rq.HeldRecord[str]:
+    held = queue("a").pull()
+    [record] = held
+    held.release()
+    return record
+
+
 @pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, pickle.dumps])
-@pytest.mark.parametrize("original", [queue("a"), queue("a").pull()])
-def test_a_queue_or_held_set_cannot_be_duplicated(
+@pytest.mark.parametrize(
+    "original", [queue("a"), queue("a").pull(), *queue("a").pull(), a_record_of_an_ended_set()]
+)
+def test_a_queue_held_set_or_record_cannot_be_duplicated(
     original: object, duplicate: Callable[[object], object]
 ) -> None:
     with pytest.raises(TypeError, match=f"{type(original).__name__} cannot be copied or pickled"):
@@ -165,18 +174,17 @@ def test_a_queue_or_held_set_cannot_be_duplicated(
 
 
 def queues_with_an_interrupted_pull() -> Iterator[rq.RecordQueue[str]]:
-    """Yield each queue whose pull opened a held set, then ran out of stack before returning it."""
-    for depth in count():
+    """Yield each queue whose pull opened a held set, then raised before returning it."""
+    for moment in count():
         q = queue("a", "b")
         try:
-            nested(q.pull, depth)
+            runs_during(q.pull, interrupt, moment)
+            return
         except RecursionError:
             try:
-                q.pull()
+                q.pull(0)  # Refused only if the core has an open held set.
             except rq.AlreadyHeld:
                 yield q
-            else:
-                return  # The stack ran out before the held set opened, as it will from here on.
 
 
 def test_held_recovers_a_held_set_that_its_pull_did_not_return() -> None:
@@ -242,6 +250,31 @@ def test_a_loop_excludes_records_pulled_while_it_builds_its_own(
     assert [record.key for record in held] == ["a"]
     assert [record.key for record in pulled] == ["b"]
     assert [record.key for record in held] == ["a", "b"]
+
+
+def test_a_further_pull_that_a_release_overtakes_returns_the_records_it_took(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    q = queue("a", "b")
+    held = q.pull(1)
+    build = rq.HeldRecord.__init__
+
+    def release_then_build(record: rq.HeldRecord[str], *row: Any) -> None:
+        monkeypatch.undo()
+        held.release()
+        build(record, *row)
+
+    monkeypatch.setattr(rq.HeldRecord, "__init__", release_then_build)
+    [record] = held.pull()
+    assert (record.key, record.payload, record.mark) == ("b", "b", rq.Mark.UNSETTLED)
+    for call in (record.ack, record.nack):
+        with pytest.raises(rq.HeldSetEnded):
+            call()
+    assert list(held) == [] and held.ended == rq.Ended((), ())
+    assert [(again.key, again.mark) for again in q.pull()] == [
+        ("a", rq.Mark.UNSETTLED),
+        ("b", rq.Mark.UNSETTLED),
+    ]
 
 
 def test_a_further_pull_that_ran_out_of_stack_loses_no_record() -> None:

@@ -21,6 +21,10 @@ def nested(call: Callable[[], object], depth: int) -> None:
         nested(call, depth - 1)
 
 
+def interrupt() -> None:
+    raise RecursionError
+
+
 def runs_during(call: Callable[[], object], handler: Callable[[], object], moment: int) -> bool:
     """Call `call`, and run `handler` at its numbered function call or return, if it has one.
 
