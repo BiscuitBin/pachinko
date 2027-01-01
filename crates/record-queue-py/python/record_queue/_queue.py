@@ -1,6 +1,7 @@
 """The record queue, its held sets and the records in them."""
 
 from collections.abc import Iterator
+from typing import NoReturn
 
 from record_queue._exceptions import AlreadyHeld, EqualRank, HeldSetOpen, RankOutOfRange
 from record_queue._native import _NativeQueue, _NativeRefusal
@@ -77,6 +78,9 @@ class HeldSet[T]:
             raise HeldSetOpen
         return self._queue_or_ended
 
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("a HeldSet cannot be copied or pickled")
+
     def __len__(self) -> int:
         return len(self._records)
 
@@ -117,13 +121,10 @@ class RecordQueue[T]:
         `AlreadyHeld` if a held set is open.
         """
         try:
-            rows = self._native.pull(limit)
+            opened = self._native.pull(limit)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]] from None
-        held = HeldSet(self, [HeldRecord(*row) for row in rows])
-        if held:
-            self._held = held
-        return held
+        return (opened and self.held) or HeldSet(self, [])
 
     def _end(self) -> Ended[T]:
         """End the open held set, which there must be."""
@@ -133,8 +134,16 @@ class RecordQueue[T]:
 
     @property
     def held(self) -> HeldSet[T] | None:
-        """The open held set that `pull` returned, if there is one."""
+        """The open held set, if there is one, even if the `pull` that opened it raised."""
+        if self._held is None and (rows := self._native.held()):
+            held = HeldSet(self, [HeldRecord(*row) for row in rows])
+            # Checked again, because a signal handler or finalizer can read `held` during the build.
+            if self._held is None:
+                self._held = held
         return self._held
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("a RecordQueue cannot be copied or pickled")
 
     def __len__(self) -> int:
         return len(self._native)

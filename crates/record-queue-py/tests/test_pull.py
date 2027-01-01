@@ -1,5 +1,11 @@
 """Pulling records into a `HeldSet`, and publishing while it is open."""
 
+import copy
+import pickle
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import suppress
+from itertools import count
 from typing import Any
 
 import pytest
@@ -112,3 +118,100 @@ def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
     for name in ("key", "rank", "payload", "mark"):
         with pytest.raises(AttributeError):
             setattr(record, name, None)
+
+
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, pickle.dumps])
+@pytest.mark.parametrize("original", [queue("a"), queue("a").pull()])
+def test_a_queue_or_held_set_cannot_be_duplicated(
+    original: object, duplicate: Callable[[object], object]
+) -> None:
+    with pytest.raises(TypeError, match=f"{type(original).__name__} cannot be copied or pickled"):
+        duplicate(original)
+
+
+def nested(call: Callable[[], object], depth: int) -> None:
+    if depth == 0:
+        call()
+    else:
+        nested(call, depth - 1)
+
+
+def queues_with_an_interrupted_pull() -> Iterator[rq.RecordQueue[str]]:
+    """Yield each queue whose pull opened a held set, then ran out of stack before returning it."""
+    for depth in count():
+        q = queue("a", "b")
+        try:
+            nested(q.pull, depth)
+        except RecursionError:
+            try:
+                q.pull()
+            except rq.AlreadyHeld:
+                yield q
+            else:
+                return  # The stack ran out before the held set opened, as it will from here on.
+
+
+def test_held_recovers_a_held_set_that_its_pull_did_not_return() -> None:
+    interrupted = list(queues_with_an_interrupted_pull())
+    assert interrupted
+    for q in interrupted:
+        # The rebuild comes after this, and still shows the version handed out.
+        q.publish("a", rank=2, payload="newer")
+        held = q.held
+        assert held is not None
+        assert [(record.key, record.rank, record.payload) for record in held] == [
+            ("a", 1, "a"),
+            ("b", 1, "b"),
+        ]
+        with pytest.raises(rq.AlreadyHeld):
+            q.pull()
+        assert q.held is held
+
+
+def runs_during(call: Callable[[], object], handler: Callable[[], object], moment: int) -> bool:
+    """Call `call`, and run `handler` at its numbered function call or return, if it has one.
+
+    Each is a moment at which a signal handler or a finalizer could run.
+    """
+    moments = count()
+    ran = False
+
+    def profile(_frame: object, _event: str, function: object) -> None:
+        nonlocal ran
+        if function is not sys.setprofile and next(moments) == moment:
+            ran = True
+            handler()
+
+    sys.setprofile(profile)
+    try:
+        call()
+    finally:
+        sys.setprofile(None)
+    return ran
+
+
+def test_an_empty_pull_does_not_return_a_held_set_opened_during_it() -> None:
+    answers: list[rq.HeldSet[str]] = []
+
+    def pull_nothing() -> None:
+        # Refused if the other pull came first.
+        with suppress(rq.AlreadyHeld):
+            answers.append(q.pull(0))
+
+    for moment in count():
+        q = queue("a")
+        if not runs_during(pull_nothing, q.pull, moment):
+            break
+        assert q.held is not None
+        assert all(len(held) == 0 for held in answers), moment
+    assert len(answers) > 1
+
+
+def test_held_read_during_a_pull_is_the_set_that_stays() -> None:
+    reads: list[rq.HeldSet[str] | None] = []
+    for moment in count():
+        q = queue("a")
+        if not runs_during(q.pull, lambda q=q: reads.append(q.held), moment):
+            break
+        assert reads[-1] in (None, q.held), moment
+    assert any(reads)

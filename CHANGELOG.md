@@ -57,7 +57,8 @@ They stay in Git history at commit `aa5ca5b`.
 - `record_queue.RecordQueue` supports `publish(key, *, rank, payload)`, `len(queue)`, and
   `key in queue`. Publish can raise `EqualRank` or `RankOutOfRange`.
 - `queue.pull(limit=None)` returns a `HeldSet` of `HeldRecord`s, and `queue.held` is the open
-  one. A second pull raises `AlreadyHeld`.
+  one. A pull raises `AlreadyHeld` while a held set is open; one that takes no record opens
+  none.
 - `held.release()` ends a held set and returns an `Ended`, which lists the versions it shed.
   Releasing again returns the same result, and `held.ended` reads it. While the set is open,
   `held.ended` raises `HeldSetOpen`.

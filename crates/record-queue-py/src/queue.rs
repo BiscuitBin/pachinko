@@ -63,17 +63,24 @@ impl NativeQueue {
         Ok((outcome_tag(result.outcome)?, shed))
     }
 
-    /// Returns the records a pull holds, or an empty list if it opened no held set.
-    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
+    /// Returns whether it opened a held set.
+    // It returns no records, because a failure on their way to the caller would lose them.
+    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
-        match self.queue.pull(limit).map_err(refusal_to_python)? {
-            PullOutcome::Held { records, .. } => Ok(records
-                .into_iter()
-                .map(|view| (view.key, view.rank, view.payload.0))
-                .collect()),
-            PullOutcome::NothingHeld => Ok(Vec::new()),
-            _ => Err(PyRuntimeError::new_err("unexpected pull outcome")),
+        let outcome = self.queue.pull(limit).map_err(refusal_to_python)?;
+        Ok(matches!(outcome, PullOutcome::Held { .. }))
+    }
+
+    /// Returns the held records, or an empty list if no held set is open.
+    fn held(&self) -> Vec<HeldRow> {
+        // Asked first, because `held_records` reads every record.
+        if self.queue.open_held_set().is_none() {
+            return Vec::new();
         }
+        let views = self.queue.held_records().into_iter();
+        views
+            .map(|view| (view.key, view.rank, view.payload.0))
+            .collect()
     }
 
     /// Ends the open held set, and returns the versions it shed in the core's order.
@@ -304,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_answers_in_rows_and_takes_a_limit_of_any_size() {
+    fn held_gives_the_rows_of_a_pull_with_a_limit_of_any_size() {
         Python::attach(|py| {
             let both = "[('b', 1, 'x'), ('a', 1, 'x')]";
             for (limit, expected) in [
@@ -318,10 +325,16 @@ mod tests {
             ] {
                 let queue = queue_of(&[("b", 1), ("a", 1)], py);
                 let limit = py.eval(limit, None, None).expect("a limit");
-                let rows = queue.call_method1("pull", (limit,)).expect("no hold");
-                assert_eq!(rows.to_string(), expected);
-                let held = queue.borrow().queue.held_records().len();
-                assert_eq!(rows.len().expect("a list"), held);
+                let held = || queue.call_method0("held").expect("rows").to_string();
+                assert_eq!(held(), "[]");
+                let opened = queue.call_method1("pull", (limit,)).expect("no hold");
+                assert_eq!(opened.is_truthy().expect("a bool"), expected != "[]");
+                assert_eq!(held(), expected);
+                // A waiting version is not the one handed out.
+                queue
+                    .call_method1("publish", ("b", 2, "y"))
+                    .expect("accepted");
+                assert_eq!(held(), expected);
             }
         });
     }
@@ -355,7 +368,8 @@ mod tests {
                 "[('c', 1, 'x', 'superseded', None), ('b', 1, 'x', 'superseded', None)]"
             );
             assert_eq!(refused(end(), py), "RuntimeError");
-            let rows = queue.call_method1("pull", (py.None(),)).expect("no hold");
+            queue.call_method1("pull", (py.None(),)).expect("no hold");
+            let rows = queue.call_method0("held").expect("rows");
             assert_eq!(
                 rows.to_string(),
                 "[('c', 2, 'y'), ('b', 2, 'y'), ('a', 1, 'x'), ('Z', 1, 'y')]"
