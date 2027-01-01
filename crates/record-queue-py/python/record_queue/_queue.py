@@ -83,6 +83,8 @@ class HeldSet[T]:
         if self._queue_or_ended is queue:
             self._queue_or_ended = ended
             self._records = []
+            self._shed = []
+            return ended
         return self.ended
 
     def _held_records(self) -> list[HeldRecord[T]]:

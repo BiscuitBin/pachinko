@@ -1,5 +1,6 @@
 """Releasing a `HeldSet`, and reading what its end shed."""
 
+import sys
 import weakref
 from dataclasses import FrozenInstanceError
 from itertools import count, takewhile
@@ -71,6 +72,17 @@ def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None
     del q
     held.release()
     assert record() is None and seen == [(rq.Ended((), ()), 0)] * 2
+
+
+def test_only_the_result_keeps_a_shed_payload() -> None:
+    payload = object()
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    references = sys.getrefcount(payload)
+    q.publish("a", rank=1, payload=payload)
+    held = q.pull()
+    q.publish("a", rank=2, payload=None)
+    assert held.release().superseded[0].payload is payload
+    assert sys.getrefcount(payload) == references + 1
 
 
 def assert_agrees_with_core(q: rq.RecordQueue[str]) -> None:
