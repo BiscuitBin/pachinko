@@ -1,5 +1,7 @@
 """The record queue."""
 
+from typing import NoReturn
+
 from record_queue._exceptions import AlreadyHeld, EqualRank, RankOutOfRange
 from record_queue._held import HeldRecord, HeldSet
 from record_queue._native import _NativeQueue, _NativeRefusal
@@ -60,6 +62,9 @@ class RecordQueue[T]:
     def held(self) -> HeldSet[T] | None:
         """The open held set that `pull` returned, if there is one."""
         return self._held
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("a RecordQueue cannot be copied or pickled")
 
     def __len__(self) -> int:
         return len(self._native)

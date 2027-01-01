@@ -1,6 +1,7 @@
 """Held sets and the records in them."""
 
 from collections.abc import Iterator
+from typing import NoReturn
 
 from record_queue._types import Mark
 
@@ -38,6 +39,9 @@ class HeldSet[T]:
 
     def __init__(self, records: list[HeldRecord[T]]) -> None:
         self._records = records
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("a HeldSet cannot be copied or pickled")
 
     def __len__(self) -> int:
         return len(self._records)

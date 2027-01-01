@@ -1,5 +1,8 @@
 """Pulling records into a `HeldSet`, and publishing while it is open."""
 
+import copy
+import pickle
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -112,3 +115,12 @@ def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
     for name in ("key", "rank", "payload", "mark"):
         with pytest.raises(AttributeError):
             setattr(record, name, None)
+
+
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, pickle.dumps])
+@pytest.mark.parametrize("original", [queue("a"), queue("a").pull()])
+def test_a_queue_or_held_set_cannot_be_duplicated(
+    original: object, duplicate: Callable[[object], object]
+) -> None:
+    with pytest.raises(TypeError, match=f"{type(original).__name__} cannot be copied or pickled"):
+        duplicate(original)
