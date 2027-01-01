@@ -69,8 +69,9 @@ Present each option's consequences neutrally; none of these is decided yet.
 4. **Capacity reclamation (`NeverRefusedForCapacity`):**
    Today `Discards` are reclaimed first (oldest `shed_at`), then `DeadLetters` (oldest
    `nacked_at`), and `Records` are never removed for capacity.
-   - *Never reclaimed for capacity* (like `Records`): preserves strict monotonicity
-     unconditionally, at the cost of unbounded state until a bounded rank memory exists.
+   - *Never reclaimed for capacity* (like `Records`): keeps capacity reclamation from
+     breaking strict monotonicity, at the cost of unbounded state until a bounded rank
+     memory exists.
    - *Reclaimed before or after `DeadLetters`*: bounds memory under capacity pressure, at
      the cost of allowing old versions to return once evicted. The order of
      removal may not compare the ranks of two keys or use the wall clock: the maintainer
@@ -91,7 +92,8 @@ Present each option's consequences neutrally; none of these is decided yet.
 
 | File | Change |
 | --- | --- |
-| `docs/specs/pachinko.allium` | apply the maintainer's rulings (entities, publish/lease-end rules, invariants, guarantees, and `EveryDropIsVisible` / lease-end comments) |
+| `docs/specs/pachinko.allium` | apply the maintainer's rulings (entities, publish/lease-end rules, invariants, guarantees, and `EveryDropIsVisible` / lease-end comments) and remove open question 12 when settled |
+| `docs/explanation/specifications.md` | update the open-question count and summary for question 12 |
 | `crates/record-queue/specs/record-queue.allium` | update the `Arrival` match sentence under Vocabulary |
 | `docs/decisions/` | record the rulings if the maintainer asks for a new or amended ADR (register in `docs/decisions/README.md` and `docs/manifest.yml` if a new file is added) |
 | `CHANGELOG.md` | note the `pachinko.allium` specification update |
@@ -102,7 +104,10 @@ Present each option's consequences neutrally; none of these is decided yet.
 2. Present the five open points and their consequences to the maintainer; stop until all
    five are decided.
 3. Use `tend` to update `docs/specs/pachinko.allium` and the `Arrival` note in
-   `crates/record-queue/specs/record-queue.allium`, recording each ruling with its date.
+   `crates/record-queue/specs/record-queue.allium`, recording each ruling with its date,
+   and remove open question 12 (or keep it until its code and tests land if the ruling
+   adds behaviour, per `docs/how-to/work-with-the-specs.md`). Update the open-question
+   summary in `docs/explanation/specifications.md` to match.
 4. Update `docs/decisions/` (if requested) and `CHANGELOG.md`.
 5. Run `just check-specs` and `just check`, then run the §14 review checkpoint before
    asking to push.
@@ -110,7 +115,9 @@ Present each option's consequences neutrally; none of these is decided yet.
 ## Acceptance criteria
 
 - All five open points are decided by the maintainer and reflected accurately in
-  `docs/specs/pachinko.allium` (and no unruled assumptions remain).
+  `docs/specs/pachinko.allium`, with open question 12 removed (or kept until its code and
+  tests land per `docs/how-to/work-with-the-specs.md`) and `docs/explanation/specifications.md`
+  updated to match.
 - `crates/record-queue/specs/record-queue.allium`'s `Arrival` note accurately describes how
   the two modules match after the edit.
 - `just check-specs` and `just check` pass with a clean worktree.

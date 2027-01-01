@@ -889,8 +889,8 @@ surface PyQueueAccess {
         Pull(py_queue, limit?)
         Contains(py_queue, key)
 
-    -- queue.held reaches the open PyHeldSet (or None), which is the one
-    -- Pull returned, so a lost hold can be recovered and released.
+    -- queue.held reaches the open PyHeldSet (or None), the one Pull
+    -- opened, so a lost hold can be recovered and released.
     related:
         for held_set in py_queue.open_holds:
             PyHeldSetAccess(held_set)

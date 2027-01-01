@@ -920,8 +920,9 @@ surface QueueAccess {
     @guarantee StrictlyIncreasingKeyRanks
         -- Each new version of a key that a queue hands out has a higher
         -- rank than every version of that key it handed out before,
-        -- whoever pulls. A record released unsettled is handed out
-        -- again at its own rank; that is not a new version.
+        -- whoever pulls. An unsettled record with no newer version
+        -- deferred is queued again at its own rank when its hold ends.
+        -- Pulling it again hands out the same version, not a new one.
 
     @guarantee NoEffects
         -- Every operation is pure and deterministic: no clock, no
