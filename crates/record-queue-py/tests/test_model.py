@@ -821,7 +821,7 @@ STEPS = st.sampled_from(
 ).flatmap(lambda steps: steps)
 
 
-# Shorter sequences seldom end a marked record that a newer version waits behind.
-@given(st.booleans(), st.lists(STEPS, min_size=40, max_size=48))
+# Shorter sequences seldom raise a remembered rank.
+@given(st.booleans(), st.lists(STEPS, min_size=96, max_size=128))
 def test_any_sequence_follows_the_rules(on_shed: bool, steps: list[Step]) -> None:
     run(steps, on_shed=on_shed)

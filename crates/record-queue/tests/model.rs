@@ -771,7 +771,7 @@ proptest! {
     })]
 
     #[test]
-    fn any_sequence_follows_the_rules(steps in prop::collection::vec(any_step(), 0..32)) {
+    fn any_sequence_follows_the_rules(steps in prop::collection::vec(any_step(), 0..256)) {
         run(&steps);
     }
 }
