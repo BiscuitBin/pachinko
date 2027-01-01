@@ -1,17 +1,111 @@
-"""The record queue."""
+"""The record queue, its held sets and the records in them."""
 
+from collections.abc import Iterator
 from typing import NoReturn
 
-from record_queue._exceptions import AlreadyHeld, EqualRank, RankOutOfRange
-from record_queue._held import HeldRecord, HeldSet
+from record_queue._exceptions import AlreadyHeld, EqualRank, HeldSetOpen, RankOutOfRange
 from record_queue._native import _NativeQueue, _NativeRefusal
-from record_queue._types import Outcome, Published, Shed, ShedReason
+from record_queue._types import Ended, Mark, Outcome, Published, Shed, ShedReason
 
 _REFUSALS = {
     "already_held": AlreadyHeld,
     "equal_rank": EqualRank,
     "rank_out_of_range": RankOutOfRange,
 }
+
+
+def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed[T]:
+    return Shed(key, rank, payload, ShedReason(reason), note)
+
+
+class HeldRecord[T]:
+    """One held record, at the rank and payload it was handed out with."""
+
+    def __init__(self, key: str, rank: int, payload: T) -> None:
+        self._key = key
+        self._rank = rank
+        self._payload = payload
+
+    @property
+    def key(self) -> str:
+        return self._key
+
+    @property
+    def rank(self) -> int:
+        return self._rank
+
+    @property
+    def payload(self) -> T:
+        return self._payload
+
+    @property
+    def mark(self) -> Mark:
+        return Mark.UNSETTLED
+
+
+class HeldSet[T]:
+    """The records a pull handed out, oldest first, until the set ends.
+
+    `len(held)` is the number of records, and a loop over it gives each `HeldRecord`. An ended
+    set has none. A pull that held nothing returns a set that has already ended.
+    """
+
+    # The queue alone knows whether a set is open. What it gives is built when it is first read,
+    # so a failure on the way loses nothing. A signal handler or a finalizer can release the set,
+    # or read it, during any call here, so each result is stored only if no other has been.
+
+    def __init__(self, queue: RecordQueue[T]) -> None:
+        self._records: list[HeldRecord[T]] | None = None
+        self._shed: list[tuple[str, int, T, str, object]] = []
+        # The queue until the result is built, and then the result.
+        self._queue_or_ended: RecordQueue[T] | Ended[T] = queue
+
+    def release(self) -> Ended[T]:
+        """End the set, queue its records again, and return the versions it shed.
+
+        A held version with a newer one waiting behind it is shed, and the newer one is queued.
+        Releasing an ended set changes nothing and returns the same result again.
+        """
+        queue = self._queue_or_ended
+        if not isinstance(queue, Ended):
+            queue._native.end(self, self._shed)
+        return self.ended
+
+    @property
+    def ended(self) -> Ended[T]:
+        """What `release` returned. Raises `HeldSetOpen` if the set is still open."""
+        queue = self._queue_or_ended
+        if isinstance(queue, Ended):
+            return queue
+        if queue.held is self:
+            raise HeldSetOpen
+        ended = Ended((), tuple(_shed(*row) for row in self._shed))
+        if self._queue_or_ended is queue:
+            self._queue_or_ended = ended
+            self._records = []
+            self._shed = []
+            return ended
+        return self.ended
+
+    def _held_records(self) -> list[HeldRecord[T]]:
+        queue = self._queue_or_ended
+        if isinstance(queue, Ended) or queue.held is not self:
+            return []
+        if self._records is None:
+            records = [HeldRecord(*row) for row in queue._native.held(self)]
+            if self._records is None:
+                self._records = records
+        return self._records
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("a HeldSet cannot be copied or pickled")
+
+    def __len__(self) -> int:
+        return len(self._held_records())
+
+    def __iter__(self) -> Iterator[HeldRecord[T]]:
+        """Loop over the records held now, whatever is pulled during the loop."""
+        return iter(self._held_records().copy())
 
 
 class RecordQueue[T]:
@@ -22,7 +116,6 @@ class RecordQueue[T]:
 
     def __init__(self) -> None:
         self._native: _NativeQueue[T] = _NativeQueue()
-        self._held: HeldSet[T] | None = None
 
     def publish(self, key: str, *, rank: int, payload: T) -> Published[T]:
         """Publish a version of `key`, which replaces the stored one only if its rank is higher.
@@ -37,11 +130,7 @@ class RecordQueue[T]:
             outcome, row = self._native.publish(key, rank, payload)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]](key) from None
-        if row is None:
-            return Published(Outcome(outcome), None)
-        shed_key, shed_rank, shed_payload, reason, note = row
-        shed = Shed(shed_key, shed_rank, shed_payload, ShedReason(reason), note)
-        return Published(Outcome(outcome), shed)
+        return Published(Outcome(outcome), _shed(*row) if row is not None else None)
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
         """Hold up to `limit` queued records, or all of them, oldest first.
@@ -49,21 +138,19 @@ class RecordQueue[T]:
         If that is no record, the held set is empty and the queue has no open one. Raises
         `AlreadyHeld` if a held set is open.
         """
+        held = HeldSet(self)
         try:
-            opened = self._native.pull(limit)
+            self._native.pull(limit, held)
         except _NativeRefusal as refusal:
             raise _REFUSALS[refusal.args[0]] from None
-        return (opened and self.held) or HeldSet([])
+        if not held:
+            held.release()  # An ended set does not keep its queue.
+        return held
 
     @property
     def held(self) -> HeldSet[T] | None:
         """The open held set, if there is one, even if the `pull` that opened it raised."""
-        if self._held is None and (rows := self._native.held()):
-            held = HeldSet([HeldRecord(*row) for row in rows])
-            # Checked again, because a signal handler or finalizer can read `held` during the build.
-            if self._held is None:
-                self._held = held
-        return self._held
+        return self._native.open_set()
 
     def __reduce__(self) -> NoReturn:
         raise TypeError("a RecordQueue cannot be copied or pickled")

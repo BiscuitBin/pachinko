@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use record_queue::{
     HeldSet, HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, RecordQueue, Refusal,
-    ShedReason,
+    ShedReason, ShedVersion,
 };
 
 const KEYS: [&str; 4] = ["", "a", "\u{e9}", "e\u{301}"];
@@ -20,10 +20,11 @@ type Pulled = Result<Option<(HeldSet, Vec<View>)>, Refusal>;
 
 fn answer(result: Result<PublishResult<usize>, Refusal>) -> Answer {
     let result = result?;
-    let shed = result
-        .shed
-        .map(|shed| (shed.key, shed.rank, shed.payload, shed.reason, shed.note));
-    Ok((result.outcome, shed))
+    Ok((result.outcome, result.shed.map(shed_fields)))
+}
+
+fn shed_fields(shed: ShedVersion<usize>) -> Shed {
+    (shed.key, shed.rank, shed.payload, shed.reason, shed.note)
 }
 
 fn views(records: Vec<HeldView<usize>>) -> Vec<View> {
@@ -45,6 +46,9 @@ enum Step {
     /// The key, the rank and the arrival. The payload is the step's index.
     Publish(&'static str, i64, i64),
     Pull(Option<i64>),
+    /// Ends the held set that many pulls before the newest. Before the first is another queue's
+    /// set, and the count starts again after that.
+    End(usize),
 }
 
 /// A record as the specification describes it.
@@ -71,6 +75,13 @@ struct Held {
     deferred_position: Option<i64>,
 }
 
+/// A held set as the specification describes it.
+struct Set {
+    handle: HeldSet,
+    own: bool,
+    open: bool,
+}
+
 /// The one rule whose `requires` clauses all hold.
 fn only_rule(rules: &[(&'static str, bool)]) -> &'static str {
     let enabled: Vec<_> = rules.iter().filter(|(_, holds)| *holds).collect();
@@ -79,14 +90,35 @@ fn only_rule(rules: &[(&'static str, bool)]) -> &'static str {
 }
 
 /// A queue, and what the rules say it stores.
-#[derive(Default)]
 struct Model {
     queue: RecordQueue<usize>,
     records: Vec<Record>,
-    held_set: Option<HeldSet>,
+    /// An open set of another queue, then each set of this one, oldest first.
+    sets: Vec<Set>,
 }
 
 impl Model {
+    fn new(queue: RecordQueue<usize>) -> Self {
+        let mut other: RecordQueue<usize> = RecordQueue::new();
+        assert!(other.publish("a".to_owned(), 0, 0, 0).is_ok());
+        assert!(other.pull(None).is_ok());
+        let foreign = other.open_held_set().map(|handle| Set {
+            handle,
+            own: false,
+            open: true,
+        });
+        Self {
+            queue,
+            records: Vec::new(),
+            sets: foreign.into_iter().collect(),
+        }
+    }
+
+    fn open_set(&self) -> Option<&HeldSet> {
+        let mut sets = self.sets.iter();
+        sets.find(|set| set.own && set.open).map(|set| &set.handle)
+    }
+
     /// Publishes, checks the answer, and returns the rule that fired.
     fn publish(
         &mut self,
@@ -157,7 +189,7 @@ impl Model {
     /// Pulls, checks the answer, and returns the rule that fired.
     fn pull(&mut self, limit: Option<i64>) -> &'static str {
         let actual = pulled(self.queue.pull(limit));
-        let open = self.held_set.is_some();
+        let open = self.open_set().is_some();
         let queued = self.records.iter().any(|record| record.held.is_none());
         let rule = only_rule(&[
             (
@@ -173,8 +205,13 @@ impl Model {
         let expected = match rule {
             "PullOpensHeldSet" => {
                 let views = self.hold(limit);
-                self.held_set = self.queue.open_held_set();
-                Ok(self.held_set.clone().map(|held_set| (held_set, views)))
+                let handle = self.queue.open_held_set();
+                self.sets.extend(handle.clone().map(|handle| Set {
+                    handle,
+                    own: true,
+                    open: true,
+                }));
+                Ok(handle.map(|handle| (handle, views)))
             }
             "PullFindsNothing" => Ok(None),
             _ => Err(Refusal::AlreadyHeld),
@@ -207,6 +244,57 @@ impl Model {
             .collect()
     }
 
+    /// Ends a held set, checks the answer, and returns the rule that fired.
+    fn end(&mut self, back: usize) -> &'static str {
+        let index = self.sets.len() - 1 - back % self.sets.len();
+        let set = &mut self.sets[index];
+        let actual = self.queue.end(&set.handle);
+        let actual = actual.map(|shed| shed.into_iter().map(shed_fields).collect());
+        let rule = only_rule(&[
+            ("EndHeldSet", set.own && set.open),
+            ("RefuseEndWrongQueue", !set.own),
+            ("RefuseEndEnded", set.own && !set.open),
+        ]);
+        let expected = match rule {
+            "EndHeldSet" => {
+                set.open = false;
+                Ok(self.free())
+            }
+            "RefuseEndWrongQueue" => Err(Refusal::WrongQueue),
+            _ => Err(Refusal::HeldSetEnded),
+        };
+        assert_eq!(actual, expected);
+        rule
+    }
+
+    /// The `Freed` rule of each held record, in order. Returns what they shed.
+    fn free(&mut self) -> Vec<Shed> {
+        self.records
+            .sort_unstable_by_key(|record| (record.position, record.key));
+        let mut shed = Vec::new();
+        for record in &mut self.records {
+            let Some(held) = record.held.take() else {
+                continue;
+            };
+            let unsettled = held.mark == Mark::Unsettled;
+            let rule = only_rule(&[
+                (
+                    "RequeueUnsettledRecord",
+                    unsettled && held.deferred_position.is_none(),
+                ),
+                (
+                    "SupersedeUnsettledHeldVersion",
+                    unsettled && held.deferred_position.is_some(),
+                ),
+            ]);
+            if rule == "SupersedeUnsettledHeldVersion" {
+                let key = record.key.to_owned();
+                shed.push((key, held.rank, held.payload, ShedReason::Superseded, None));
+            }
+        }
+        shed
+    }
+
     /// Checks everything the queue shows against the model, and the invariants it can show.
     fn check(&self) {
         let queue = &self.queue;
@@ -233,7 +321,10 @@ impl Model {
         held.sort_unstable_by_key(|record| (record.position, record.key));
         let expected: Vec<_> = held.into_iter().filter_map(held_view).collect();
         assert_eq!(held_records, expected);
-        assert_eq!(queue.open_held_set(), self.held_set);
+        assert_eq!(queue.open_held_set().as_ref(), self.open_set());
+        for set in self.sets.iter().filter(|set| !(set.own && set.open)) {
+            assert_ne!(queue.open_held_set().as_ref(), Some(&set.handle));
+        }
         // HeldRecordsNeedOpenSet and OpenHasHeldRecords.
         assert_eq!(queue.open_held_set().is_some(), !held_records.is_empty());
         // HeldVersionNotNewer: a held rank never replaces the newest stored one.
@@ -278,7 +369,7 @@ impl Model {
             };
             assert_eq!(answer(probe), expected);
         }
-        if self.held_set.is_none() {
+        if self.open_set().is_none() {
             // Nothing is held, so a pull shows every record in order.
             let mut records: Vec<_> = self.records.iter().collect();
             records.sort_unstable_by_key(|record| (record.position, record.key));
@@ -303,12 +394,13 @@ fn held_view(record: &Record) -> Option<View> {
 
 /// Runs each step, checks its answer and the queue after it, and returns the rules that fired.
 fn run(steps: &[Step]) -> Vec<&'static str> {
-    let mut model = Model::default();
+    let mut model = Model::new(RecordQueue::new());
     let mut fired = Vec::new();
     for (payload, &step) in steps.iter().enumerate() {
         fired.push(match step {
             Step::Publish(key, rank, arrival) => model.publish(key, rank, arrival, payload),
             Step::Pull(limit) => model.pull(limit),
+            Step::End(back) => model.end(back),
         });
         model.check();
     }
@@ -317,12 +409,8 @@ fn run(steps: &[Step]) -> Vec<&'static str> {
 
 #[test]
 fn a_new_queue_is_empty() {
-    let model = |queue| Model {
-        queue,
-        ..Model::default()
-    };
-    model(RecordQueue::new()).check();
-    model(RecordQueue::default()).check();
+    Model::new(RecordQueue::new()).check();
+    Model::new(RecordQueue::default()).check();
 }
 
 #[test]
@@ -347,8 +435,9 @@ fn keys_that_look_alike_or_are_empty_have_their_own_records() {
 }
 
 #[test]
-fn every_rule_fires_around_an_open_held_set() {
+fn every_rule_fires_around_held_sets() {
     let steps = [
+        (Step::End(0), "RefuseEndWrongQueue"),
         (Step::Pull(None), "PullFindsNothing"),
         (Step::Publish("a", 1, 5), "PublishNewKey"),
         (Step::Publish("", 1, 5), "PublishNewKey"),
@@ -365,6 +454,14 @@ fn every_rule_fires_around_an_open_held_set() {
         // A record that is still queued, and a new one.
         (Step::Publish("\u{e9}", 2, 9), "Supersede"),
         (Step::Publish("e\u{301}", 1, -1), "PublishNewKey"),
+        (Step::End(1), "RefuseEndWrongQueue"),
+        // "" is queued again, and the waiting version of "a" supersedes the held one.
+        (Step::End(0), "EndHeldSet"),
+        (Step::End(0), "RefuseEndEnded"),
+        (Step::Publish("a", 5, 9), "Supersede"),
+        (Step::Pull(None), "PullOpensHeldSet"),
+        (Step::End(1), "RefuseEndEnded"),
+        (Step::End(0), "EndHeldSet"),
     ];
     assert_eq!(
         run(&steps.map(|(step, _)| step)),
@@ -380,7 +477,8 @@ fn any_step() -> impl Strategy<Value = Step> {
     prop_oneof![
         8 => (prop::sample::select(&KEYS), rank, arrival)
             .prop_map(|(key, rank, arrival)| Step::Publish(key, rank, arrival)),
-        1 => limit.prop_map(Step::Pull),
+        2 => limit.prop_map(Step::Pull),
+        2 => (0..3_usize).prop_map(Step::End),
     ]
 }
 

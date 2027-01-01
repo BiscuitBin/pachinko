@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+import pytest
 import record_queue as rq
 from hypothesis import given
 from hypothesis import strategies as st
@@ -23,6 +24,27 @@ class Publish:
 @dataclass(frozen=True)
 class Pull:
     limit: int | None
+
+
+@dataclass(frozen=True)
+class Release:
+    """A release of the held set that many pulls before the newest, wrapping round."""
+
+    back: int
+
+
+type Step = Publish | Pull | Release
+type View = tuple[str, int, int, rq.Mark]
+
+
+@dataclass
+class Set:
+    """A held set, what it handed out, and its result once it has ended."""
+
+    handle: rq.HeldSet[int]
+    records: list[rq.HeldRecord[int]]
+    views: list[View]
+    result: rq.Ended[int] | None
 
 
 @dataclass
@@ -50,8 +72,10 @@ class Model:
         self.queue: rq.RecordQueue[int] = rq.RecordQueue()
         self.records: dict[str, Record] = {}
         self.next_arrival = 0
-        self.held: rq.HeldSet[int] | None = None
-        self.held_records: list[rq.HeldRecord[int]] = []
+        self.sets = [Set(self.queue.pull(), [], [], rq.Ended((), ()))]
+
+    def open_set(self) -> Set | None:
+        return next((held for held in self.sets if held.result is None), None)
 
     def in_order(self) -> list[tuple[str, Record]]:
         return sorted(self.records.items(), key=lambda item: (item[1].position, item[0]))
@@ -115,50 +139,81 @@ class Model:
             answer = self.queue.pull(limit)
         except rq.AlreadyHeld as refusal:
             answer = refusal.args
-        queued = [record for _, record in self.in_order() if record.held is None]
+        queued = [(key, record) for key, record in self.in_order() if record.held is None]
+        is_open = self.open_set() is not None
         rule = only_rule(
             {
-                "PullOpensHeldSet": self.held is None
+                "PullOpensHeldSet": not is_open
                 and (limit is None or limit >= 1)
                 and len(queued) > 0,
-                "PullFindsNothing": self.held is None
+                "PullFindsNothing": not is_open
                 and ((limit is not None and limit < 1) or len(queued) == 0),
-                "RefusePullAlreadyHeld": self.held is not None,
+                "RefusePullAlreadyHeld": is_open,
             }
         )
         match rule:
             case "PullOpensHeldSet":
                 assert isinstance(answer, rq.HeldSet)
-                self.held, self.held_records = answer, list(answer)
-                for record in queued[:limit]:
+                views = []
+                for key, record in queued[:limit]:
                     record.held = record.rank, record.payload
+                    views.append((key, *record.held, rq.Mark.UNSETTLED))
+                self.sets.append(Set(answer, list(answer), views, None))
             case "PullFindsNothing":
                 assert isinstance(answer, rq.HeldSet)
-                assert (len(answer), bool(answer), list(answer)) == (0, False, [])
+                self.sets.append(Set(answer, [], [], rq.Ended((), ())))
             case _:
                 assert answer == ()
         return rule
 
+    def release(self, back: int) -> str:
+        """Release a held set, check the answer, and return the rule that fired."""
+        held = self.sets[-1 - back % len(self.sets)]
+        answer = held.handle.release()
+        rule = only_rule(
+            {
+                "ReleaseOpenHeldSet": held.result is None,
+                "ReleaseEndedHeldSet": held.result is not None,
+            }
+        )
+        if rule == "ReleaseOpenHeldSet":
+            held.result = rq.Ended((), tuple(self.free()))
+        assert answer == held.result
+        return rule
+
+    def free(self) -> list[rq.Shed[int]]:
+        """Queue the held records again, and return the versions that shed, in order."""
+        shed = []
+        for key, record in self.in_order():
+            if record.held is not None and record.deferred:
+                shed.append(rq.Shed(key, *record.held, rq.ShedReason.SUPERSEDED, None))
+            record.held, record.deferred = None, False
+        return shed
+
     def check(self) -> None:
-        """Check what the queue and its open held set show."""
+        """Check what the queue and every held set so far show."""
         assert len(self.queue) == len(self.records)
         stored = [key for key in KEYS if key in self.records]
         assert [key for key in KEYS if key in self.queue] == stored
-        assert self.queue.held is self.held
-        expected = [
-            (key, *record.held, rq.Mark.UNSETTLED)
-            for key, record in self.in_order()
-            if record.held is not None
-        ]
-        shown = [(held.key, held.rank, held.payload, held.mark) for held in self.held_records]
-        assert shown == expected
-        if self.held is not None:
-            assert (len(self.held), bool(self.held)) == (len(expected), True)
-            assert all(a is b for a, b in zip(self.held, self.held_records, strict=True))
+        open_set = self.open_set()
+        assert self.queue.held is (open_set and open_set.handle)
+        for held in self.sets:
+            shown = [(each.key, each.rank, each.payload, each.mark) for each in held.records]
+            assert shown == held.views
+            is_open = held.result is None
+            inside = held.records if is_open else []
+            assert (len(held.handle), bool(held.handle)) == (len(inside), is_open)
+            assert all(a is b for a, b in zip(held.handle, inside, strict=True))
+            if is_open:
+                with pytest.raises(rq.HeldSetOpen) as refusal:
+                    _ = held.handle.ended
+                assert refusal.value.args == ()
+            else:
+                assert held.handle.ended == held.result
 
     def check_versions(self) -> None:
         """Check the versions the queue has not shown yet, which changes the queue."""
-        if self.held is None:
+        if self.open_set() is None:
             shown = [(held.key, held.rank, held.payload) for held in self.queue.pull()]
             assert shown == [(key, record.rank, record.payload) for key, record in self.in_order()]
             return
@@ -167,7 +222,7 @@ class Model:
             self.publish(key, RANK_MAX, -1)
 
 
-def run(steps: list[Publish | Pull]) -> list[str]:
+def run(steps: list[Step]) -> list[str]:
     """Take each step, check its answer and the queue after it, and return the rules that fired."""
     model = Model()
     fired = []
@@ -177,13 +232,15 @@ def run(steps: list[Publish | Pull]) -> list[str]:
                 fired.append(model.publish(key, rank, payload))
             case Pull(limit):
                 fired.append(model.pull(limit))
+            case Release(back):
+                fired.append(model.release(back))
         model.check()
     model.check_versions()
     return fired
 
 
 def test_every_rule_fires() -> None:
-    steps: list[tuple[Publish | Pull, str]] = [
+    steps: list[tuple[Step, str]] = [
         (Pull(None), "PullFindsNothing"),
         (Publish("a", RANK_MIN), "PublishNewKey"),
         (Publish("a", 0), "Supersede"),
@@ -204,15 +261,27 @@ def test_every_rule_fires() -> None:
         (Publish("a", 2), "RefusePublishEqualRank"),
         (Publish("a", 3), "Supersede"),
         (Publish("", 1), "Supersede"),
+        (Release(1), "ReleaseEndedHeldSet"),
+        (Release(0), "ReleaseOpenHeldSet"),
+        (Release(0), "ReleaseEndedHeldSet"),
+        (Pull(None), "PullOpensHeldSet"),
+        (Release(1), "ReleaseEndedHeldSet"),
+        # Three versions shed at once, and by position they are not in key order.
+        (Publish("", 5), "DeferBehindHeldVersion"),
+        (Publish("e\u0301", 5), "DeferBehindHeldVersion"),
+        (Publish("a", 5), "DeferBehindHeldVersion"),
+        (Release(0), "ReleaseOpenHeldSet"),
     ]
     assert run([step for step, _ in steps]) == [rule for _, rule in steps]
 
 
 PUBLISHES = st.builds(Publish, st.sampled_from(KEYS), st.sampled_from(RANKS))
 PULLS = st.builds(Pull, st.sampled_from(LIMITS))
+RELEASES = st.builds(Release, st.integers(0, 2))
+STEPS = st.sampled_from([PUBLISHES] * 6 + [PULLS, RELEASES]).flatmap(lambda steps: steps)
 
 
-# Most steps publish, because no pull after the first that holds something is accepted.
-@given(st.lists(st.integers(0, 7).flatmap(lambda n: PUBLISHES if n else PULLS), max_size=32))
-def test_any_sequence_follows_the_rules(steps: list[Publish | Pull]) -> None:
+# Without a minimum size most sequences are too short to release a set that sheds something.
+@given(st.lists(STEPS, min_size=16, max_size=32))
+def test_any_sequence_follows_the_rules(steps: list[Step]) -> None:
     run(steps)

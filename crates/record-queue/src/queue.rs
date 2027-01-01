@@ -266,6 +266,62 @@ impl<P, N> RecordQueue<P, N> {
         Ok(PullOutcome::Held { held_set, records })
     }
 
+    /// Ends a held set, and queues its records again at their old positions.
+    ///
+    /// A held version with a newer one waiting behind it is shed, and the newer one is queued.
+    /// Returns the shed versions, smallest position first and then by key. The queue keeps no copy.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::WrongQueue`] if another queue opened the held set, or else
+    /// [`Refusal::HeldSetEnded`] if it has ended.
+    ///
+    /// ```
+    /// use record_queue::{RecordQueue, Refusal};
+    ///
+    /// let mut queue: RecordQueue<&str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.pull(None)?;
+    /// queue.publish("k1".to_owned(), 2, 1, "v2")?;
+    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// let shed = queue.end(&held_set)?;
+    /// assert_eq!(shed.len(), 1);
+    /// assert_eq!(shed[0].payload, "v1");
+    /// assert_eq!(queue.end(&held_set), Err(Refusal::HeldSetEnded));
+    /// # Ok::<(), Refusal>(())
+    /// ```
+    pub fn end(&mut self, held_set: &HeldSet) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
+        if !held_set.belongs_to(&self.token) {
+            return Err(Refusal::WrongQueue);
+        }
+        if self.open_held_set().as_ref() != Some(held_set) {
+            return Err(Refusal::HeldSetEnded);
+        }
+        let mut shed: Vec<_> = self
+            .records
+            .iter_mut()
+            .filter_map(|(key, record)| {
+                let state = mem::replace(&mut record.state, State::Queued);
+                let State::Held { deferred } = state else {
+                    return None;
+                };
+                let version = mem::replace(&mut record.version, deferred?.version);
+                let shed = ShedVersion {
+                    key: key.clone(),
+                    rank: version.rank,
+                    payload: version.payload,
+                    reason: ShedReason::Superseded,
+                    note: None,
+                };
+                Some((record.position, shed))
+            })
+            .collect();
+        shed.sort_by(|(a, x), (b, y)| (a, &x.key).cmp(&(b, &y.key)));
+        self.open = false;
+        self.generation += 1;
+        Ok(shed.into_iter().map(|(_, shed)| shed).collect())
+    }
+
     /// Returns the handle of the open held set, if there is one.
     ///
     /// ```

@@ -24,8 +24,11 @@
 --     Publish, Ack, or Nack): ordinary Python TypeError. (Contains
 --     returns False at run time for non-strings; its static type
 --     annotation takes str.)
---   - Durability and crash/interrupt recovery (e.g. write-ahead log):
---     belongs to a later layer.
+--   - Durability (e.g. write-ahead log), and recovery from a crash, an
+--     interrupt such as KeyboardInterrupt, or running out of memory:
+--     belongs to a later layer. An ordinary exception raised inside Pull
+--     or Release, such as RecursionError, is not excluded: see
+--     HeldSetAfterFailure.
 --   - Thread safety: nothing is promised; callers sharing a queue use
 --     their own lock.
 --   - Multi-pocket features: docs/specs/pachinko.allium.
@@ -461,13 +464,19 @@ rule EmptyPullAnswer {
 -- HeldSetEnded before RecordNotHeld.
 -- In the rules below (and ReleaseOpenHeldSet / ExitWithBlockOpen),
 -- held_set.inner != null beside held_set.status = open restates
--- OpenHasCoreHeldSet: cannot fail when invariants hold.
+-- OpenHasCoreHeldSet, and held_set.queue.status = ready restates
+-- OpeningHasNoHolds: neither can fail when invariants hold.
 
 rule PyPullMore {
     when: PullMore(held_set, limit?)
     requires: held_set.status = open
     requires: held_set.inner != null
-    ensures: core/PullMore(held_set: held_set.inner, limit: limit)
+    requires: held_set.queue.status = ready
+    ensures: core/PullMore(
+        queue: held_set.queue.inner,
+        held_set: held_set.inner,
+        limit: limit
+    )
 }
 
 rule RefusePullMoreEnded {
@@ -499,8 +508,9 @@ rule PyAck {
     when: Ack(held_set, key)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     requires: is_utf8_string(key)
-    ensures: core/Ack(held_set: held_set.inner, key: key)
+    ensures: core/Ack(queue: held_set.queue.inner, held_set: held_set.inner, key: key)
 }
 
 rule RefuseAckEnded {
@@ -530,8 +540,14 @@ rule PyNack {
     when: Nack(held_set, key, note?)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     requires: is_utf8_string(key)
-    ensures: core/Nack(held_set: held_set.inner, key: key, note: note)
+    ensures: core/Nack(
+        queue: held_set.queue.inner,
+        held_set: held_set.inner,
+        key: key,
+        note: note
+    )
 }
 
 rule RefuseNackEnded {
@@ -592,9 +608,10 @@ rule ReleaseOpenHeldSet {
     when: Release(held_set)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     ensures: held_set.exit_block = null
     ensures: held_set.exit_block_error = null
-    ensures: core/End(held_set: held_set.inner)
+    ensures: core/End(queue: held_set.queue.inner, held_set: held_set.inner)
 }
 
 rule ReleaseEndedHeldSet {
@@ -630,9 +647,10 @@ rule ExitWithBlockOpen {
     when: ExitBlock(held_set, block, block_error?)
     requires: held_set.status = open
     requires: held_set.inner != null
+    requires: held_set.queue.status = ready
     ensures: held_set.exit_block = block
     ensures: held_set.exit_block_error = block_error
-    ensures: core/End(held_set: held_set.inner)
+    ensures: core/End(queue: held_set.queue.inner, held_set: held_set.inner)
 }
 
 rule ExitWithBlockAlreadyEndedClean {
@@ -860,8 +878,8 @@ surface PyQueueAccess {
         Pull(py_queue, limit?)
         Contains(py_queue, key)
 
-    -- queue.held reaches the same open PyHeldSet returned by Pull (or
-    -- None) so a lost hold can be recovered and released.
+    -- queue.held reaches the open PyHeldSet (or None), which is the one
+    -- Pull returned, so a lost hold can be recovered and released.
     related:
         for held_set in py_queue.open_holds:
             PyHeldSetAccess(held_set)
@@ -872,6 +890,20 @@ surface PyQueueAccess {
         -- no key enumeration, returning False without raising at run time
         -- for any non-str or lone-surrogate key; its static type
         -- annotation takes str so a type checker reports non-str keys.
+
+    @guarantee HeldSetAfterFailure
+        -- If Pull raises an ordinary exception after the hold opened,
+        -- queue.held still gives that open PyHeldSet with its records,
+        -- until the hold ends. If Release raises one, the PyHeldSet is
+        -- either still open and unchanged, or ended in the core and in
+        -- Python alike; the next Release that completes gives the full
+        -- Ended in both cases.
+
+    @guarantee NoCopies
+        -- copy.copy, copy.deepcopy and pickling raise TypeError for a
+        -- PyQueue and for a PyHeldSet, because a copy would be a second
+        -- one for the same core/RecordQueue or core/HeldSet
+        -- (OnePyQueuePerCore, OnePyHeldSetPerCore).
 
     @guarantee OnShedReentrancy
         -- Calling back into the queue from on_shed is neither prevented
@@ -894,6 +926,8 @@ surface PyQueueAccess {
         --         held_set_ended    -> HeldSetEnded
         --         record_not_held   -> RecordNotHeld
         --         mark_conflict     -> MarkConflict
+        --         wrong_queue has no class: a PyHeldSet always passes its
+        --         own queue (CoreQueueMatches), so no caller meets it.
         --       PyRefusal (via PyRefused):
         --         rank_out_of_range -> RankOutOfRange
         --         held_set_open     -> HeldSetOpen
