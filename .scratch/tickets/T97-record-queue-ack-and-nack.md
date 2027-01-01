@@ -365,6 +365,9 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
       the consumed payloads before the result moves out, because the shed versions leaked before.
     - The test of such a panic now ends a mixed held set. It fails without that drop, and on the
       fault from round 1.
+    - Sol and Neon agreed with the choice before the ruling. Neon then checked the fix at `47c9d1e`
+      (`ai_tmp/review/T97-copilot/findings-rev2.md`) and had no findings. It planted both faults
+      again, and the test failed on each.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
