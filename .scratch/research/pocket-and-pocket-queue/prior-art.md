@@ -5,11 +5,11 @@ and whether they would do it again. This page is the evidence behind questions 1
 [report](README.md).
 
 **Answer:** the evidence is mixed, and none of it measures our case. Iggy and Kafka remember producers in
-each partition, as each pocket remembers its ranks, and in Kafka their growth is a known trouble. Redis and
-TigerBeetle lend a facility for each call, while DataFusion and Kafka keep handles. For a count of expiries
-outside the pocket, Kafka and NATS do it, while Redis moved expiry into the object. Two details of the
-design came from here: a pocket can say how many keys it remembers, and the count of lease expiries sits on
-the lease itself while there is one.
+each partition, as each pocket remembers its ranks, and in Kafka their growth is a known trouble. That is a
+caution wherever the ranks are kept. Redis and TigerBeetle lend a facility for each call, while DataFusion
+and Kafka keep handles. For a count of expiries outside the pocket, Kafka and NATS do it, while Redis moved
+expiry into the object. Two details of the design came from here: a pocket can say how many keys it
+remembers, and the count of lease expiries sits on the lease itself while there is one.
 
 The systems were read before ruling 9 changed, and partly to test its first answer, one store that is lent
 for each call.
@@ -40,9 +40,9 @@ for each call.
 
 | System | What it was | What went wrong, in their words | For Pachinko |
 | --- | --- | --- | --- |
-| DataFusion, 2022 | A memory manager that also told its users when to act | "It also mixes the concept of limiting memory, with "memory scheduling" where it tries to distribute memory "fairly"." [1] Its waiting could block the worker threads [2] | A caution if memory pressure is put on pockets later. A reviewer liked "moving `spill()` out of memory management" [1]. Now an operator whose request fails frees memory itself |
+| DataFusion, 2022 | A memory manager that also told its users when to act | "It also mixes the concept of limiting memory, with "memory scheduling" where it tries to distribute memory "fairly"." [1] Its waiting could block the worker threads [2] | A caution if memory pressure is put on pockets later. A reviewer liked "moving `spill()` out of memory management" [1]. Now an operator whose request fails has to free memory itself, or end with an error |
 | Iggy, 2026 | State that all cores share, copied to each core behind `RefCell` borrows | "Turns out that holding a RefCell borrow across an .await point can cause runtime borrow panics" [3] A version with borrows for memory only failed too, with background tasks. They gave it up for the shared state, and still use `RefCell` elsewhere (`core/partitions/src/consumer_offset_capacity.rs:35-37`) | **Weak support for a lent store.** A call on a pocket has no `.await`, so this fault would not occur in it |
-| Kafka, still open | Each partition remembers its producers until they expire by age. One with an open transaction does not expire, and retention can remove one sooner (`transaction-coordinator/src/main/java/org/apache/kafka/coordinator/transaction/TransactionLogConfig.java:58-59`) | "the broker is still exposed to OOM if it has high number of PID before" the expiry time [4]. Dropping old ones above a limit was rejected: "This solution will risk the idempotency guarantees" [4] | **Against the ruling on question 9, in part.** Remembered ranks grow in the same way, wherever they are kept. So a pocket says how many it has, and a limit can come later |
+| Kafka, still open | Each partition remembers its producers until they expire by age. One with an open transaction does not expire, and retention can remove one sooner (`transaction-coordinator/src/main/java/org/apache/kafka/coordinator/transaction/TransactionLogConfig.java:58-59`) | "the broker is still exposed to OOM if it has high number of PID before" the expiry time [4]. Dropping old ones above a limit was rejected: "This solution will risk the idempotency guarantees" [4] | **A caution for every layout of question 9.** Remembered ranks grow in the same way, wherever they are kept. So a pocket can say how many it has. Today none is removed for capacity, and to forget one would weaken our promise |
 | Redis, 2025 | Expiry times in a second table, at about 40 bytes for each item [5] | The old table cost memory. Key, value and time in one object use "25-37%" less for short strings. The new design did not bring the hoped-for speed, which is "offset by additional maintenance overhead" in it [6] | **Against a separate table of expiry counts.** So the count is on the lease, and the table holds only pockets that wait after a lapse |
 | DuckDB, 2026 | Each sort booked memory when it was made | Idle sorts held memory that a working one needed. Now "Idle hash groups, and groups that skip sorting, book nothing." [7] | An idle pocket should cost the other parts nothing |
 
@@ -59,7 +59,7 @@ publish is never refused for capacity.
 | 3. Keep, move or park | Kafka gives a batch its new state when a lock times out, and not the reason (`core/src/main/java/kafka/server/share/SharePartition.java:3046-3056`) | TigerBeetle returns the reason of an eviction, but to a client (`CHANGELOG.md:323-326`) |
 | 5. Seeing a parked pocket | DataFusion "spent time chasing OOMs in the wrong place" until its errors named the largest users [8] | It is about errors, not about units that wait. The question stays open |
 | 7. No trait yet | DataFusion made its manager a trait when people wanted different policies [9] | NATS has two real stores behind one interface (`server/store.go:95`). No system settles it |
-| 9. Each pocket keeps its own ranks | Iggy and Kafka remember producers in each partition. DataFusion fits the maintainer's reasons: since 2022 the pool counts and refuses, and an operator whose request fails "must either first free memory (e.g. by spilling to local disk) and try again, or error" (`datafusion/execution/src/memory_pool/mod.rs:70-72`) | Kafka's remembered producers can fill a broker's memory [4]. Iggy's limit forgets producers, and to forget a rank would weaken our promise. Redis and TigerBeetle lend |
+| 9. Each pocket keeps its own ranks | Iggy and Kafka remember producers in each partition. For one of the maintainer's reasons, that each pocket decides how it uses less memory, DataFusion is an analogy and no more: an operator whose request fails "must either first free memory (e.g. by spilling to local disk) and try again, or error" (`datafusion/execution/src/memory_pool/mod.rs:70-72`) | DataFusion differs in two ways. A pool counts what its operators reserve, and plans can share one. And an operator acts when its request is refused, while Pachinko refuses no publish for capacity, and the direction for later starts with pockets out of line and not with a request. Kafka's remembered producers can fill a broker's memory [4], a caution for every layout. Iggy's limit forgets producers, and to forget a rank would weaken our promise. Redis and TigerBeetle lend |
 
 Nothing was found that bears on questions 3b, 6 and 8. For question 4, Redis keeps an index beside the
 truth, as the pocket queue does, and has to keep it in step on each change (`src/db.c:2931-2953`).

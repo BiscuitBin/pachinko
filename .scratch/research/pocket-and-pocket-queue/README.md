@@ -10,7 +10,7 @@ describe the result. The maintainer ruled on eight of the nine questions, and le
 see a parked pocket, open until an answer is needed. Ruling 9 changed later that day: each pocket keeps
 its own remembered ranks ([why](#why-ruling-9-changed)).
 
-Everything that was tried is on the branch `prototype/pocket-and-pocket-queue`, at commit `9fd1758`.
+Everything that was tried is on the branch `prototype/pocket-and-pocket-queue`, at commit `a406fa2`.
 That branch is never merged. Three forms that were not kept are only at its older commits: the expiry
 count on the pocket, and a lease end that gives only a position, at `a04962d`, and the lent store of ranks
 as the main path, at `fa97847`.
@@ -49,7 +49,7 @@ and both keep their place, their order is the same whichever lapses first ([deci
 ## The nine questions
 
 All rulings are the maintainer's, of 2027-01-01. "Sketch" means that a run of
-`just prototype-scenarios` at `9fd1758` asserts it. "Rust check" means `just prototype-rust` there.
+`just prototype-scenarios` at `a406fa2` asserts it. "Rust check" means `just prototype-rust` there.
 
 | # | Question | Ruling | Evidence |
 | --- | --- | --- | --- |
@@ -167,7 +167,7 @@ makes necessary.
 | 1513-1524 | The comment on an empty pocket names the count: same change | Follows, 1 |
 | 1545-1554 | Say that the pocket's part and the board's part of a lease end are one outcome. `record-queue.allium` 957-961 has an exception: if dropping an acked payload panics, the shed versions can be lost, and nacked ones would never become dead letters (against `EveryDropIsVisible`, 1992, and decision 0026). *Inference, not tried:* the board avoids this if a payload is plain bytes, because dropping them runs no code of a caller. Say so | Follows, 3 |
 | 1320-1325, 2155-2165 | Comments on a release, on parking and on a lapse: reread them with the new words. 2160 and 1461-1462 also change when new pockets go first (decision 0038) | Follows, 2 and 3 |
-| 1712-1730 | `RememberLeavingKey` and `RaiseRememberedRank` are rules of `record-queue.allium`, inside each pocket | Ruled, 9 |
+| 345-361, 1712-1730, 1834-1844 | Remembered ranks: the entity `RememberedRank`, the rules `RememberLeavingKey` and `RaiseRememberedRank`, and the invariants `OneRememberedRankPerKeyPerPocket` and `RecordAboveRememberedRank` go. `record-queue.allium` has them all, for each record queue. Four things stay with the board: a remembered key is a valid record name (354-356), the check of a rank's range, an idle or parked pocket keeps its ranks (346-348), and none is removed for capacity (1983-1990). No rule in the drafts or in `record-queue.allium` removes a rank, but they do not state the last two | Ruled, 9 |
 | 1822-1826, 1887-1891 | Stay with the board. 1890 reads `position != null` for the two states | Follows, 2 |
 | 1846-1851, 1860-1863 | "A pocket is held exactly while it has one active lease": the link that the pocket no longer knows | Follows, 2 |
 | 1865-1872 | `MarkedPocketHasNoExpiries`: about the lease's count | Follows, 1 |
@@ -181,7 +181,7 @@ Left for the follow-up to choose: the record rules and entities (276-341, 720-88
 | --- | --- |
 | 38 (ruling 8) | "the deployment's one queue everywhere else" goes |
 
-`record-queue-py.allium`: nothing found that must change, if the Python package keeps its built-in memory.
+`record-queue-py.allium`: nothing found that must change.
 
 Ruling 9 changes nothing in either file.
 
