@@ -111,15 +111,19 @@ fn a_key_that_returns_takes_its_new_arrival() {
 }
 
 #[test]
-fn a_clone_starts_with_the_remembered_ranks_and_then_goes_its_own_way() {
+fn a_clone_copies_the_remembered_ranks_and_no_two_queues_share_them() {
     let equal = Err(Refusal::EqualRank);
     let mut original = RecordQueue::new();
     original
         .publish("a".to_owned(), 1, 0, 1)
         .expect("a new key");
     let before = original.clone();
+    let mut separate: RecordQueue<i64> = RecordQueue::new();
     hold(&mut original, Mark::Acked, None).expect("accepted");
     assert_eq!(before.remembered_key_count(), 0);
+    separate
+        .publish("a".to_owned(), 1, 0, 1)
+        .expect("a new key");
     let mut after = original.clone();
     assert_eq!(after.publish("a".to_owned(), 1, 0, 1), equal);
     after
