@@ -265,7 +265,7 @@ style of the project better. The last notes, under "Redraft", describe them.
 - **Outcome:** `.scratch/research/highest-rank/README.md` says what it costs to remember the rank
   of a key that has left, and what each way of forgetting loses. The maintainer then decided that
   `record-queue` remembers every key
-  ([decision 0041](../../docs/decisions/0041-record-queue-crate-and-python-bindings.md)). T102
+  (`docs/decisions/0041-record-queue-crate-and-python-bindings.md`). T102
   builds that, and T101 asks the same question for Pachinko.
 - **Benchmark:** local branch `spike/t100-highest-rank-bench`, commit `be9b66b`, folder
   `spikes/highest-rank/bench/`; not pushed and never to be merged. `sh run_all.sh` rebuilds every
@@ -291,7 +291,7 @@ style of the project better. The last notes, under "Redraft", describe them.
 | Command | Exit | Result |
 | --- | --- | --- |
 | `just check` | 0 | "All checks passed and the worktree is unchanged."; "47 tests run: 47 passed, 0 skipped"; line coverage 98.28%, floor 90%; Python "80 passed" |
-| `git diff --name-only a12b13c..HEAD` | 0 | The three files in `.scratch/research/highest-rank/` and this ticket |
+| `git diff --name-only a12b13c..HEAD` | 0 | The three files then in `.scratch/research/highest-rank/` and this ticket; the redraft added three SVG files to that folder |
 | `just check-links-online` | not run | A `network` recipe: it needs the maintainer's leave. Two readers read the sources, and the second opened every URL on 2026-12-31 |
 
 - **Review record:**

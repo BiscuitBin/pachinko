@@ -92,8 +92,9 @@ although rank 5 was handed out before.
 
 Two rulings narrow the choice:
 
-- **"Ranks are not comparable between keys!"** So the queue cannot use one lowest rank for all keys,
-  and two keys cannot share one stored rank.
+- **"Ranks are not comparable between keys!"** Two keys may have the same rank, but the rank
+  remembered for one must never decide a publish of the other. So the queue cannot use one lowest
+  rank for all keys, or one stored entry for two keys.
 - **"we should avoid using the wall clock for anything that concerns correctness"**. So the queue
   cannot refuse a publish by its timestamp. The researchers also took this to exclude "forget after
   an hour", but the maintainer did not say that.
