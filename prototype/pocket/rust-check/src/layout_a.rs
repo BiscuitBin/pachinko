@@ -1,4 +1,6 @@
 //! Question 9, layout (a): each record queue owns its rank memory. The crate does this today.
+//!
+//! The maintainer chose this layout.
 
 use crate::{Owner, name};
 use record_queue::RecordQueue;

@@ -4,8 +4,8 @@
 //! whatever remembers their ranks, with no mutex, and the same scenario runs on all of them. What
 //! does not compile sits behind a feature, and `check.sh` shows that it fails for the stated reason.
 //!
-//! `record-queue` is the real crate, unchanged. `record-queue-open` is a copy with the changes that
-//! layout (c) asks for.
+//! Layout (a) is the one that the maintainer chose on 2027-01-01. It needs only `record-queue`, which is
+//! the real crate, unchanged. `record-queue-open` is a copy with the changes that layout (c) asks for.
 //!
 //! Everything here is test code, so `cargo check` needs `--all-targets`. Without it the crate is empty.
 
