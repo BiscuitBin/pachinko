@@ -27,15 +27,11 @@
 --     positions below the next number, the check of a record name and of
 --     the range of a rank, the answer "created", when a pocket parks, and
 --     what is done with the versions that a pocket sheds.
---   - The store of remembered ranks. It is the board's. So is its count
---     of keys for each pocket, and the rule that it never calls a pocket.
 --   - New pockets first: decision 0038 rules how it behaves, for after
 --     the MVP. Only the flag's name and the priority model are open.
 --
 -- Dependencies
 --   crates/record-queue/specs/record-queue.allium (imported as core).
---   That module has to follow the ruling on lent ranks before both files
---   can be true: see "Lent ranks" below.
 --
 -- Vocabulary
 --   core defines the words about records, marks and held sets.
@@ -51,7 +47,6 @@
 --   Queued, held, idle, parked: a pocket's states, in the table below.
 --     docs/specs/pachinko.allium has another word for held today.
 --     Decided by the maintainer on 2027-01-01.
---   Lent: given for one call, and not kept after it.
 --
 -- States
 --   Only parked is stored. The others are worked out from the record
@@ -75,18 +70,10 @@
 --   checker has no transitions to read: `allium plan` lists no test for
 --   this table, and those tests have to be written by hand.
 --
--- Lent ranks
---   One store remembers the ranks of the whole deployment, and a pocket
---   is lent its own part for each call that needs it. Decided by the
---   maintainer on 2027-01-01.
---   A publish reads the lent ranks, and the end of a hold writes them.
---   Their count is for information, and a pocket never asks for it.
---   This module uses core's rules as they are. One record queue belongs
---   to one pocket (OneRecordQueuePerPocket), so core's RememberedRank for
---   that record queue describes the pocket's part of the store.
---   What core says about who keeps the memory does not fit the ruling
---   yet. In record-queue.allium at commit 50fb6b3: lines 45 to 49, 111,
---   183, 202 to 206, 307 to 309, 885 and 888 to 893.
+-- Remembered ranks
+--   They are the pocket's own, inside its record queue, as core has them.
+--   Decided by the maintainer on 2027-01-01. Their count is for
+--   information, and no rule reads it.
 
 use "../../crates/record-queue/specs/record-queue.allium" as core
 
@@ -114,11 +101,6 @@ contract BoardPromises {
         -- above every number that a pocket or a record of the deployment
         -- has used. A number that was offered and not used may be offered
         -- again.
-
-    @invariant OwnRanksEveryCall
-        -- The ranks lent with Publish and EndHold are those of this
-        -- pocket and of no other, and what one call remembers, the next
-        -- call finds. Decided by the maintainer on 2027-01-01.
 
     @invariant ValidPocketKey
         -- The key given to MakePocket is a valid pocket key, and the board
@@ -373,14 +355,12 @@ surface PocketCreation {
         MakePocket(key, position, record_queue)
 }
 
--- Between the board and one pocket. core/RankMemory is what the board
--- lends with Publish and with EndHold.
+-- Between the board and one pocket.
 surface PocketAccess {
     context pocket: Pocket
 
     contracts:
         demands BoardPromises
-        demands core/RankMemory
 
     exposes:
         pocket.key
@@ -389,6 +369,7 @@ surface PocketAccess {
         pocket.is_queued
         pocket.is_held
         pocket.is_idle
+        pocket.record_queue.remembered_ranks.count
 
     provides:
         Publish(pocket, record_key, rank, arrival, payload)
@@ -411,10 +392,6 @@ surface PocketAccess {
         -- pocket stands where its rule puts it, so the board can read what
         -- became of it. The board's own part of the outcome is in
         -- docs/specs/pachinko.allium.
-
-    @guarantee NothingLentIsKept
-        -- After a call a pocket has no way left to reach the ranks that
-        -- it was lent. Decided by the maintainer on 2027-01-01.
 
     @guarantee NoEffects
         -- A pocket is deterministic. It reads nothing but its own state
