@@ -201,8 +201,8 @@ unless a line names another commit. The commit after it changes only this ticket
   - `__exit__` tests `issubclass(type(exc), Exception)`, where this ticket says
     `isinstance(exc, Exception)`. `isinstance` can run the exception's own `__class__` property,
     and if that raises, the set never ends. `ExitWithBlockOpen` ends it whatever the block raised.
-    The two tests agree for every ordinary exception. No test covers it, because no real exception
-    class was found that does this.
+    The two tests agree for every ordinary exception. No real exception class was found that does
+    this. Since `e1c1319` a test covers the line, with a stop whose `__class__` is another type.
   - A stop that refuses its note still comes out, without the note, as in `T98`. Only an `Exception`
     from adding the note is suppressed. Suppressing more would also hide a real Ctrl-C.
 - **Obligation reconciliation (full `record-queue-py`):** 208 obligations, 164 covered, 44
@@ -210,8 +210,8 @@ unless a line names another commit. The commit after it changes only this ticket
   update. None waits for a later ticket. This ticket's constructs: 30 obligations, 28 covered, 2
   uncovered.
   - The ticket allows two kinds of reason: the guard restates an invariant, and the surface names no
-    actor. The maintainer accepted "no caller sees `opening`". The team chose one more, for 5 rows:
-    the guard repeats the selection of the only rules that reach it.
+    actor. The maintainer accepted two more: "no caller sees `opening`", and, for 5 rows here, the
+    guard repeats the selection of the only rules that reach it (see "Rulings for the series").
   - `ContainerInspection`, `OnShedReentrancy`, `PythonTypeNames`, `ExceptionHierarchy`,
     `CallResultMapping`, `HeldSetInspection`, `HeldSetAfterFailure`, `NoCopies`, `OnShedDelivery`
     and the black boxes have no planned obligation. Tests cover what they promise.
@@ -219,7 +219,8 @@ unless a line names another commit. The commit after it changes only this ticket
     every row.
   - `weed` on `record-queue-py`, done by reading, without running the skill: two divergences are
     left, and both need a very odd exception. A stop can refuse its note, and an error that cannot
-    be formatted can replace `OnShedFailed`, which is the first open point below.
+    be formatted can replace `OnShedFailed`. Both are left as they are (see "Rulings for the
+    series").
 
 | `record-queue-py`, uncovered | Reason |
 | --- | --- |
@@ -344,9 +345,27 @@ unless a line names another commit. The commit after it changes only this ticket
   - `just check` at `d954df4`, with only these notes changed: exit 0, "All checks passed and the
     worktree is unchanged."; 47 Rust tests and 228 Python tests passed; line coverage 98.22%, floor
     90%. The commit after it changes only this ticket.
+- **Rulings for the series, `T93` to `T99`,** by the maintainer on 2026-12-31:
+  - "The guard repeats the selection of the only rules that reach it" is a valid reason for an
+    uncovered obligation: "Accept it". This covers the Rust rows and the five Python rows above.
+  - So is a fault that Rust's types make impossible to write: "Yes, record it". This covers Rust
+    only: the rank rows, and the row on record status, where the specification allows every change
+    between the two states.
+  - A corner that ordinary code cannot meet gets no code and no docs. Under that rule, a callback
+    error that cannot be formatted can still replace `OnShedFailed` in the two rows that raise it,
+    and the specification stays as it is. There was no separate ruling on this case.
+- **Pull request review:** Copilot left three comments on pull request 147 at `9457963`.
+  - Valid: under a block's stop, `_deliver` kept every callback error until delivery ended. It now
+    only counts them, which frees sooner what a failed callback held (`69ef41e`). Results are the
+    same.
+  - Valid: no test covered the line in `__exit__` that tells a stop by its real type. One more case
+    in `test_with::test_outcome_matrix_callback_errors_under_block_stop` covers it (`e1c1319`).
+  - Valid: these notes used a reason without a recorded approval, and left the formatting question
+    open. The rulings above settle both.
+  - Sol checked the first change and argued for keeping the line in `__exit__`. `just check` at
+    `e1c1319`: exit 0, "All checks passed and the worktree is unchanged."; 230 Python tests passed.
+    The commit after it changes only this ticket.
 - **Open points of the series, `T93` to `T99`:**
-  - In the two rows that raise `OnShedFailed`, a callback error that cannot be formatted still
-    replaces it. `T98`'s ticket rules out a `try` there, but the specification makes no exception.
   - A `HeldSet(...)` built by hand is unsupported and has no guard.
   - A `RecordQueue` can lose the `on_shed` call for a version, and `publish` the version itself, if
     an exception such as `RecursionError` interrupts the call (`T98`, as the maintainer ruled).
