@@ -40,8 +40,8 @@ needed in existing specifications and decisions, and suggests follow-up tickets.
 
 ## Non-goals
 
-- No production Rust code under `crates/`, and no Python package changes under
-  `crates/record-queue-py/`.
+- No production Rust code, no change under `crates/`, and no Python package changes. The
+  Rust check in step 3 is a scratch crate that is never merged.
 - No change to `docs/specs/pachinko.allium`, `docs/decisions/`, or
   `docs/project/terminology.md` on `main`.
 - No design of the lease facility beyond what the pocket and pocket queue need, no
@@ -278,6 +278,9 @@ removed pocket (left open in `.scratch/tickets/T101-pachinko-rank-memory-spec.md
 - The sketch uses the Python standard library only, with its own small record queue that
   takes an arrival number, one shared counter, and a minimal lease facility that takes
   time as a plain number passed in.
+- Python cannot show who owns shared data in Rust. On 2027-01-01 the maintainer therefore
+  added a small throwaway Rust check for questions 7 and 9. It shows only which layouts
+  compile against `record-queue`. It does not build a pocket, and it decides nothing.
 
 ## Scenarios
 
@@ -301,8 +304,8 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 
 - **On branch `prototype/pocket-and-pocket-queue` (never merged to `main`, matching the
   `prototype/record-queue-py` precedent):** the runnable Python sketch under
-  `prototype/pocket/` and draft Allium specifications `docs/specs/pocket.allium` and
-  `docs/specs/pocket-queue.allium`. `just check-specs` already checks `docs/specs/`
+  `prototype/pocket/`, the Rust check under `prototype/pocket/rust-check/`, and draft
+  Allium specifications `docs/specs/pocket.allium` and `docs/specs/pocket-queue.allium`. `just check-specs` already checks `docs/specs/`
   (`Justfile`, line 523). If a draft imports `crates/record-queue/specs/record-queue.allium`,
   both folders must be checked in one run (`docs/how-to/work-with-the-specs.md`, lines 15
   to 18), so that branch also updates the `check-specs` recipe (`Justfile`, lines 523 to
@@ -329,6 +332,7 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 | `ticket/t103-pocket-and-pocket-queue-spike` | `.scratch/research/pocket-and-pocket-queue/README.md` | spike report naming the prototype commit |
 | `ticket/t103-pocket-and-pocket-queue-spike` | `.scratch/research/pocket-and-pocket-queue/*.svg` | four SVG drawings |
 | `prototype/pocket-and-pocket-queue` (unmerged) | `prototype/pocket/*.py`, `prototype/pocket/scenarios.py` | runnable sketch and ten scenarios |
+| `prototype/pocket-and-pocket-queue` (unmerged) | `prototype/pocket/rust-check/` | scratch crate for questions 7 and 9 |
 | `prototype/pocket-and-pocket-queue` (unmerged) | `docs/specs/pocket.allium`, `docs/specs/pocket-queue.allium` | draft Allium specifications |
 | `prototype/pocket-and-pocket-queue` (unmerged) | `Justfile`, `scripts/check_specs.py` | only if a draft imports `record-queue.allium` |
 
@@ -346,15 +350,25 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
    only when all ten scenarios pass. Temporarily break one rule in the sketch on purpose,
    run that command to prove it fails with a non-zero exit status, quote the failure, and
    restore the rule.
-3. **Stop for maintainer rulings:** show the maintainer draft drawings, what the scenarios
-   did, and side-by-side options for each of the nine questions, then wait for rulings.
-4. **Draft specifications:** on `prototype/pocket-and-pocket-queue`, write
+3. **Rust check:** on the same branch, write the scratch crate
+   `prototype/pocket/rust-check/`. Its manifest carries its own empty `[workspace]` table,
+   its own lockfile, and a path dependency on `crates/record-queue`. Run
+   `cargo check --offline --manifest-path prototype/pocket/rust-check/Cargo.toml`; no
+   `just` recipe covers a crate outside the workspace. For question 9, try layouts (a),
+   (b), and (c) under one owner and without a mutex. For question 7, try `RecordQueue`
+   behind a trait like the removed `PocketRecords`. Where a layout needs a change in
+   `record-queue`, such as a public `RankMemory`, make it in a copy inside the scratch
+   crate and record it. Quote the compiler's error for each layout that does not compile,
+   because that is a result too.
+4. **Stop for maintainer rulings:** show the maintainer draft drawings, what the scenarios
+   and the Rust check did, and side-by-side options for each of the nine questions, then wait for rulings.
+5. **Draft specifications:** on `prototype/pocket-and-pocket-queue`, write
    `docs/specs/pocket.allium` and `docs/specs/pocket-queue.allium` from those rulings
    (updating `Justfile` and `scripts/check_specs.py` on that branch if needed; see
    Outputs) and pass `just check-specs`.
-5. **Report and drawings:** on `ticket/t103-pocket-and-pocket-queue-spike`, write
+6. **Report and drawings:** on `ticket/t103-pocket-and-pocket-queue-spike`, write
    `.scratch/research/pocket-and-pocket-queue/README.md` and its four SVG drawings.
-6. **Review and hand-back:** run `just check` on the ticket branch, run one
+7. **Review and hand-back:** run `just check` on the ticket branch, run one
    `.scratch/tickets/CONVENTIONS.md` §14 review checkpoint covering both branches, record
    verification output and verdicts in hand-back notes, set `status: done`, and ask the
    maintainer before pushing either branch or opening a pull request.
@@ -365,7 +379,10 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 - `.pixi/envs/default/bin/python prototype/pocket/scenarios.py` exits with `0` on
   `prototype/pocket-and-pocket-queue` with all ten scenarios passing, and a deliberate
   one-rule break is quoted showing a non-zero exit.
-- Step 3 maintainer rulings are dated and recorded, and `docs/specs/pocket.allium` and
+- For each of the three layouts of question 9 and for the trait of question 7, the Rust
+  check either compiles or its compiler error is quoted, with any change that
+  `record-queue` would need.
+- Step 4 maintainer rulings are dated and recorded, and `docs/specs/pocket.allium` and
   `docs/specs/pocket-queue.allium` pass `just check-specs` on the prototype branch.
 - `.scratch/research/pocket-and-pocket-queue/README.md` names the prototype commit,
   covers all nine questions, embeds all four SVG drawings, lists needed changes to
@@ -379,7 +396,8 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 
 - On `prototype/pocket-and-pocket-queue`: run
   `.pixi/envs/default/bin/python prototype/pocket/scenarios.py` (must exit with `0` only
-  when all ten scenarios pass, plus the deliberate one-rule break failure quote) and run
+  when all ten scenarios pass, plus the deliberate one-rule break failure quote), run
+  `cargo check --offline --manifest-path prototype/pocket/rust-check/Cargo.toml`, and run
   `just check-specs`.
 - On `ticket/t103-pocket-and-pocket-queue-spike`: run `just check`, check that
   `git diff --name-only origin/main...HEAD` lists only
