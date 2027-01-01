@@ -1,7 +1,7 @@
 ---
 id: T103
 title: "Pocket and pocket-queue spike: interface, specifications, and open questions"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t103-pocket-and-pocket-queue-spike
@@ -411,7 +411,7 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 ## Hand-back notes
 
 The report is `.scratch/research/pocket-and-pocket-queue/README.md`. It names the prototype commit
-`9fd1758`. In this ticket, "Queue" for the layer above the pockets is the name from before the
+`a406fa2`. In this ticket, "Queue" for the layer above the pockets is the name from before the
 rulings. It is called `Board` now.
 
 - **Baseline:** `just check` at `50fb6b3`, before any edit, in both worktrees: exit 0 each time, "All
@@ -454,7 +454,9 @@ Deleting a pocket stays open on purpose, and the report proposes nothing.
   pocket its empty record queue, the end of a hold has two named answers, and asking for the next pocket
   changes nothing.
 
-### Verification on the prototype branch, at `9fd1758`
+### Verification on the prototype branch, at `a406fa2`
+
+The breaks ran on a copy of `9fd1758`. `a406fa2` changes only a comment in `docs/specs/pocket.allium`.
 
 - `just prototype-scenarios`: exit 0, "10 of 10 scenarios passed", and every try in `questions.py`.
 - The deliberate break, in a copy: a lapse moves the pocket to the next number instead of keeping its
@@ -483,7 +485,14 @@ Deleting a pocket stays open on purpose, and the report proposes nothing.
 
 ### Verification on this branch
 
-Pending: it is quoted after the review of the report, so that it names the last commit.
+At `e1792a7`, the last commit that changes the report:
+
+- `just check`: exit 0, "All checks passed and the worktree is unchanged."
+- `git diff --name-only origin/main...HEAD`: this ticket, and `README.md`, `prior-art.md` and the four
+  drawings in `.scratch/research/pocket-and-pocket-queue/`. Nothing else.
+- `git status --short`: empty.
+
+The commit after it changes only this ticket.
 
 ### Reviews
 
@@ -496,11 +505,11 @@ Neon high (breakage). The author and the triage were Claude Opus 5.6 in Claude C
 | 1. Sketch and Rust check, before the stop | `0ad986a` | `ai_tmp/review/T103-1/verdicts.md` | 12 findings, one of them found by both. All valid, two in part, and one as an option rather than a fault. Fixed in `a04962d` |
 | 2, part 1. The two drafts | `62bd953` | `ai_tmp/review/T103-2/verdicts-drafts.md` | 15 findings, with three overlaps between the two reviewers. All valid, some in part. Fixed in `fa97847` |
 | 2, part 2. This report | `160a680` | `ai_tmp/review/T103-2/verdicts-report.md` | 14 findings, two of them found by both. All valid, two in part. Fixed in `464c44f` |
-| 3. Ruling 9 changed: the sketch, the drafts and this report | Pending | Pending | Pending |
+| 3. Ruling 9 changed: the sketch, the drafts and this report | `9fd1758` and `a283225` | `ai_tmp/review/T103-3/verdicts.md` | 5 findings, one of them found by both: three medium, two low. All accepted, and none against the ruling. Fixed in `a406fa2` and `e1792a7` |
 
-High-severity findings were valid each time, and no second round was run. Instead, after checkpoint 1 the
-triage agent ran the reviewers' own failing cases on the fix commit. After part 1 of checkpoint 2 it read
-each fix and ran `just check`.
+High-severity findings were valid at checkpoints 1 and 2, and no second round was run. Instead, after
+checkpoint 1 the triage agent ran the reviewers' own failing cases on the fix commit. After part 1 of
+checkpoint 2 it read each fix and ran `just check`.
 
 - **Checkpoint 1, valid:** scenarios 6 and 8 missed two faults (C1, C2). The changed copy of
   `record-queue` dropped payloads before it remembered their ranks (C3, B6). Layout c stored its view in
@@ -516,6 +525,10 @@ each fix and ran `just check`.
   way was open to place a pocket before the drop (R2, RB3). Claims about scenario 10, the pocket order,
   Kafka and Valkey were too wide (R3, R4, R7, R8). The wording of two rulings, these notes, and labels in
   three drawings were corrected (R5, R6, RB4 to RB6).
+- **Checkpoint 3, valid:** the list of changes left out the entity and two invariants of the remembered
+  ranks (C9-1). The prior art read more into Kafka and DataFusion than they show (C9-2, CB1). A comment in
+  the draft said that no rule reads the count of ranks, and one does (C9-3). A condition about the Python
+  package was left over from the first ruling (CB2).
 
 Parts of findings that were not accepted:
 
