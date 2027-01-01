@@ -21,8 +21,9 @@ They stay in Git history at commit `aa5ca5b`.
   not implement it yet. A version that loses on rank is a discard, and
   `discard_ttl` sets when it is due to decay.
 - The specification now remembers the rank at which a key last left its pocket, with no limit on
-  how many it remembers. A later publish of that key at a lower rank is stale, and one at the
-  same rank is refused. To put a dead letter back, publish it at a higher rank.
+  how many it remembers. While the key has no record, a publish at a lower rank is stale and one
+  at the same rank is refused. To put a dead letter back, publish it at a higher rank than the
+  key's stored or remembered one.
 - An Apache-2.0 library that exposes only its version, through `version()`.
 
 ## pachinko [Unreleased][pachinko-unreleased]

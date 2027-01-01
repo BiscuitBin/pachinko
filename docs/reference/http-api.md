@@ -38,11 +38,11 @@ Every field is required unless marked optional.
 - `POST /records` applies rows in order as one command: no other request runs between
   rows, and `equal_rank` undoes nothing. Single `PUT` answers `409`.
 - `created` means a new pocket and record; `new_key`, a new record in an existing pocket;
-  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so the stored
-  version stays.
-- When a key has no record because it was acked or nacked and its lease ended, its last rank
-  still judges a publish: a higher rank answers `new_key`, a lower one `stale`, and an equal
-  one is refused.
+  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so nothing stored
+  changes.
+- A key leaves when it was acked or nacked and its lease ends with no newer version waiting.
+  While it has no record, the rank at which it last left judges a publish: a higher rank
+  answers `new_key`, a lower one `stale`, and an equal one is refused.
 - Publishing above stored rank returns `superseded` even when a consumer holds the key,
   without telling the publisher.
 
@@ -169,7 +169,7 @@ nothing; `408` leaves it unknown.
 | `lease_not_yours` | `403` | Active lease is another consumer id's |
 | `record_not_held` | `404` | Lease lacks `(pocket_key, record_key)`; wrong pocket answers the same |
 | `request_timeout` | `408` | Handler passed `--request-timeout-ms`; command may still apply |
-| `equal_rank` | `409` | Single `PUT`: `rank` equals the stored rank, or the last rank of a key that has left, whatever the payload |
+| `equal_rank` | `409` | Single `PUT`: `rank` equals the stored rank or, when the key has no record, the rank at which it last left, whatever the payload |
 | `lease_not_active` | `409` | No active lease has that id: ended or never issued |
 | `mark_conflict` | `409` | Ack of a nacked record or nack of an acked one; first mark stands |
 | `body_too_large` | `413` | Body over `--max-body-bytes` on any route reading one |

@@ -1,7 +1,7 @@
 ---
 id: T101
 title: "Decide whether pachinko.allium remembers leaving keys' ranks"
-status: todo
+status: done
 depends_on: []
 parallel_with: [T102]
 branch: ticket/t101-pachinko-rank-memory-spec
@@ -166,3 +166,13 @@ One checkpoint after `just check` is green and before asking to push, following
 - **Obligations** from `just plan-spec pachinko`: 362, up from 352. Twelve are new. Two are gone, because `DropStalePublish`
   and `RefusePublishEqualRank` each merged two guards into one `or`, as in `record-queue.allium`. Nothing is
   covered yet: `libpachinko` has no queue code.
+- **Review record:** one checkpoint of §14, at `74e7923` (`ai_tmp/review/T101-1/verdicts.md`). Written by Claude Code with
+  Claude Opus 5.6, which also triaged, as §14 allows for a ticket of size S.
+  - Conformance, Codex CLI with Sol: 5 findings, 2 medium and 3 low, no fault in a rule. All were valid: a comment,
+    the HTTP reference, decision 0038 and the changelog said more than the rules do. Fixed.
+  - One part of a finding was rejected: that `docs/project/terminology/shed.svg` is false because it says that an acked
+    version is "kept nowhere". It speaks of the version, and a rank is never called a version. A separate Claude Sonnet agent confirmed this.
+  - Breakage, Antigravity CLI with Gemini Neon: no findings. It traced each publish against each state of the key and the pocket,
+    and each way that a lease ends.
+- **Verification output:** on the files of this commit, before these two lines were added: `just check` exit 0, "All checks passed and the worktree is unchanged.";
+  `just check-specs` exit 0, "check-specs: all waivers and config references verified".

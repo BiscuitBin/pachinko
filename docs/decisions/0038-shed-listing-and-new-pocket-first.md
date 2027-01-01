@@ -46,9 +46,10 @@ consuming, or revival; listing changes no state. `Discard.reason` and
 is judged against the stored rank like any other.
 
 > **Changed on 2027-01-01.** Pachinko now remembers the rank at which a key last left its
-> pocket, and judges a publish against it when the key has no record. So a nacked version is
-> refused at its own rank. To put its payload back, publish it at a higher rank than the key
-> last had.
+> pocket. This replaces the last sentence above: a payload that is put back is judged
+> against the key's stored rank or, when the key has no record, its remembered rank. To put
+> it back, publish it at a higher rank than that one. A nacked version is never accepted again
+> at its own rank.
 
 **Suggested, confirm first.** Add a Boolean on `Pocket` for first-service standing,
 preferred by `PullClaimsFrontPocket` and cleared by release, idling, or revival. Never
