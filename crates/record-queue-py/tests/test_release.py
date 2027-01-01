@@ -11,7 +11,7 @@ from itertools import count, takewhile
 
 import pytest
 import record_queue as rq
-from helpers import nested, queue, runs_during
+from helpers import interrupt, nested, queue, runs_during
 
 
 def test_release_example() -> None:
@@ -179,19 +179,17 @@ def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[
     was_open = q.held is held
     assert len(held) == (2 if was_open else 0)
     assert [record.key for record in held] == (["a", "b"] if was_open else [])
+    ended = rq.Ended((), (rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None),))
     if not was_open:
         with pytest.raises(rq.HeldSetEnded):
             held.pull("1")  # type: ignore
-    shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
-    assert held.release() == held.ended == rq.Ended((), (shed,))
+        assert held.ended == ended
+    assert held.release() == held.ended == ended
     assert [(record.key, record.rank) for record in q.pull()] == [("a", 2), ("b", 1)]
     return was_open
 
 
 def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
-    def interrupt() -> None:
-        raise KeyboardInterrupt
-
     was_open = set()
     for moment in count():
         q = queue("a", "b")
@@ -200,7 +198,7 @@ def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
         try:
             runs_during(held.release, interrupt, moment)
             break
-        except KeyboardInterrupt:
+        except RecursionError:
             was_open.add(check_after_an_interrupted_release(q, held))
     assert was_open == {True, False}
 

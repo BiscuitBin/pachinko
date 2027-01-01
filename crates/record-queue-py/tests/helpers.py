@@ -22,7 +22,7 @@ def nested(call: Callable[[], object], depth: int) -> None:
 
 
 def interrupt() -> None:
-    raise InterruptedError
+    raise RecursionError
 
 
 def runs_during(call: Callable[[], object], handler: Callable[[], object], moment: int) -> bool:

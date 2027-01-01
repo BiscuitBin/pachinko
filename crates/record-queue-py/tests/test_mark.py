@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 import record_queue as rq
-from helpers import interrupt, nested, queue, runs_during
+from helpers import interrupt, queue, runs_during
 
 
 def test_ack_and_nack_example() -> None:
@@ -237,35 +237,9 @@ def test_a_mark_that_an_exception_interrupts_is_whole_or_absent(
         try:
             runs_during(partial(call, held, record), interrupt, moment)
             break
-        except InterruptedError:
+        except RecursionError:
             met.add(release_and_check(q, held, record))
     assert met == {rq.Mark.UNSETTLED, mark}
-
-
-@each_way_to_mark
-def test_a_mark_that_ran_out_of_stack_is_whole_or_absent(call: MarkCall, mark: rq.Mark) -> None:
-    interrupted = 0
-
-    def started_at(depth: int) -> bool:
-        nonlocal interrupted
-        q = queue("a")
-        held = q.pull()
-        [record] = held
-        started: list[bool] = []
-
-        def start() -> None:
-            started.append(True)
-            call(held, record)
-
-        try:
-            nested(start, depth)
-            assert record.mark is mark
-        except RecursionError:
-            interrupted += len(started)
-        release_and_check(q, held, record)
-        return bool(started)
-
-    assert list(takewhile(started_at, count())) and interrupted
 
 
 @each_way_to_mark

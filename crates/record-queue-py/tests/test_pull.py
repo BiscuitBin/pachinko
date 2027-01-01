@@ -180,7 +180,7 @@ def queues_with_an_interrupted_pull() -> Iterator[rq.RecordQueue[str]]:
         try:
             runs_during(q.pull, interrupt, moment)
             return
-        except InterruptedError:
+        except RecursionError:
             try:
                 q.pull(0)  # Refused only if the core has an open held set.
             except rq.AlreadyHeld:
