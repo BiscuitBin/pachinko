@@ -1,6 +1,6 @@
-//! Question 9, layout (b): the outer queue asks one store before it calls the record queue.
+//! Question 9, layout (b): the board asks one store before it calls the record queue.
 //!
-//! It works with the crate as it is, at two costs. The outer queue repeats the record queue's rule for
+//! It works with the crate as it is, at two costs. The board repeats the record queue's rule for
 //! a key that left, and works out which keys left, because `end` returns only shed versions. And the
 //! ranks are kept twice, because no `RankMemoryKind` remembers nothing.
 
@@ -10,14 +10,14 @@ use record_queue::RecordQueue;
 use std::cmp::Ordering;
 
 #[derive(Default)]
-struct OuterQueue {
+struct Board {
     queues: [RecordQueue<()>; 2],
     store: Store,
     /// How often this queue judged a key itself. The record queue would give the same answers.
     judged: usize,
 }
 
-impl Owner for OuterQueue {
+impl Owner for Board {
     fn publish(&mut self, pocket: usize, key: &str, rank: i64) -> String {
         let queue = &mut self.queues[pocket];
         if !queue.contains_key(key)
@@ -52,8 +52,8 @@ impl Owner for OuterQueue {
 
 #[test]
 fn layout_b_works_with_the_crate_as_it_is_and_keeps_each_rank_twice() {
-    crate::has_todays_bounds::<OuterQueue>();
-    let mut owner = OuterQueue::default();
+    crate::has_todays_bounds::<Board>();
+    let mut owner = Board::default();
     crate::a_key_that_left_is_judged_by_its_own_pocket(&mut owner);
     assert_eq!(owner.judged, 4); // every publish of a key that had left
     for pocket in [0, 1] {

@@ -12,7 +12,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 /// One method for each thing that a pocket asks of its records. The held-set handle stays inside,
-/// because the outer queue has already checked the lease. The note of a nack is the time.
+/// because the board has already checked the lease. The note of a nack is the time.
 trait PocketRecords: Default {
     fn publish(&mut self, key: &str, rank: i64, arrival: i64) -> Result<Published, Refusal>;
     /// Holds more records, and opens the held set if none is open.
@@ -346,11 +346,11 @@ impl PocketRecords for SeparateStore {
 // The same checks for all three.
 
 #[derive(Default)]
-struct OuterQueue<R> {
+struct Board<R> {
     queues: [R; 2],
 }
 
-impl<R: PocketRecords> Owner for OuterQueue<R> {
+impl<R: PocketRecords> Owner for Board<R> {
     fn publish(&mut self, pocket: usize, key: &str, rank: i64) -> String {
         name(
             self.queues[pocket]
@@ -416,19 +416,19 @@ fn a_hold_works(mut records: impl PocketRecords) {
 }
 
 fn fits<R: PocketRecords>() {
-    crate::a_key_that_left_is_judged_by_its_own_pocket(&mut OuterQueue::<R>::default());
+    crate::a_key_that_left_is_judged_by_its_own_pocket(&mut Board::<R>::default());
     a_hold_works(R::default());
 }
 
 #[test]
 fn the_unchanged_record_queue_fits_the_trait() {
-    crate::has_todays_bounds::<OuterQueue<Records>>();
+    crate::has_todays_bounds::<Board<Records>>();
     fits::<Records>();
 }
 
 #[test]
 fn a_store_that_wraps_nothing_fits_the_same_trait() {
-    crate::has_todays_bounds::<OuterQueue<SeparateStore>>();
+    crate::has_todays_bounds::<Board<SeparateStore>>();
     fits::<SeparateStore>();
 }
 

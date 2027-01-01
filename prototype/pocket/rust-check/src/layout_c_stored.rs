@@ -128,21 +128,21 @@ mod unbounded {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    struct OuterQueue {
+    struct Board {
         queues: [RecordQueue<()>; 2],
         store: Rc<RefCell<Store>>,
     }
 
-    fn new() -> OuterQueue {
+    fn new() -> Board {
         let store = Rc::<RefCell<Store>>::default();
         let queues = [0, 1].map(|pocket| {
             let store = Rc::clone(&store);
             RecordQueue::with_memory(Box::new(View { store, pocket }))
         });
-        OuterQueue { queues, store }
+        Board { queues, store }
     }
 
-    impl Owner for OuterQueue {
+    impl Owner for Board {
         fn publish(&mut self, pocket: usize, key: &str, rank: i64) -> String {
             let answer = self.queues[pocket].publish(key.to_owned(), rank, 0, ());
             name(answer.map(|result| result.outcome))
@@ -180,6 +180,6 @@ mod unbounded {
     #[test]
     fn the_owner_can_move_to_a_spawned_task() {
         const fn is_send<T: Send>() {}
-        is_send::<OuterQueue>();
+        is_send::<Board>();
     }
 }

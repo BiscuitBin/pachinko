@@ -23,12 +23,12 @@ impl LentRanks for View<'_> {
 }
 
 #[derive(Clone, Default)]
-struct OuterQueue {
+struct Board {
     queues: [RecordQueue<()>; 2],
     store: Store,
 }
 
-impl Owner for OuterQueue {
+impl Owner for Board {
     fn publish(&mut self, pocket: usize, key: &str, rank: i64) -> String {
         let store = &mut self.store;
         let view = View { store, pocket };
@@ -50,8 +50,8 @@ impl Owner for OuterQueue {
 #[cfg(not(feature = "c_unbounded"))]
 #[test]
 fn a_lent_view_works_and_keeps_each_rank_once() {
-    crate::has_todays_bounds::<OuterQueue>();
-    let mut owner = OuterQueue::default();
+    crate::has_todays_bounds::<Board>();
+    let mut owner = Board::default();
     crate::a_key_that_left_is_judged_by_its_own_pocket(&mut owner);
     for pocket in [0, 1] {
         assert_eq!(owner.store.count(pocket), 1);
@@ -61,7 +61,7 @@ fn a_lent_view_works_and_keeps_each_rank_once() {
 
 #[test]
 fn a_copy_of_the_owner_shares_no_rank() {
-    let mut owner = OuterQueue::default();
+    let mut owner = Board::default();
     let mut copy = owner.clone();
     copy.publish(0, "k", 9);
     copy.consume_all(0);
