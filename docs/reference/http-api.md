@@ -38,8 +38,12 @@ Every field is required unless marked optional.
 - `POST /records` applies rows in order as one command: no other request runs between
   rows, and `equal_rank` undoes nothing. Single `PUT` answers `409`.
 - `created` means a new pocket and record; `new_key`, a new record in an existing pocket;
-  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so the stored
-  version stays.
+  `superseded`, a higher rank than the stored one; `stale`, a lower rank, so the publish
+  becomes a discard and the key's record and remembered rank stay as they are.
+- A key leaves when it was acked or nacked and its lease ends with no newer version waiting.
+  While it has no record, the rank at which it last left judges a publish: a higher rank
+  answers `new_key`, a lower one `stale`, and an equal one is refused. A key that left at
+  `2^63 - 1` accepts no newer version.
 - Publishing above stored rank returns `superseded` even when a consumer holds the key,
   without telling the publisher.
 
@@ -166,7 +170,7 @@ nothing; `408` leaves it unknown.
 | `lease_not_yours` | `403` | Active lease is another consumer id's |
 | `record_not_held` | `404` | Lease lacks `(pocket_key, record_key)`; wrong pocket answers the same |
 | `request_timeout` | `408` | Handler passed `--request-timeout-ms`; command may still apply |
-| `equal_rank` | `409` | Single `PUT`: `rank` equals stored rank, whatever the payload |
+| `equal_rank` | `409` | Single `PUT`: `rank` equals the stored rank or, when the key has no record, the rank at which it last left, whatever the payload |
 | `lease_not_active` | `409` | No active lease has that id: ended or never issued |
 | `mark_conflict` | `409` | Ack of a nacked record or nack of an acked one; first mark stands |
 | `body_too_large` | `413` | Body over `--max-body-bytes` on any route reading one |
@@ -200,7 +204,8 @@ nothing; `408` leaves it unknown.
 ### Timeout and lost pull replies
 
 A `408` does not show whether the command applied. Retrying a publish is safe: `stale`
-or `equal_rank` means that rank or higher is already stored by you or someone else.
+or `equal_rank` means that you or someone else already published that rank or a higher one.
+That version may be stored, or may have been acked or nacked and have left.
 
 - The service skips a pull whose client disconnects before the queue reaches it,
   granting no lease.

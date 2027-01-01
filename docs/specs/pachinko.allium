@@ -11,9 +11,10 @@
 --   and its reconciliation when the lease ends were decided on 2026-11-13.
 --
 -- Includes
---   Queue, Consumer, Pocket, Record, Lease, Discard,
+--   Queue, Consumer, Pocket, Record, RememberedRank, Lease, Discard,
 --   DeadLetter; deployment start and configuration bounds; publish and
---   supersede; claim, pull, ack, nack, renew, release and lease expiry;
+--   supersede; the rank remembered for a key that has left; claim,
+--   pull, ack, nack, renew, release and lease expiry;
 --   parking after consecutive expiries; decay of discards and dead
 --   letters; refusals and check order; the clock, the queue's time,
 --   which never decreases, and the tick that applies the lapses and the
@@ -27,8 +28,10 @@
 --     The module states what the rules do with a reading and names no
 --     source; decision 0026 records the implementations' source.
 --   - Memory bounds, disk spill and autoscaling: deployment. The module
---     bounds no Record and refuses no publish for capacity; see
---     NeverRefusedForCapacity.
+--     bounds no Record and no RememberedRank, and refuses no publish for
+--     capacity; see NeverRefusedForCapacity.
+--   - Where remembered ranks are kept, by each pocket or in one place for
+--     the deployment: open question 12. No answer here depends on it.
 --   - Topics: a deployment is one queue; separate concerns run separate
 --     deployments.
 --   - Worker pools and priority classes (standard against high-memory
@@ -44,9 +47,10 @@
 -- Vocabulary
 --   crates/record-queue/specs/record-queue.allium defines record queue,
 --   record, version, rank, payload, position, queued and held (of a
---   record), mark, supersede, stale, deferred, shed, discard, dead letter
---   and held set. An entry below for one of those words adds only what
---   this module brings to it. Decided by the maintainer on 2026-12-30.
+--   record), mark, supersede, stale, deferred, shed, discard, dead letter,
+--   held set and remembered rank. An entry below for one of those words
+--   adds only what this module brings to it. Decided by the maintainer on
+--   2026-12-30.
 --   Pocket: one entry of the queue, named by a pocket key; owns its
 --     records. valid_pocket_key(pocket_key) is a black box defined by
 --     reference as valid_record_name(pocket_key, "x"). PocketKeyValid
@@ -70,6 +74,10 @@
 --     9223372036854775807 inclusive (-2^63 to 2^63 - 1). A rank's form on
 --     the wire is outside this module and may differ from this bound.
 --     Decided by the maintainer on 2026-12-05.
+--   Remembered rank: kept for a pocket key and a record key together, so
+--     one record key in two pockets has two. A key leaves its pocket when
+--     a lease's end removes its record. Decided by the maintainer on
+--     2027-01-01.
 --   Shed entry: a discard or a dead letter as this module keeps it,
 --     visible until it decays or its space is reclaimed (see
 --     NeverRefusedForCapacity). A dead letter is created when the lease
@@ -331,6 +339,24 @@ entity Record {
     -- its two copies agree, trace context included.
     invariant HeldCopiesAgree {
         status = held and deferred_position = null implies held_payload = payload
+    }
+}
+
+-- The rank at which a key last left its pocket. No rule removes one: an
+-- idle or parked pocket keeps its remembered ranks, and a key that returns
+-- keeps its own until it leaves again at a higher rank. Decided by the
+-- maintainer on 2027-01-01.
+entity RememberedRank {
+    pocket: Pocket
+    key: String
+    rank: Integer
+
+    invariant RememberedRecordNameValid {
+        valid_record_name(pocket.key, key)
+    }
+
+    invariant RememberedRankInRange {
+        valid_rank(rank)
     }
 }
 
@@ -606,10 +632,10 @@ rule RefuseStartInvalidConfig {
 -- Publish --------------------------------------------------
 -- Eight rules share the trigger with disjoint guards: five accepting
 -- rules and three refusing rules. RefusePublishEqualRank covers
--- rank = stored rank and refuses it as equal_rank, changing nothing,
--- whatever its payload. Decided by the maintainer on 2026-11-16,
--- closing open question 1: an equal rank stays refused (named
--- EqualRank by decision 0025).
+-- rank = stored rank, or the remembered rank of a key with no record, and
+-- refuses it as equal_rank, changing nothing, whatever its payload.
+-- Decided by the maintainer on 2026-11-16, closing open question 1: an
+-- equal rank stays refused (named EqualRank by decision 0025).
 --
 -- Refusals are checked in order: RefusePublishRankOutOfRange refuses a
 -- rank outside the signed 64-bit range (not valid_rank(rank)) as
@@ -617,7 +643,7 @@ rule RefuseStartInvalidConfig {
 -- rank whose keys do not form a valid record name
 -- (not valid_record_name(pocket_key, record_key), both defined under
 -- Vocabulary) as invalid_record_name; and RefusePublishEqualRank refuses
--- rank = record.rank as equal_rank. When a refusal applies, its refusing
+-- an equal rank as equal_rank. When a refusal applies, its refusing
 -- rule takes the call alone (so no accepting rule, DropStalePublish
 -- included, fires) and leaves the queue and queue.latest unchanged.
 -- Decided by the maintainer on 2026-12-05 (rank bound),
@@ -639,6 +665,15 @@ rule RefuseStartInvalidConfig {
 -- again at the held rank is therefore refused as equal_rank when nothing
 -- is deferred behind the held version, since it equals the stored rank,
 -- and stale when a newer version is deferred, since it is below it.
+--
+-- A key with no record is judged against its remembered rank, if it has
+-- one: a higher rank is a new key again, an equal rank is refused as
+-- equal_rank and a lower rank is stale. So the lease's end that removes
+-- a record does not change which ranks are stale and which one is
+-- refused. A key that was nacked left like any other, so its dead
+-- letter's version is put back only at a higher rank. No rule removes a
+-- pocket, so PublishIntoNewPocket finds no remembered rank to judge
+-- against. Decided by the maintainer on 2027-01-01.
 
 rule PublishIntoNewPocket {
     when: Publish(queue, pocket_key, record_key, rank, payload)
@@ -677,7 +712,10 @@ rule PublishIntoNewPocket {
 -- pocket, so a parked pocket stays parked and keeps its
 -- consecutive_expiries, as it does when a publish at the stored rank is
 -- refused as equal_rank (RefusePublishEqualRank). Decided by the
--- maintainer on 2026-11-16, closing open question 11.
+-- maintainer on 2026-11-16, closing open question 11. The same holds when
+-- the rank that judged the publish is a remembered one, where touching an
+-- empty pocket would also queue it with no records. Decided by the
+-- maintainer on 2027-01-01.
 
 rule PublishNewKey {
     when: Publish(queue, pocket_key, record_key, rank, payload)
@@ -686,6 +724,8 @@ rule PublishNewKey {
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     requires: not exists Record{pocket: pocket, key: record_key}
+    let remembered = RememberedRank{pocket: pocket, key: record_key}
+    requires: not exists remembered or rank > remembered.rank
     let position = queue.next_position
     ensures: Record.created(
         pocket: pocket,
@@ -780,8 +820,10 @@ rule DropStalePublish {
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: rank < record.rank
+    let remembered = RememberedRank{pocket: pocket, key: record_key}
+    requires:
+        (exists record and rank < record.rank)
+        or (not exists record and exists remembered and rank < remembered.rank)
     ensures: Discard.created(
         pocket: pocket,
         key: record_key,
@@ -827,8 +869,10 @@ rule RefusePublishEqualRank {
     let pocket = Pocket{key: pocket_key}
     requires: exists pocket
     let record = Record{pocket: pocket, key: record_key}
-    requires: exists record
-    requires: rank = record.rank
+    let remembered = RememberedRank{pocket: pocket, key: record_key}
+    requires:
+        (exists record and rank = record.rank)
+        or (not exists record and exists remembered and rank = remembered.rank)
     ensures: Refused(
         pocket_key: pocket_key,
         record_key: record_key,
@@ -1504,7 +1548,9 @@ rule LeaseExpiryIdlesEmptyPocket {
 -- removed and the only time the version a consumer holds becomes a
 -- Discard or a DeadLetter. The rule that ends a lease and the
 -- rules that answer its Freed are one outcome, as a pull and its
--- HoldRecord are, so the invariants hold after the whole of it. Six rules
+-- HoldRecord are, so the invariants hold after the whole of it. The two
+-- rules that remove a record emit KeyLeft, and the rule that answers it is
+-- part of the same outcome (see Remembered ranks). Six rules
 -- answer Freed with disjoint guards, one per row:
 --
 --   held version | newer deferred | held version goes to | record afterwards
@@ -1587,6 +1633,8 @@ rule ConsumeAckedRecord {
     requires: record.status = held
     requires: record.mark = acked
     requires: record.deferred_position = null
+    let held_rank = record.held_rank
+    ensures: KeyLeft(pocket: lease.pocket, record_key: record_key, rank: held_rank)
     ensures: not exists record
 }
 
@@ -1627,6 +1675,7 @@ rule DeadLetterNackedRecord {
         nacked_at: nacked_at,
         expires_at: ended_at + config.dead_letter_ttl
     )
+    ensures: KeyLeft(pocket: pocket, record_key: record_key, rank: held_rank)
     ensures: not exists record
 }
 
@@ -1658,6 +1707,26 @@ rule DeadLetterNackedVersionQueueDeferred {
     ensures: record.mark = null
     ensures: record.nacked_at = null
     ensures: record.deferred_position = null
+}
+
+-- Remembered ranks -----------------------------------------
+-- RaiseRememberedRank's rank > remembered.rank guard cannot fail in a
+-- state the invariants hold in: by RecordAboveRememberedRank, and because
+-- held_rank = rank when nothing is deferred, a leaving record's rank is
+-- above any rank remembered for its key.
+
+rule RememberLeavingKey {
+    when: KeyLeft(pocket, record_key, rank)
+    requires: not exists RememberedRank{pocket: pocket, key: record_key}
+    ensures: RememberedRank.created(pocket: pocket, key: record_key, rank: rank)
+}
+
+rule RaiseRememberedRank {
+    when: KeyLeft(pocket, record_key, rank)
+    let remembered = RememberedRank{pocket: pocket, key: record_key}
+    requires: exists remembered
+    requires: rank > remembered.rank
+    ensures: remembered.rank = rank
 }
 
 -- Decay ----------------------------------------------------
@@ -1760,6 +1829,18 @@ invariant OneRecordPerKeyPerPocket {
     for a in Records:
         for b in Records:
             a != b and a.pocket = b.pocket implies a.key != b.key
+}
+
+invariant OneRememberedRankPerKeyPerPocket {
+    for a in RememberedRanks:
+        for b in RememberedRanks:
+            a != b and a.pocket = b.pocket implies a.key != b.key
+}
+
+invariant RecordAboveRememberedRank {
+    for r in Records:
+        for m in RememberedRanks:
+            r.pocket = m.pocket and r.key = m.key implies r.rank > m.rank
 }
 
 invariant OneActiveLeasePerPocket {
@@ -1905,15 +1986,18 @@ surface Publishing {
         -- Discard is left, oldest nacked_at first. A Record is
         -- never removed for capacity, and the number of Records is not
         -- bounded. Decided by the maintainer on 2026-11-24, closing open
-        -- question 3.
+        -- question 3. The same holds for a RememberedRank. Decided by the
+        -- maintainer on 2027-01-01.
 
     @guarantee EveryDropIsVisible
         -- A version leaves its pocket in one of three ways, and nothing
-        -- leaves silently. Acked, it is consumed and recorded nowhere.
+        -- leaves silently. Acked, it is consumed and kept nowhere; only
+        -- its rank may be remembered (see RememberedRank).
         -- Nacked, it becomes a DeadLetter when its lease ends. Neither,
         -- and it loses a supersede or arrives with a valid record name
         -- (valid_record_name) and a rank in range (valid_rank) lower than
-        -- stored, it becomes a Discard: at once when no consumer
+        -- the stored one or, when its key has no record, the remembered
+        -- one, it becomes a Discard: at once when no consumer
         -- holds it, and when the lease ends when a consumer does. So a
         -- Discard is a version no consumer acked or nacked, and
         -- one publish of a key ends in at most one of the two shed queues.
@@ -2022,6 +2106,15 @@ surface Consuming {
         -- nacked or neither, so a newer version that arrives meanwhile is
         -- deferred behind it and pulled only once the lease has ended,
         -- and an equal or lower rank is never a new record.
+
+    @guarantee StrictlyIncreasingKeyRanks
+        -- Each new version of a key that a pocket hands out has a higher
+        -- rank than every version of that key it handed out before,
+        -- whoever pulls. An unsettled record with no newer version
+        -- deferred is queued again at its own rank when its lease ends.
+        -- Pulling it again hands out the same version, not a new one.
+        -- Ranks of different keys are never compared. Decided by the
+        -- maintainer on 2027-01-01.
 
     @guarantee HeldSetStableUntilLeaseEnds
         -- The held set does not change under the consumer. A record
@@ -2148,9 +2241,13 @@ surface Timekeeping {
 -- priority: pools and classes run as separate deployments (see
 -- Excludes); its "newly onboarded tenants first" is the subject of
 -- question 6. Question 12 was added on 2026-12-31 when the record-queue
--- specification gained per-key rank memory. So the three lines below
--- are questions 2, 6 and 12.
+-- specification gained per-key rank memory. On 2027-01-01 the maintainer
+-- ruled on most of it: a remembered rank judges a key with no record, an
+-- empty pocket keeps its remembered ranks, a publish that one makes stale
+-- or refuses does not touch its pocket, and none is removed for capacity.
+-- The line keeps what is left. So the three lines below are questions 2,
+-- 6 and 12.
 
 open question "Who reads the discard and dead-letter queues, and what can they do: an operator listing, a replay action back into the pocket, or a consumable stream under the lease model? The answer also fixes what an entry must carry; reason and nacked_by are kept on that assumption."
 open question "Should a newly created pocket be able to jump to the front of the queue, opt-in, for fast first service?"
-open question "Should Pachinko remember a key's rank after its record leaves, as the record-queue specification does; and if so, is that memory per deployment or per pocket, do remembered ranks survive in a pocket with no records (or a later rule removing the pocket), does a publish stale or refused only by a remembered rank touch its pocket, and when, if ever, may capacity reclamation remove remembered ranks?"
+open question "Where are remembered ranks kept, by each pocket's record queue or by one facility for the deployment, and if a later rule removes a pocket, do its remembered ranks survive it?"

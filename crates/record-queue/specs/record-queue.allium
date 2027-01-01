@@ -87,9 +87,8 @@
 --     decision 0023 and docs/specs/pachinko.allium intact;
 --     record-queue-py counts for itself. With strictly rising arrivals
 --     (and libpachinko's own batch cap and record-name checks),
---     single-pocket ordering and held-set reconciliation match
---     docs/specs/pachinko.allium, except that this module remembers a
---     leaving key's rank while docs/specs/pachinko.allium does not yet.
+--     single-pocket ordering, held-set reconciliation and the rank
+--     remembered for a key that has left match docs/specs/pachinko.allium.
 --   Opaque types: Allium 3 has no type parameters, so String on payload
 --     and held_payload stands for any opaque payload, and String? on
 --     nack_note stands for an optional opaque note (used by libpachinko

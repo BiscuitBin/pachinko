@@ -32,11 +32,11 @@ unanswered in code; a change that uncovers a new gap adds an `open question`.
 
 Three questions remain open in [`pachinko.allium`](../specs/pachinko.allium): question 2
 on reading the discard and dead-letter queues, question 6 on new pockets going first, and
-question 12 on per-key rank memory after a record leaves. The maintainer has ruled on
-questions 2 and 6 in
+question 12 on where the remembered ranks of keys that have left are kept, and whether they
+outlast a removed pocket. The maintainer has ruled on questions 2 and 6 in
 [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), with details
-still undecided, and those lines stay until their code lands; question 12 has no ruling
-yet.
+still undecided, and those lines stay until their code lands. The rules that question 12
+first asked for are now in the specification.
 
 ## Boundaries
 
