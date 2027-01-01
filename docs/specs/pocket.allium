@@ -72,8 +72,9 @@
 --
 -- Remembered ranks
 --   They are the pocket's own, inside its record queue, as core has them.
---   Decided by the maintainer on 2027-01-01. Their count is for
---   information, and no rule reads it.
+--   Decided by the maintainer on 2027-01-01. Their count is shown for
+--   information. Only MakePocket looks at it, to see that the new
+--   pocket's record queue remembers nothing.
 
 use "../../crates/record-queue/specs/record-queue.allium" as core
 
