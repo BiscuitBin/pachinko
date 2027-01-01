@@ -6,18 +6,13 @@ counter.
 
 from heapq import heappop, heappush
 
-from ranks import Ranks
 from records import Published, RecordQueue, Shed
 
 KEEP, PARK = "keep", "park"
 
 
 class Pocket:
-    """A key, a place in the pocket order, and a record queue.
-
-    `publish` and `end_hold` are lent the pocket's remembered ranks. The pocket passes them on to its
-    record queue, and keeps nothing of them.
-    """
+    """A key, a place in the pocket order, and a record queue, which remembers the pocket's ranks."""
 
     def __init__(self, key: str, position: int) -> None:
         self.key = key
@@ -34,8 +29,13 @@ class Pocket:
             return "held"
         return "queued" if self.records.records else "idle"
 
-    def publish(self, key: str, rank: int, arrival: int, payload: object, ranks: Ranks) -> Published:
-        return self.records.publish(key, rank, arrival, payload, ranks)
+    @property
+    def remembered_key_count(self) -> int:
+        """For information: nothing is decided from it."""
+        return len(self.records.ranks)
+
+    def publish(self, key: str, rank: int, arrival: int, payload: object) -> Published:
+        return self.records.publish(key, rank, arrival, payload)
 
     def revive(self, position: int) -> None:
         """Join the pocket order again. Separate from `publish`: the record's number comes first."""
@@ -50,13 +50,13 @@ class Pocket:
     def nack(self, key: str, note: object) -> None:
         self.records.mark(key, "nacked", note)
 
-    def end_hold(self, place: int | str, ranks: Ranks) -> tuple[str, list[Shed]]:
+    def end_hold(self, place: int | str) -> tuple[str, list[Shed]]:
         """End the hold, then `KEEP` the place in the order, move to the number given, or `PARK`.
 
         Answers what became of the pocket, and the shed versions. With no records left the pocket
         idles instead of keeping or moving. It parks whether records are left or not.
         """
-        shed = self.records.end(ranks)
+        shed = self.records.end()
         self.parked = place == PARK
         if self.parked or not self.records.records:
             self.position = None

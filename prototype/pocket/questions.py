@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Callable
 
 from board import Board, DeadLetter
-from compared import AsksForRanks, CountsByPocketKey, OwnRanks
+from compared import AsksForRanks, CountsByPocketKey, LendsRanks
 from pocket import KEEP, Pocket, PocketQueue
 from records import Refused, Shed
 from scenarios import Checked, check, consume, expiries, pocket_at, record_at, refused
@@ -113,7 +113,7 @@ def question_3_two_calls() -> None:
     lease_id = board.pull("c1", 10, now=0).lease_id
     board.ack("c1", lease_id, "A", "k", now=0)
     pocket = board.pockets["A"]
-    pocket.records.end(board.ranks.of("A"))  # first call
+    pocket.records.end()  # first call
     assert pocket_at(board, "A") == ("idle", 0)  # idle, and it still has a position
     pocket.position = None  # second call
     assert pocket_at(board, "A") == ("idle", None)
@@ -151,8 +151,8 @@ class FirstServicePocket(Pocket):
         super().revive(position)
         self.goes_first = False
 
-    def end_hold(self, place, ranks) -> tuple[str, list[Shed]]:
-        fate, shed = super().end_hold(place, ranks)
+    def end_hold(self, place) -> tuple[str, list[Shed]]:
+        fate, shed = super().end_hold(place)
         self.goes_first = self.goes_first and place == KEEP and fate == "queued"
         return fate, shed
 
@@ -185,37 +185,42 @@ def question_6_new_pocket_first() -> None:
 
 
 def question_9_keys_are_counted() -> None:
-    """Question 9: the store counts the keys that it remembers for each pocket"""
+    """Question 9: a pocket says how many keys it remembers"""
     board = Checked()
     for key in "kj":
         board.publish("A", key, 1)
     board.publish("B", "k", 1)
-    assert [board.ranks.count(key) for key in "ABC"] == [0, 0, 0]  # nothing has left yet
+
+    def counts() -> list[int]:
+        return [board.pockets[key].remembered_key_count for key in "AB"]
+
+    assert counts() == [0, 0]  # nothing has left yet
     assert consume(board, "A", limit=10) == "idle"
-    assert [board.ranks.count(key) for key in "ABC"] == [2, 0, 0]
+    assert counts() == [2, 0]
     board.publish("A", "k", 2)  # back, and still remembered at 1
-    assert board.ranks.count("A") == 2
+    assert counts() == [2, 0]
     assert consume(board, "B", limit=10) == "idle"
     assert consume(board, "A", limit=10) == "idle"  # leaves again: a higher rank, not another key
-    assert [board.ranks.count(key) for key in "ABC"] == [2, 1, 0]
+    assert counts() == [2, 1]
     print("   a key counts once, whether or not it has a record now")
 
 
 def question_9_if_a_pocket_were_deleted() -> None:
     """Question 9: not a proposal. Whether ranks outlast a deleted pocket is open"""
     for layout, kind, forget in [
-        ("a", OwnRanks, True),
+        ("a", Board, True),
         ("b", AsksForRanks, True),
         ("b", AsksForRanks, False),
-        ("c", Board, True),
-        ("c", Board, False),
+        ("c", LendsRanks, True),
+        ("c", LendsRanks, False),
     ]:
         board = kind()
         board.publish("A", "k", 5)
         assert consume(board, "A", limit=10) == "idle"
         del board.pockets["A"]  # by hand: no class can do this
         if forget:
-            board.ranks.pockets.pop("A", None)  # layout a has nothing here
+            if layout != "a":  # there the ranks were inside the pocket
+                del board.ranks["A"]
             assert board.publish("A", "k", 4) == "created"
             check(board)
             print(f"   layout {layout}, ranks gone with the pocket: k@4 is accepted, as if never seen")
@@ -268,7 +273,7 @@ def the_three_layouts_agree() -> None:
     for seed in range(300):
         boards = [
             Checked(kind, max_consecutive_expiries=1 + seed % 3)
-            for kind in (Board, OwnRanks, AsksForRanks)
+            for kind in (Board, AsksForRanks, LendsRanks)
         ]
         for answers in walk(seed, boards):
             assert all(answer == answers[0] for answer in answers), answers

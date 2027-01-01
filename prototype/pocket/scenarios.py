@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 
 from board import Board, Discard
-from compared import AsksForRanks, OwnRanks
+from compared import AsksForRanks, LendsRanks
 from records import Refused
 
 
@@ -325,7 +325,7 @@ SCENARIOS = [
 SEVERAL_BOARDS = {lapses_keep_the_order, idle_then_revive, park_then_revive}
 
 
-KINDS = {a_key_that_left_is_remembered: (Board, OwnRanks, AsksForRanks)}
+KINDS = {a_key_that_left_is_remembered: (Board, AsksForRanks, LendsRanks)}
 
 
 def main() -> int:

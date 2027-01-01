@@ -8,8 +8,6 @@ Different from the crate: `pull` also adds to an open hold, and there is no held
 
 from dataclasses import dataclass
 
-from ranks import Ranks
-
 
 class Refused(Exception):
     """The call changed nothing. `args[0]` is the reason, in the specification's words."""
@@ -59,14 +57,15 @@ class Record:
 
 
 class RecordQueue:
-    """One pocket's records. It keeps no ranks of keys that left: it is lent them for a call."""
+    """One pocket's records, and the last rank of each key that left."""
 
     def __init__(self) -> None:
         self.records: dict[str, Record] = {}
+        self.ranks: dict[str, int] = {}
 
-    def publish(self, key: str, rank: int, arrival: int, payload: object, ranks: Ranks) -> Published:
+    def publish(self, key: str, rank: int, arrival: int, payload: object) -> Published:
         record = self.records.get(key)
-        newest = record.rank if record else ranks.last_rank(key)
+        newest = record.rank if record else self.ranks.get(key)
         if newest is not None and rank == newest:
             raise Refused("equal_rank")
         if newest is not None and rank < newest:
@@ -107,7 +106,7 @@ class RecordQueue:
         found = [(r.position, key, r.held) for key, r in self.records.items() if r.held]
         return {key: held for _, key, held in sorted(found, key=lambda entry: entry[0])}
 
-    def end(self, ranks: Ranks) -> list[Shed]:
+    def end(self) -> list[Shed]:
         """End the hold. Like the crate, it does not report the versions that were acked."""
         shed = []
         for key, held in self.held().items():
@@ -121,7 +120,7 @@ class RecordQueue:
                 shed.append(Shed(key, held.rank, held.payload, "nacked", held.note))
             if held.deferred_position is None:
                 del self.records[key]
-                ranks.remember(key, held.rank)
+                self.ranks[key] = held.rank  # a key comes back only above its last rank
             else:
                 record.position = held.deferred_position
         return shed

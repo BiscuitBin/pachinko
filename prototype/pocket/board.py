@@ -9,7 +9,6 @@ the decay of shed versions, and refusing a bad configuration.
 from dataclasses import dataclass
 
 from pocket import KEEP, PARK, Pocket, PocketQueue
-from ranks import RankStore
 from records import Published, Refused, Shed
 
 
@@ -94,7 +93,7 @@ class Discard:
 class Board:
     """The top of the deployment. Only this part calls the others, and only it reads the time."""
 
-    pocket_kind = Pocket  # `compared.py` and `questions.py` try others
+    pocket_kind = Pocket  # `questions.py` tries another
 
     def __init__(self, *, lease_ttl: int = 30, max_consecutive_expiries: int = 3) -> None:
         self.lease_ttl = lease_ttl
@@ -102,7 +101,6 @@ class Board:
         self.pockets: dict[str, Pocket] = {}
         self.pocket_queue = PocketQueue()
         self.leases = Leases()
-        self.ranks = RankStore()
         self.next_position = 0  # the one counter, for pockets and records
         self.latest = 0
         self.discards: list[Discard] = []
@@ -168,7 +166,7 @@ class Board:
             place = self.next_position
         else:
             place = PARK if self._parks(lease) else KEEP
-        fate, shed = pocket.end_hold(place, self.ranks.of(pocket.key))
+        fate, shed = pocket.end_hold(place)
         self.leases.end(lease, waits_after_lapse=lapsed and fate == "queued")
         if fate == "queued":
             self.pocket_queue.add(pocket)
@@ -183,7 +181,7 @@ class Board:
         return lease.expiries + 1 >= self.max_consecutive_expiries
 
     def _publish_record(self, pocket: Pocket, key: str, rank: int) -> Published:
-        return pocket.publish(key, rank, self.next_position, None, self.ranks.of(pocket.key))
+        return pocket.publish(key, rank, self.next_position, None)
 
     def _new_pocket(self, key: str, position: int) -> Pocket:
         pocket = self.pockets[key] = self.pocket_kind(key, position)

@@ -1,12 +1,15 @@
 """PROTOTYPE, throwaway. Answers that were not chosen, kept to compare the board with.
 
 - Question 1: `CountsByPocketKey` counts as `docs/specs/pachinko.allium` does today.
-- Question 9: `OwnRanks` is layout a, and `AsksForRanks` is layout b. The board itself is layout c.
+- Question 9: `AsksForRanks` is layout b, and `LendsRanks` is layout c. The board itself is layout a.
 """
+
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from board import Board, Lease
 from pocket import Pocket
-from ranks import Ranks, RankStore
 from records import Published, Refused, Shed
 
 
@@ -39,44 +42,20 @@ class CountsByPocketKey(Board):
         return self.counts[lease.pocket_key] >= self.max_consecutive_expiries
 
 
-class OwnRanksPocket(Pocket):
-    """Keeps its ranks itself, and ignores those that it is lent."""
+class OneStore(Board):
+    """Layouts b and c: one store remembers the ranks of every pocket, and the board owns it."""
 
-    def __init__(self, key: str, position: int) -> None:
-        super().__init__(key, position)
-        self.own = RankStore().of(key)
-
-    def publish(self, key: str, rank: int, arrival: int, payload: object, ranks: Ranks) -> Published:
-        return super().publish(key, rank, arrival, payload, self.own)
-
-    def end_hold(self, place: int | str, ranks: Ranks) -> tuple[str, list[Shed]]:
-        return super().end_hold(place, self.own)
+    def __init__(self, **settings) -> None:
+        super().__init__(**settings)
+        self.ranks: defaultdict[str, dict[str, int]] = defaultdict(dict)
 
 
-class OwnRanks(Board):
-    """Layout a: each record queue has a rank memory of its own, as in the crate today."""
-
-    pocket_kind = OwnRanksPocket
-
-
-class NoRanksPocket(Pocket):
-    """Gives its record queue an empty memory for each call, so that only the board remembers."""
-
-    def publish(self, key: str, rank: int, arrival: int, payload: object, ranks: Ranks) -> Published:
-        return super().publish(key, rank, arrival, payload, RankStore().of(self.key))
-
-    def end_hold(self, place: int | str, ranks: Ranks) -> tuple[str, list[Shed]]:
-        return super().end_hold(place, RankStore().of(self.key))
-
-
-class AsksForRanks(Board):
+class AsksForRanks(OneStore):
     """Layout b: the board asks the store itself. So it repeats two rules of the record queue."""
-
-    pocket_kind = NoRanksPocket
 
     def _publish_record(self, pocket: Pocket, key: str, rank: int) -> Published:
         if key not in pocket.records.records:
-            last = self.ranks.of(pocket.key).last_rank(key)
+            last = self.ranks[pocket.key].get(key)
             if last is not None and rank == last:
                 raise Refused("equal_rank")
             if last is not None and rank < last:
@@ -87,7 +66,33 @@ class AsksForRanks(Board):
         pocket = self.pockets[lease.pocket_key]
         held = pocket.records.held()
         fate = super()._end_lease(lease, lapsed=lapsed)
+        pocket.records.ranks.clear()  # so that only the board remembers
         for key, version in held.items():  # the answer does not say which acked keys left
             if key not in pocket.records.records:
-                self.ranks.of(pocket.key).remember(key, version.rank)
+                self.ranks[pocket.key][key] = version.rank
         return fate
+
+
+class LendsRanks(OneStore):
+    """Layout c: the board lends a pocket its own ranks for each publish and each hold end."""
+
+    def _new_pocket(self, key: str, position: int) -> Pocket:
+        pocket = super()._new_pocket(key, position)
+        pocket.records.ranks = None  # so a call that is lent nothing fails
+        return pocket
+
+    @contextmanager
+    def _lent(self, pocket: Pocket) -> Iterator[None]:
+        pocket.records.ranks = self.ranks[pocket.key]
+        try:
+            yield
+        finally:
+            pocket.records.ranks = None
+
+    def _publish_record(self, pocket: Pocket, key: str, rank: int) -> Published:
+        with self._lent(pocket):
+            return super()._publish_record(pocket, key, rank)
+
+    def _end_lease(self, lease: Lease, *, lapsed: bool) -> str:
+        with self._lent(self.pockets[lease.pocket_key]):
+            return super()._end_lease(lease, lapsed=lapsed)
