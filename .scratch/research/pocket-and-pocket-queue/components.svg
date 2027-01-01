@@ -58,9 +58,10 @@ text.accent { fill: var(--accent); }
 <text x="284" y="236" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Record queue</text>
 <text x="284" y="258" font-size="13" text-anchor="start" dominant-baseline="middle">queued records</text>
 <text x="284" y="277" font-size="13" text-anchor="start" dominant-baseline="middle">held records</text>
-<path d="M262 246 L194 246" class="edge dash"/>
-<polygon points="194.0,246.0 202.0,241.5 202.0,250.5" class="head"/>
-<text x="228" y="234" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted">positions</text>
+<path d="M194 246 L228 246 L228 174 L262 174" class="edge dash"/>
+<polygon points="262.0,174.0 254.0,178.5 254.0,169.5" class="head"/>
+<text x="228" y="262" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted">reads</text>
+<text x="228" y="278" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted">positions</text>
 <path d="M194 346 L262 346" class="edge accent"/>
 <text x="228" y="334" font-size="12" text-anchor="middle" dominant-baseline="middle" class="accent">lent by</text>
 <text x="228" y="360" font-size="12" text-anchor="middle" dominant-baseline="middle" class="accent">the board</text>

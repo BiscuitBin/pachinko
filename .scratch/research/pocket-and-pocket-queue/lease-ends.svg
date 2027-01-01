@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 508" width="420" height="508" role="img" aria-labelledby="title desc">
 <title id="title">Each end of a lease, and what the pocket is asked to do</title>
-<desc id="desc">The pocket stands at position 4, and the next free number is 9. Five cases. Released with records left: the board says move to 9, and the pocket is queued at 9. Released with none left: the board says move to 9, the pocket is idle, and 9 is not used. Lapsed below the limit with records left: keep, and it is queued at 4. Lapsed below the limit with none left: keep, and it is idle. Lapsed at the limit: park, and it is parked, with or without records. One outcome has two parts. The pocket&#x27;s part is its records, the versions it sheds, the remembered ranks and its place. The board&#x27;s part is the lease, the count of expiries, the counter, the discards and the dead letters.</desc>
+<desc id="desc">The pocket stands at position 4, and the next free number is 9. Five cases. Released with records left: the board says move to 9, and the pocket is queued at 9. Released with none left: the board says move to 9, the pocket is idle, and 9 is not used. Lapsed below the limit with records left: keep, and it is queued at 4. Lapsed below the limit with none left: keep, and it is idle. Lapsed at the limit: park, and it is parked, with or without records. One outcome has two parts. The pocket&#x27;s part is its records, the versions it sheds, the remembered ranks and its place. The board&#x27;s part is the lease, the count of expiries, the counter, the pocket queue, the discards and the dead letters.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -85,6 +85,6 @@ text.accent { fill: var(--accent); }
 <text x="22" y="479" font-size="13" text-anchor="start" dominant-baseline="middle">its place</text>
 <text x="228" y="424" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">The board</text>
 <text x="228" y="445" font-size="13" text-anchor="start" dominant-baseline="middle">the lease, its expiry count,</text>
-<text x="228" y="462" font-size="13" text-anchor="start" dominant-baseline="middle">the counter, discards and</text>
-<text x="228" y="479" font-size="13" text-anchor="start" dominant-baseline="middle">dead letters</text>
+<text x="228" y="462" font-size="13" text-anchor="start" dominant-baseline="middle">the counter, pocket queue,</text>
+<text x="228" y="479" font-size="13" text-anchor="start" dominant-baseline="middle">discards, dead letters</text>
 </svg>

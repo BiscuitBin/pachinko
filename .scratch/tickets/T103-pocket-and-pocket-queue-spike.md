@@ -414,8 +414,8 @@ The report is `.scratch/research/pocket-and-pocket-queue/README.md`. It names th
 `fa97847`. In this ticket, "Queue" for the layer above the pockets is the name from before the
 rulings. It is called `Board` now.
 
-- **Baseline:** `just check` at `50fb6b3`, before any edit, in both worktrees: "All checks passed and
-  the worktree is unchanged."
+- **Baseline:** `just check` at `50fb6b3`, before any edit, in both worktrees: exit 0 each time, "All
+  checks passed and the worktree is unchanged."
 - **Changes to this ticket:** the maintainer asked on 2027-01-01 for `just` recipes in place of the two
   direct commands, so steps 2 and 3, the acceptance criteria, the verification and `Files touched` name
   them. Scenario 5 no longer says "or stored", because an idle pocket has no stored record.
@@ -431,20 +431,20 @@ report has it.
 | 2. Instead of `leased` | Worked out: `held`, `queued` or `idle`. Only `parked` is stored |
 | 3. Lease end | One call: keep, move or park. The pocket answers queued, idle or parked |
 | 3b. Last lease id | With the lease facility |
-| 4. Skipping | Only claimable pockets are in the pocket queue. A test compares the index with the pockets |
+| 4. Skipping | Only claimable pockets are in the pocket queue. The position on the pocket is the truth, and a test compares the index with it |
 | 5. Seeing a parked pocket | Not ruled: open on their wish until an answer is needed |
 | 6. New pocket first | There is room. Only recorded |
 | 7. The trait | None until there is a second store. Decision 0019 is to be amended |
 | 8. The name | `Board` |
-| 9. Remembered ranks | One store for the deployment, lent for each call, with a count of keys for each pocket, and it never calls a pocket. Decision 0041 is to be amended |
+| 9. Remembered ranks | One store for the deployment, lent through the pocket to the record queue, for each publish and each hold end. It counts keys for each pocket, and never calls a pocket. Decision 0041 is to be amended |
 
 Deleting a pocket stays open on purpose, and the report proposes nothing.
 
 ### Choices of the team, not the maintainer's
 
 - The deliberate break is made in a copy of the commit, not in the worktree.
-- Each Rust layout that compiles also runs scenario 10 on record queues. The ticket asks only what
-  compiles.
+- Each Rust layout that compiles also runs the rank part of scenario 10 on record queues. The ticket
+  asks only what compiles.
 - In the drafts, marked as "proposed": reviving a pocket is a call of its own, the board hands a new
   pocket its empty record queue, the end of a hold has two named answers, and asking for the next pocket
   changes nothing.
@@ -489,9 +489,9 @@ Neon high (breakage). The author and the triage were Claude Opus 5.6 in Claude C
 | --- | --- | --- | --- |
 | 1. Sketch and Rust check, before the stop | `0ad986a` | `ai_tmp/review/T103-1/verdicts.md` | 12 findings, one of them found by both. All valid, two in part, and one as an option rather than a fault. Fixed in `a04962d` |
 | 2, part 1. The two drafts | `62bd953` | `ai_tmp/review/T103-2/verdicts-drafts.md` | 15 findings, with three overlaps between the two reviewers. All valid, some in part. Fixed in `fa97847` |
-| 2, part 2. This report | Pending | Pending | Pending |
+| 2, part 2. This report | `160a680` | `ai_tmp/review/T103-2/verdicts-report.md` | 14 findings, two of them found by both. All valid, two in part. Fixed; the commit is named under "Verification on this branch" |
 
-High-severity findings were valid in both, and no second round was run. Instead, after checkpoint 1 the
+High-severity findings were valid each time, and no second round was run. Instead, after checkpoint 1 the
 triage agent ran the reviewers' own failing cases on the fix commit. After part 1 of checkpoint 2 it read
 each fix and ran `just check`.
 
@@ -503,6 +503,27 @@ each fix and ran `just check`.
   than the record queue does (D2, DB1). A new pocket's record queue must remember no rank, and a move needs
   a position (DB2, DB3). Who checks a pocket key (D4), and gaps in the table of states, the wording and
   the list of changes (D3, D5 to D9, DB4 to DB6).
+- **Checkpoint 2, part 2, valid:** the report gave Iggy as stronger support for ruling 9 than it is, and
+  misplaced a remark about Redis (R1, RB1). It left out the specification check and split tickets 1 and 2
+  badly (RB2). What the tests of a panic show was said too widely, and no way was open to place a pocket
+  before the drop (R2, RB3). Claims about scenario 10, the pocket order, Kafka and Valkey were too wide
+  (R3, R4, R7, R8). The wording of two rulings, these notes, and labels in three drawings were corrected
+  (R5, R6, RB4 to RB6).
+
+Parts of findings that were not accepted:
+
+| Finding | Part not accepted | Why |
+| --- | --- | --- |
+| Checkpoint 1, B2 | That layout b "breaks" when its store is overruled | It needs a rule that forgets ranks, and there is none |
+| Checkpoint 1, B4 | That a stored view is open to us | A stored shared view still makes the owner not `Send` |
+| Checkpoint 1, B5 | That a lease end with a position is a fault | No wrong result was shown. It was tried as an option |
+| Drafts, DB2 | A second guard on the position | The sequences shown break two promises of the board, so a guard would check a promise twice |
+| Drafts, DB3 | Refusing a position that is given with keep or park | It is harmless, and the draft says that it is not used |
+| Drafts, DB4 | That the answer of `record-queue` does not tell whether an arrival was used, and one answer type for each call | It can be worked out, and the draft now says how. The two named answers are marked as proposed |
+| Drafts, DB5 | An argument for the lent ranks in each rule, and a policy that changes on reading | The form follows `record-queue.allium`, and the policy is a guess about later work |
+| Drafts, DB6 | A list of the calls that enter and leave the index | It would repeat the table of states |
+| Report, RB1 | That Iggy's version with borrows for memory only worked | The same page says that it failed too |
+| Report, RB5 | An arrow head on the line for the lent ranks | It would look like a call by the store |
 
 ### Handed back
 
@@ -510,4 +531,5 @@ each fix and ran `just check`.
   `prototype/pocket-and-pocket-queue` to be pushed, with the maintainer's yes.
 - Four open questions: seeing a parked pocket, deleting a pocket, one call for a publish that places its
   pocket, and a call that does not fit a pocket's state.
-- Not run: speed at 100,000 pockets, a failure half way through a lease end, and a pocket in Rust.
+- Not run: speed at 100,000 pockets, a whole lease end of the board that fails half way, and a pocket in
+  Rust.
