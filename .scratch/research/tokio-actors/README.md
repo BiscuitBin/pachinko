@@ -48,7 +48,7 @@ depending on which part of Gleam OTP matters most:
   deterministic simulation, and production canary runs in Ethrex/Ethlambda, and explicitly tracks
   `gleam_otp` 1.3 gaps on its roadmap — though dynamic supervisors (v0.10) and bounded mailboxes
   (v0.11) remain on its roadmap.
-- **Best lightweight / zero-framework path:** **Hand-rolled Tokio actors** (`mpsc` + `oneshot` +
+- **Lightweight / zero-framework option:** **Hand-rolled Tokio actors** (`mpsc` + `oneshot` +
   `biased` `tokio::select!`) paired with **`tokio-graceful-shutdown` v0.20.0** (for shutdown
   trees) or **`task-supervisor` v0.6.0** / **`taskforeman`** (for restart loops with backoff and
   live channel reuse) *(read in docs)*.
@@ -305,7 +305,7 @@ system with strong observability (message dumping, tracing, metrics, live config
   Actoromicon notes hard-coded shutdown timeouts (30 s / 15 s) and automatic termination at 90%
   RSS on Unix *(read in docs)*.
 
-### 3.7 `actix` (v0.13.6, MIT OR Apache-2.0) — why to skip for new projects
+### 3.7 `actix` (v0.13.6, MIT OR Apache-2.0) — soft-deprecated single-threaded contrast
 
 `actix` runs actors on `actix-rt` (one single-threaded Tokio `LocalSet` per `Arbiter` thread)
 rather than a shared multi-threaded Tokio executor. Its `Supervisor` only calls `restarting` on
