@@ -75,4 +75,4 @@ def test_a_rank_memory_that_is_no_member_is_a_type_error(rank_memory: Any) -> No
 
 def test_rank_memory_is_keyword_only() -> None:
     with pytest.raises(TypeError):
-        rq.RecordQueue(None, rq.RankMemory.EVERY_KEY)  # type: ignore
+        rq.RecordQueue(rq.RankMemory.EVERY_KEY)  # type: ignore
