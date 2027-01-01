@@ -54,8 +54,9 @@ impl RankMemory for RememberEveryKey {
     }
 
     fn remember(&mut self, key: &str, rank: i64) {
-        // `None` is below every rank.
-        if self.last_rank(key) < Some(rank) {
+        if let Some(remembered) = self.0.get_mut(key) {
+            *remembered = rank.max(*remembered);
+        } else {
             self.0.insert(key.to_owned(), rank);
         }
     }
