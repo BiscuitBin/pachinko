@@ -14,7 +14,7 @@ means the pages read were silent, not proof of absence.
 
 No single Rust crate replicates every part of Gleam's `gleam_otp` model on Tokio, because Rust
 and Tokio differ from the BEAM at the runtime layer (shared heap, cooperative cancellation, and
-bounded channels). Instead, the late-2026 Tokio ecosystem splits into four clear approaches
+bounded channels). Instead, the late-2026 Tokio ecosystem splits into five clear approaches
 depending on which part of Gleam OTP matters most:
 
 - **Closest to Gleam's pure state-machine actor style and explicit `ReplyTo`:** **`tellus`
@@ -526,15 +526,20 @@ flowchart LR
 ### Compile-time bidirectional protocols (session-type crates)
 
 Session types encode multi-step bidirectional conversations (for example,
-`Send<Auth> -> Recv<Challenge> -> Branch<Ok, Err>`) in Rust's affine type system so protocol
-mismatches and deadlocks become compile errors:
+`Send<Auth> -> Recv<Challenge> -> Branch<Ok, Err>`) in Rust's affine type system so protocol-step
+mismatches become compile errors. Deadlock freedom is **not** automatic across every
+session-type crate: Rust's affine types still permit dropping a channel early, and proving
+deadlock freedom depends on the underlying theory and verification step (such as multiparty
+global projection and subtyping in `rumpsteak-aura`, or linear-logic typing discipline in
+`ferrite-session`):
 
 - **`rumpsteak-aura` v0.9.x** *(updated Jan 2026, read in docs)*: The most actively maintained
-  Rust session-type toolchain. Supports async multiparty session types (MPST), asynchronous
-  message reordering, a `choreography!` DSL with automatic projection, pluggable
-  Tokio/Sink+Stream transports, WASM, and a Lean 4 formal-verification bridge.
+  Rust session-type toolchain. Supports async multiparty session types (MPST) with global
+  projection and asynchronous message reordering to verify deadlock freedom, a `choreography!`
+  DSL, pluggable Tokio/Sink+Stream transports, WASM, and a Lean 4 formal-verification bridge.
 - **`dialectic`** (`dialectic-tokio-mpsc`) *(read in docs)*: Ergonomic two-party async session
-  types over Tokio `mpsc` and `tokio-serde`, but dormant since 2021.
+  types over Tokio `mpsc` and `tokio-serde` (checks binary channel duality rather than
+  multiparty global deadlock freedom), but dormant since 2021.
 - **`ferrite-session`** *(read in docs)*: Academic linear-logic session-type embedding; high
   type-level complexity.
 
@@ -641,22 +646,22 @@ All documentation and source pages below were read on **2026-12-31**:
 
 | Project | Version / pin checked | Licence | Primary sources read |
 | --- | --- | --- | --- |
-| `gleam_otp` | `v1.3.0` | Apache-2.0 | `gleam-otp.hexdocs.pm` (`actor`, `static_supervisor`, `factory_supervisor`, `supervision`) |
-| `gleam_erlang` | `v1.3.0` | Apache-2.0 | `gleam-erlang.hexdocs.pm` (`gleam/erlang/process`) |
-| `ractor` | `v0.16.7` (docs.rs) / `v0.16.6` (crates.io) | MIT | `docs.rs/ractor/latest`, `github.com/slawlor/ractor` |
-| `kameo` | `v0.22.2` (2026-07-18) | MIT OR Apache-2.0 | `docs.rs/kameo/latest`, `github.com/tqwewe/kameo`, issue `#393` |
-| `tellus` | `v0.6.0` (commit `a4a8b84`) | Apache-2.0 | `tellus.rs/docs/explanation/*`, `github.com/hseeberger/tellus/blob/main/docs/actors.md`, `docs.rs/tellus/latest` |
-| `beamless` (ex `tokio-actors`) | `v0.18.0` (2026-12-09, commit `f498935`) | MIT OR Apache-2.0 | `github.com/uwejan/tokio-actors` (`uwejan/beamless`), `docs.rs/tokio-actors`, `docs.rs/beamless/latest` |
-| `spawned-concurrency` | `v0.9.2` (roadmap updated 2026-12) | MIT | `github.com/lambdaclass/spawned/blob/main/ROADMAP.md`, `docs.rs/spawned-concurrency` |
-| `elfo` | `v0.2.0-alpha.21` (2026-03-27) | MIT | `actoromicon.rs` (`ch02-00`, `ch02-01`, `ch02-03`, `ch03-03`), `github.com/elfo-rs/elfo` |
-| `actix` | `v0.13.6` | MIT OR Apache-2.0 | `github.com/actix/actix-extras/discussions/535`, `github.com/actix/actix/issues/285` |
-| `tokio-graceful-shutdown` | `v0.20.0` (2026-10-07) | MIT OR Apache-2.0 | `docs.rs/tokio-graceful-shutdown` |
-| `task-supervisor` | `v0.6.0` | MIT | `docs.rs/task-supervisor` |
-| `taskforeman` | Published 2026-08-25 (early dev) | Not found | `crates.io/crates/taskforeman` |
-| `taskvisor` | `v0.9.0` (commit `04e3975`) | Apache-2.0 | `github.com/soltiHQ/taskvisor` |
-| `supertrees` / `rust-tokio-supervisor` / `tokio-task-supervisor` | `0.1.2` / `0.1.4` / `0.1.1` | — | `docs.rs/supertrees`, `docs.rs/rust-tokio-supervisor`, `docs.rs/tokio-task-supervisor` |
-| `rumpsteak-aura` / `dialectic` / `ferrite` | `^0.9.1` (2026-01-17) / `2021` / academic | — | `crates.io/crates/rumpsteak-aura`, `crates.io/crates/dialectic`, ECOOP/PPoPP papers |
-| Alice Ryhl, *Actors with Tokio* | 2021-02-13 (plus Rafael Bachmann follow-up, 2025-02-19) | — | `ryhl.io/blog/actors-with-tokio/`, `barafael.github.io/posts/more-actors-with-tokio/` |
+| `gleam_otp` | `v1.3.0` | Apache-2.0 | [`actor`](https://gleam-otp.hexdocs.pm/gleam/otp/actor.html), [`static_supervisor`](https://gleam-otp.hexdocs.pm/gleam/otp/static_supervisor.html), [`factory_supervisor`](https://gleam-otp.hexdocs.pm/gleam/otp/factory_supervisor.html), [`supervision`](https://gleam-otp.hexdocs.pm/gleam/otp/supervision.html) |
+| `gleam_erlang` | `v1.3.0` | Apache-2.0 | [`gleam/erlang/process`](https://gleam-erlang.hexdocs.pm/gleam/erlang/process.html) |
+| `ractor` | `v0.16.7` (docs.rs) / `v0.16.6` (crates.io) | MIT | [`docs.rs/ractor` (0.16.7)](https://docs.rs/ractor/0.16.7/ractor/), [`ractor::rpc`](https://docs.rs/ractor/latest/ractor/rpc/index.html), [`ractor::factory`](https://docs.rs/ractor/latest/ractor/factory/index.html), [`ractor::registry`](https://docs.rs/ractor/latest/ractor/registry/index.html), [`slawlor/ractor`](https://github.com/slawlor/ractor) |
+| `kameo` | `v0.22.2` (2026-07-18) | MIT OR Apache-2.0 | [`docs.rs/kameo` (0.22.2)](https://docs.rs/kameo/0.22.2/kameo/), [`Actor` trait](https://docs.rs/kameo/latest/kameo/actor/trait.Actor.html), [`tqwewe/kameo`](https://github.com/tqwewe/kameo), [issue #393](https://github.com/tqwewe/kameo/issues/393) |
+| `tellus` | `v0.6.0` (commit `a4a8b84`) | Apache-2.0 | [comparison](https://tellus.rs/docs/explanation/comparison/), [death-watch ordering](https://tellus.rs/docs/explanation/death-watch-ordering/), [synchronous handlers](https://tellus.rs/docs/explanation/synchronous-handlers/), [`docs/actors.md` at `a4a8b84`](https://github.com/tellus-rs/tellus/blob/a4a8b84/docs/actors.md), [`docs.rs/tellus` (0.6.0)](https://docs.rs/tellus/0.6.0/tellus/) |
+| `beamless` (ex `tokio-actors`) | `v0.18.0` (2026-12-09, commit `f498935`) | MIT OR Apache-2.0 | [`uwejan/beamless` at `f498935`](https://github.com/uwejan/beamless/tree/f498935), [`docs.rs/tokio-actors`](https://docs.rs/tokio-actors), [`beamless::event`](https://docs.rs/beamless/latest/beamless/event/index.html) |
+| `spawned-concurrency` | `v0.9.2` (commit `8cbd87a`, 2026-12-14) | MIT | [`ROADMAP.md` at `8cbd87a`](https://github.com/lambdaclass/spawned/blob/8cbd87a/ROADMAP.md), [`docs.rs/spawned-concurrency`](https://docs.rs/spawned-concurrency), [LambdaClass announcement](https://blog.lambdaclass.com/introducing-spawned-erlang-style-actors-for-rust/) |
+| `elfo` | `v0.2.0-alpha.21` (2026-03-27) | MIT | Actoromicon: [Actors](https://actoromicon.rs/ch02-00-actors.html), [Lifecycle](https://actoromicon.rs/ch02-01-actor-lifecycle.html), [Sources](https://actoromicon.rs/ch02-03-sources.html), [Supervision](https://actoromicon.rs/ch03-03-supervision.html); [`elfo-rs/elfo`](https://github.com/elfo-rs/elfo) |
+| `actix` | `v0.13.6` | MIT OR Apache-2.0 | [`actix-extras` discussion #535](https://github.com/actix/actix-extras/discussions/535), [`actix` issue #285](https://github.com/actix/actix/issues/285) |
+| `tokio-graceful-shutdown` | `v0.20.0` (2026-10-07) | MIT OR Apache-2.0 | [`docs.rs/tokio-graceful-shutdown`](https://docs.rs/tokio-graceful-shutdown) |
+| `task-supervisor` | `v0.6.0` | MIT | [`docs.rs/task-supervisor`](https://docs.rs/task-supervisor) |
+| `taskforeman` | Published 2026-08-25 (early dev) | Not found | [`crates.io/crates/taskforeman`](https://crates.io/crates/taskforeman) |
+| `taskvisor` | `v0.9.0` (commit `04e3975`) | Apache-2.0 | [`soltiHQ/taskvisor` at `04e3975`](https://github.com/soltiHQ/taskvisor/tree/04e3975) |
+| `supertrees` / `rust-tokio-supervisor` / `tokio-task-supervisor` | `0.1.2` / `0.1.4` / `0.1.1` | — | [`docs.rs/supertrees`](https://docs.rs/supertrees), [`docs.rs/rust-tokio-supervisor`](https://docs.rs/rust-tokio-supervisor), [`docs.rs/tokio-task-supervisor`](https://docs.rs/tokio-task-supervisor) |
+| `rumpsteak-aura` / `dialectic` / `ferrite` | `^0.9.1` (2026-01-17) / `2021` / academic | — | [`crates.io/crates/rumpsteak-aura`](https://crates.io/crates/rumpsteak-aura), [`crates.io/crates/dialectic`](https://crates.io/crates/dialectic), [Rumpsteak PPoPP '22 paper](https://plsyssec.github.io/cse291k-fall24/papers/session_types.pdf), [Ferrite arXiv paper](https://arxiv.org/pdf/2009.13619) |
+| Alice Ryhl, *Actors with Tokio* | 2021-02-13 (plus Rafael Bachmann follow-up, 2025-02-19) | — | [Actors with Tokio](https://ryhl.io/blog/actors-with-tokio/), [More Actors with Tokio](https://barafael.github.io/posts/more-actors-with-tokio/) |
 
 ### Survey limits
 
