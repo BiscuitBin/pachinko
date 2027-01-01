@@ -386,6 +386,11 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
       both low. Valid: these notes did not say which sets were timed. Turned down: moving the key
       instead of cloning it, for an acked record with a newer version. That saved about 10% in such
       sets, for 5 more lines and a less plain order of steps.
+  - Its other comment there, marked medium, was on a `HeldRecord` that a caller builds by hand. It can
+    show a made-up rank and payload, and its `ack` marks the real record of that key. The builder
+    reproduced it. Partly valid, and low: the caller has to pass in the held set, and the record can
+    do no more than `held.ack(key)` and `held.nack(key)`. The maintainer ruled on 2026-12-31: "Say
+    nothing." So there is no guard and no sentence in the docs, for `HeldRecord` or for `HeldSet`.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
