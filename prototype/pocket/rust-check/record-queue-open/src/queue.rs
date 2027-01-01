@@ -501,34 +501,24 @@ impl<P, N> RecordQueue<P, N> {
     /// # Ok::<(), Refusal>(())
     /// ```
     pub fn end(&mut self, held_set: &HeldSet) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
-        let (shed, left) = self.end_and_report(held_set)?;
-        for (key, rank) in left {
-            self.rank_memory.remember(&key, rank);
-        }
-        Ok(shed)
+        self.end_into(None, held_set)
     }
 
     /// As `end`, remembering in `ranks` and not in the queue's own memory.
     pub fn end_with(
         &mut self,
-        ranks: &mut impl LentRanks,
+        ranks: &mut dyn LentRanks,
         held_set: &HeldSet,
     ) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
-        let (shed, left) = self.end_and_report(held_set)?;
-        for (key, rank) in left {
-            ranks.remember(&key, rank);
-        }
-        Ok(shed)
+        self.end_into(Some(ranks), held_set)
     }
 
-    /// Ends the set, and also returns each key that left, with its rank.
-    #[expect(clippy::type_complexity, reason = "a prototype")]
-    fn end_and_report(
+    fn end_into(
         &mut self,
+        mut lent: Option<&mut dyn LentRanks>,
         held_set: &HeldSet,
-    ) -> Result<(Vec<ShedVersion<P, N>>, Vec<(String, i64)>), Refusal> {
+    ) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
         self.check_open(held_set)?;
-        let mut left = Vec::new();
         self.open = false;
         self.generation += 1;
         let mut shed = Vec::new();
@@ -558,7 +548,11 @@ impl<P, N> RecordQueue<P, N> {
                 };
                 self.records.insert(key.clone(), newer);
             } else {
-                left.push((key.clone(), record.version.rank));
+                let rank = record.version.rank;
+                match &mut lent {
+                    Some(ranks) => ranks.remember(&key, rank),
+                    None => self.rank_memory.remember(&key, rank),
+                }
             }
             let version = record.version;
             if let Some(reason) = reason {
@@ -575,7 +569,7 @@ impl<P, N> RecordQueue<P, N> {
         }
         // Before `shed` moves out, because a panic would leak it after that.
         drop(consumed);
-        Ok((shed, left))
+        Ok(shed)
     }
 
     /// Takes out each held record whose held version leaves at the end of its set, in order.

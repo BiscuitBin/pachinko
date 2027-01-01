@@ -30,6 +30,7 @@ mod layout_a;
 mod layout_b;
 mod layout_c_lent;
 mod layout_c_stored;
+mod panicking_drop;
 mod question_7;
 mod store;
 

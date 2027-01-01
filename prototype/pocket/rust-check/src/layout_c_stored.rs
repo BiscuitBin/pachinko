@@ -98,7 +98,7 @@ mod borrowed {
         }
 
         fn boxed_clone(&self) -> Box<dyn RankMemory> {
-            unimplemented!("a second view of the store cannot exist beside this one")
+            unimplemented!("an owned copy of these ranks could do, a second view could not")
         }
     }
 
