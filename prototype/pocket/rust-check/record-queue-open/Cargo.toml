@@ -1,0 +1,6 @@
+[package]
+name = "record-queue-open"
+version = "0.0.0"
+description = "PROTOTYPE, throwaway. A copy of crates/record-queue, to change for the pocket check."
+edition = "2024"
+publish = false
