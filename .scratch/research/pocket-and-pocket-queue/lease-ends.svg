@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 508" width="420" height="508" role="img" aria-labelledby="title desc">
+<title id="title">Each end of a lease, and what the pocket is asked to do</title>
+<desc id="desc">The pocket stands at position 4, and the next free number is 9. Five cases. Released with records left: the board says move to 9, and the pocket is queued at 9. Released with none left: the board says move to 9, the pocket is idle, and 9 is not used. Lapsed below the limit with records left: keep, and it is queued at 4. Lapsed below the limit with none left: keep, and it is idle. Lapsed at the limit: park, and it is parked, with or without records. One outcome has two parts. The pocket&#x27;s part is its records, the versions it sheds, the remembered ranks and its place. The board&#x27;s part is the lease, the count of expiries, the counter, the discards and the dead letters.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+.box.strong { stroke: var(--fg); }
+text.accent { fill: var(--accent); }
+.dot { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+.dot.full { fill: var(--fg); }
+</style>
+<rect width="420" height="508" rx="8" class="bg"/>
+<text x="10" y="18" font-size="13" text-anchor="start" dominant-baseline="middle">The pocket stands at 4. The next free number is 9.</text>
+<text x="10" y="46" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted">the lease ends</text>
+<text x="190" y="46" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted">board says</text>
+<text x="300" y="46" font-size="12" text-anchor="start" dominant-baseline="middle" class="muted">pocket answers</text>
+<path d="M10 60 L410 60" class="lane"/>
+<text x="10" y="82" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Released</text>
+<text x="10" y="102" font-size="13" text-anchor="start" dominant-baseline="middle">records left</text>
+<rect x="190" y="74" width="82" height="34" rx="6" class="box plain"/>
+<text x="231" y="92" font-size="13" text-anchor="middle" dominant-baseline="middle">move to 9</text>
+<path d="M272 91 L300 91" class="edge accent"/>
+<polygon points="300.0,91.0 292.0,95.5 292.0,86.5" class="head accent"/>
+<rect x="300" y="67" width="110" height="48" rx="6" class="box info"/>
+<text x="355" y="82" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">queued</text>
+<text x="355" y="101" font-size="12" text-anchor="middle" dominant-baseline="middle">at 9, the back</text>
+<path d="M10 122 L410 122" class="lane"/>
+<text x="10" y="144" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Released</text>
+<text x="10" y="164" font-size="13" text-anchor="start" dominant-baseline="middle">no records left</text>
+<rect x="190" y="136" width="82" height="34" rx="6" class="box plain"/>
+<text x="231" y="154" font-size="13" text-anchor="middle" dominant-baseline="middle">move to 9</text>
+<path d="M272 153 L300 153" class="edge accent"/>
+<polygon points="300.0,153.0 292.0,157.5 292.0,148.5" class="head accent"/>
+<rect x="300" y="129" width="110" height="48" rx="6" class="box none"/>
+<text x="355" y="144" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">idle</text>
+<text x="355" y="163" font-size="12" text-anchor="middle" dominant-baseline="middle">9 is not used</text>
+<path d="M10 184 L410 184" class="lane"/>
+<text x="10" y="206" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Lapsed, below the limit</text>
+<text x="10" y="226" font-size="13" text-anchor="start" dominant-baseline="middle">records left</text>
+<rect x="190" y="198" width="82" height="34" rx="6" class="box plain"/>
+<text x="231" y="216" font-size="13" text-anchor="middle" dominant-baseline="middle">keep</text>
+<path d="M272 215 L300 215" class="edge accent"/>
+<polygon points="300.0,215.0 292.0,219.5 292.0,210.5" class="head accent"/>
+<rect x="300" y="191" width="110" height="48" rx="6" class="box info"/>
+<text x="355" y="206" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">queued</text>
+<text x="355" y="225" font-size="12" text-anchor="middle" dominant-baseline="middle">at 4, as before</text>
+<path d="M10 246 L410 246" class="lane"/>
+<text x="10" y="268" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Lapsed, below the limit</text>
+<text x="10" y="288" font-size="13" text-anchor="start" dominant-baseline="middle">no records left</text>
+<rect x="190" y="260" width="82" height="34" rx="6" class="box plain"/>
+<text x="231" y="278" font-size="13" text-anchor="middle" dominant-baseline="middle">keep</text>
+<path d="M272 277 L300 277" class="edge accent"/>
+<polygon points="300.0,277.0 292.0,281.5 292.0,272.5" class="head accent"/>
+<rect x="300" y="253" width="110" height="48" rx="6" class="box none"/>
+<text x="355" y="278" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">idle</text>
+<path d="M10 308 L410 308" class="lane"/>
+<text x="10" y="330" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Lapsed, at the limit</text>
+<text x="10" y="350" font-size="13" text-anchor="start" dominant-baseline="middle">records left or not</text>
+<rect x="190" y="322" width="82" height="34" rx="6" class="box plain"/>
+<text x="231" y="340" font-size="13" text-anchor="middle" dominant-baseline="middle">park</text>
+<path d="M272 339 L300 339" class="edge accent"/>
+<polygon points="300.0,339.0 292.0,343.5 292.0,334.5" class="head accent"/>
+<rect x="300" y="315" width="110" height="48" rx="6" class="box warn"/>
+<text x="355" y="340" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">parked</text>
+<text x="10" y="390" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">One outcome, in two parts</text>
+<rect x="10" y="406" width="194" height="92" rx="6" class="box ok"/>
+<rect x="216" y="406" width="194" height="92" rx="6" class="box info"/>
+<text x="22" y="424" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">The pocket</text>
+<text x="22" y="445" font-size="13" text-anchor="start" dominant-baseline="middle">records, shed versions,</text>
+<text x="22" y="462" font-size="13" text-anchor="start" dominant-baseline="middle">remembered ranks,</text>
+<text x="22" y="479" font-size="13" text-anchor="start" dominant-baseline="middle">its place</text>
+<text x="228" y="424" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">The board</text>
+<text x="228" y="445" font-size="13" text-anchor="start" dominant-baseline="middle">the lease, its expiry count,</text>
+<text x="228" y="462" font-size="13" text-anchor="start" dominant-baseline="middle">the counter, discards and</text>
+<text x="228" y="479" font-size="13" text-anchor="start" dominant-baseline="middle">dead letters</text>
+</svg>

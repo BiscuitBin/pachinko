@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 446" width="420" height="446" role="img" aria-labelledby="title desc">
+<title id="title">The parts and who calls whom</title>
+<desc id="desc">The board is on top. It keeps the one counter for pockets and records, the latest time, and the two shed queues. When a consumer claims a pocket, it calls the other parts in three steps. First it checks the leases, which keep the lease ids and the count of expiries in a row. Second it asks the pocket queue which pocket is next. Third it calls the pocket. The store of remembered ranks is one for all pockets. The pocket&#x27;s own part of it is lent by the board for one call, and the store itself never calls a pocket. The pocket has a key, a position and a stored parked flag, and contains a record queue with queued and held records. The pocket queue reads the positions on the pockets. No part calls the board, and the pocket knows no lease, no consumer and no clock.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+.box.strong { stroke: var(--fg); }
+text.accent { fill: var(--accent); }
+.dot { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+.dot.full { fill: var(--fg); }
+</style>
+<rect width="420" height="446" rx="8" class="bg"/>
+<rect x="10" y="10" width="400" height="76" rx="8" class="box info strong"/>
+<text x="24" y="30" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600">Board</text>
+<text x="24" y="51" font-size="13" text-anchor="start" dominant-baseline="middle">one counter, for pockets and records</text>
+<text x="24" y="70" font-size="13" text-anchor="start" dominant-baseline="middle">latest time, discard queue, dead-letter queue</text>
+<path d="M24 86 L24 346" class="edge"/>
+<rect x="48" y="112" width="146" height="80" rx="6" class="box plain"/>
+<path d="M24 152 L48 152" class="edge"/>
+<polygon points="48.0,152.0 40.0,156.5 40.0,147.5" class="head"/>
+<text x="58" y="131" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">1. Leases</text>
+<text x="58" y="153" font-size="13" text-anchor="start" dominant-baseline="middle">lease ids</text>
+<text x="58" y="171" font-size="13" text-anchor="start" dominant-baseline="middle">expiries in a row</text>
+<rect x="48" y="206" width="146" height="80" rx="6" class="box plain"/>
+<path d="M24 246 L48 246" class="edge"/>
+<polygon points="48.0,246.0 40.0,250.5 40.0,241.5" class="head"/>
+<text x="58" y="225" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">2. Pocket queue</text>
+<text x="58" y="247" font-size="13" text-anchor="start" dominant-baseline="middle">which queued</text>
+<text x="58" y="265" font-size="13" text-anchor="start" dominant-baseline="middle">pocket is next</text>
+<rect x="48" y="306" width="146" height="80" rx="6" class="box plain"/>
+<path d="M24 346 L48 346" class="edge"/>
+<polygon points="48.0,346.0 40.0,350.5 40.0,341.5" class="head"/>
+<text x="58" y="325" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Remembered ranks</text>
+<text x="58" y="347" font-size="13" text-anchor="start" dominant-baseline="middle">one store, counts</text>
+<text x="58" y="365" font-size="13" text-anchor="start" dominant-baseline="middle">keys per pocket</text>
+<path d="M336 86 L336 112" class="edge"/>
+<polygon points="336.0,112.0 331.5,104.0 340.5,104.0" class="head"/>
+<rect x="262" y="112" width="148" height="274" rx="8" class="box ok strong"/>
+<text x="274" y="132" font-size="15" text-anchor="start" dominant-baseline="middle" font-weight="600">3. Pocket</text>
+<text x="274" y="155" font-size="13" text-anchor="start" dominant-baseline="middle">key</text>
+<text x="274" y="174" font-size="13" text-anchor="start" dominant-baseline="middle">position</text>
+<text x="274" y="193" font-size="13" text-anchor="start" dominant-baseline="middle">parked: yes or no</text>
+<rect x="274" y="216" width="124" height="84" rx="6" class="box none"/>
+<text x="284" y="236" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Record queue</text>
+<text x="284" y="258" font-size="13" text-anchor="start" dominant-baseline="middle">queued records</text>
+<text x="284" y="277" font-size="13" text-anchor="start" dominant-baseline="middle">held records</text>
+<path d="M262 246 L194 246" class="edge dash"/>
+<polygon points="194.0,246.0 202.0,241.5 202.0,250.5" class="head"/>
+<text x="228" y="234" font-size="12" text-anchor="middle" dominant-baseline="middle" class="muted">positions</text>
+<path d="M194 346 L262 346" class="edge accent"/>
+<text x="228" y="334" font-size="12" text-anchor="middle" dominant-baseline="middle" class="accent">lent by</text>
+<text x="228" y="360" font-size="12" text-anchor="middle" dominant-baseline="middle" class="accent">the board</text>
+<text x="274" y="338" font-size="13" text-anchor="start" dominant-baseline="middle">its own ranks,</text>
+<text x="274" y="355" font-size="13" text-anchor="start" dominant-baseline="middle">for one call</text>
+<text x="10" y="408" font-size="13" text-anchor="start" dominant-baseline="middle">1, 2, 3: the order when a consumer claims a pocket.</text>
+<text x="10" y="428" font-size="13" text-anchor="start" dominant-baseline="middle">The pocket knows no lease, no consumer and no clock.</text>
+</svg>

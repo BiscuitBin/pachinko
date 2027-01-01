@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 456" width="420" height="456" role="img" aria-labelledby="title desc">
+<title id="title">Which pocket is claimed next</title>
+<desc id="desc">Six pockets. A is held at position 3, B is queued at 5, C is held at 6, D is queued at 8, E is idle and F is parked, both without a position. The pocket queue holds only the queued ones, B and then D, so B is next and nothing has to be skipped. If A lapses, it keeps position 3, and the order is A, B, D. If A is released with records left instead, it moves to 12, the next free number, and the order is B, D, A.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+.box.strong { stroke: var(--fg); }
+text.accent { fill: var(--accent); }
+.dot { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+.dot.full { fill: var(--fg); }
+</style>
+<rect width="420" height="456" rx="8" class="bg"/>
+<text x="10" y="18" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">All pockets, with their position</text>
+<rect x="10" y="34" width="60" height="44" rx="6" class="box plain dash"/>
+<text x="40" y="49" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">A</text>
+<text x="40" y="66" font-size="13" text-anchor="middle" dominant-baseline="middle">3</text>
+<text x="40" y="91" font-size="13" text-anchor="middle" dominant-baseline="middle">held</text>
+<rect x="78" y="34" width="60" height="44" rx="6" class="box info"/>
+<text x="108" y="49" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">B</text>
+<text x="108" y="66" font-size="13" text-anchor="middle" dominant-baseline="middle">5</text>
+<text x="108" y="91" font-size="13" text-anchor="middle" dominant-baseline="middle">queued</text>
+<rect x="146" y="34" width="60" height="44" rx="6" class="box plain dash"/>
+<text x="176" y="49" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">C</text>
+<text x="176" y="66" font-size="13" text-anchor="middle" dominant-baseline="middle">6</text>
+<text x="176" y="91" font-size="13" text-anchor="middle" dominant-baseline="middle">held</text>
+<rect x="214" y="34" width="60" height="44" rx="6" class="box info"/>
+<text x="244" y="49" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">D</text>
+<text x="244" y="66" font-size="13" text-anchor="middle" dominant-baseline="middle">8</text>
+<text x="244" y="91" font-size="13" text-anchor="middle" dominant-baseline="middle">queued</text>
+<rect x="282" y="34" width="60" height="44" rx="6" class="box none dash"/>
+<text x="312" y="49" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">E</text>
+<text x="312" y="66" font-size="13" text-anchor="middle" dominant-baseline="middle">none</text>
+<text x="312" y="91" font-size="13" text-anchor="middle" dominant-baseline="middle">idle</text>
+<rect x="350" y="34" width="60" height="44" rx="6" class="box warn dash"/>
+<text x="380" y="49" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">F</text>
+<text x="380" y="66" font-size="13" text-anchor="middle" dominant-baseline="middle">none</text>
+<text x="380" y="91" font-size="13" text-anchor="middle" dominant-baseline="middle">parked</text>
+<path d="M108 102 L108 126 L40 126 L40 168" class="edge dash"/>
+<polygon points="40.0,168.0 35.5,160.0 44.5,160.0" class="head"/>
+<path d="M244 102 L244 140 L108 140 L108 168" class="edge dash"/>
+<polygon points="108.0,168.0 103.5,160.0 112.5,160.0" class="head"/>
+<text x="226" y="182" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">The pocket queue</text>
+<text x="226" y="201" font-size="13" text-anchor="start" dominant-baseline="middle">only the queued pockets</text>
+<rect x="10" y="168" width="60" height="44" rx="6" class="box info"/>
+<text x="40" y="183" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">B</text>
+<text x="40" y="200" font-size="13" text-anchor="middle" dominant-baseline="middle">5</text>
+<rect x="78" y="168" width="60" height="44" rx="6" class="box info"/>
+<text x="108" y="183" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">D</text>
+<text x="108" y="200" font-size="13" text-anchor="middle" dominant-baseline="middle">8</text>
+<text x="40" y="224" font-size="13" text-anchor="middle" dominant-baseline="middle" class="accent">next</text>
+<path d="M10 244 L410 244" class="lane"/>
+<text x="10" y="264" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Then the hold of A ends, and A has records left</text>
+<text x="226" y="298" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">A lapsed: keep</text>
+<text x="226" y="317" font-size="13" text-anchor="start" dominant-baseline="middle">back at its old place</text>
+<rect x="10" y="284" width="60" height="44" rx="6" class="box ok"/>
+<text x="40" y="299" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">A</text>
+<text x="40" y="316" font-size="13" text-anchor="middle" dominant-baseline="middle">3</text>
+<rect x="78" y="284" width="60" height="44" rx="6" class="box info"/>
+<text x="108" y="299" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">B</text>
+<text x="108" y="316" font-size="13" text-anchor="middle" dominant-baseline="middle">5</text>
+<rect x="146" y="284" width="60" height="44" rx="6" class="box info"/>
+<text x="176" y="299" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">D</text>
+<text x="176" y="316" font-size="13" text-anchor="middle" dominant-baseline="middle">8</text>
+<text x="40" y="340" font-size="13" text-anchor="middle" dominant-baseline="middle" class="accent">next</text>
+<text x="226" y="378" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Or A was released: move</text>
+<text x="226" y="397" font-size="13" text-anchor="start" dominant-baseline="middle">to 12, the next free number</text>
+<rect x="10" y="364" width="60" height="44" rx="6" class="box info"/>
+<text x="40" y="379" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">B</text>
+<text x="40" y="396" font-size="13" text-anchor="middle" dominant-baseline="middle">5</text>
+<rect x="78" y="364" width="60" height="44" rx="6" class="box info"/>
+<text x="108" y="379" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">D</text>
+<text x="108" y="396" font-size="13" text-anchor="middle" dominant-baseline="middle">8</text>
+<rect x="146" y="364" width="60" height="44" rx="6" class="box ok"/>
+<text x="176" y="379" font-size="14" text-anchor="middle" dominant-baseline="middle" font-weight="600">A</text>
+<text x="176" y="396" font-size="13" text-anchor="middle" dominant-baseline="middle">12</text>
+<text x="40" y="420" font-size="13" text-anchor="middle" dominant-baseline="middle" class="accent">next</text>
+<text x="10" y="442" font-size="13" text-anchor="start" dominant-baseline="middle">Nothing is skipped: dashed ones are not in the pocket queue.</text>
+</svg>

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 486" width="420" height="486" role="img" aria-labelledby="title desc">
+<title id="title">The states of a pocket</title>
+<desc id="desc">Queued and held pockets have a position. Idle and parked pockets have none. A new pocket is made with its first record and is queued. A pull makes a queued pocket held, and it keeps its position. When the hold ends with records left, the pocket is queued again: it keeps its place, or moves to the back. With no records left it goes idle. Park makes it parked, with or without records. A publish that adds or raises a record revives an idle or a parked pocket, at the back. Only parked is stored. The other three states are worked out from the record queue.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.lane { stroke: var(--line); stroke-width: 1; }
+.edge { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.edge.accent { stroke: var(--accent); }
+.edge.dash { stroke-dasharray: 5 4; }
+.head { fill: var(--fg); }
+.head.accent { fill: var(--accent); }
+.frame { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+.box { stroke: var(--line); stroke-width: 1.2; }
+.box.dash { stroke-dasharray: 5 4; }
+.box.plain { fill: var(--box); } .box.info { fill: var(--info); } .box.ok { fill: var(--ok); }
+.box.warn { fill: var(--warn); } .box.bad { fill: var(--bad); } .box.none { fill: var(--bg); }
+.box.strong { stroke: var(--fg); }
+text.accent { fill: var(--accent); }
+.dot { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+.dot.full { fill: var(--fg); }
+</style>
+<rect width="420" height="486" rx="8" class="bg"/>
+<rect x="10" y="52" width="400" height="158" rx="10" class="frame"/>
+<text x="396" y="72" font-size="13" text-anchor="end" dominant-baseline="middle" font-weight="600">has a position</text>
+<rect x="128" y="306" width="282" height="92" rx="10" class="frame"/>
+<text x="252" y="384" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600">no position</text>
+<rect x="24" y="116" width="96" height="40" rx="6" class="box info"/>
+<circle cx="38" cy="136" r="4.5" class="dot"/>
+<text x="50" y="137" font-size="14" text-anchor="start" dominant-baseline="middle" font-weight="600">queued</text>
+<rect x="300" y="116" width="96" height="40" rx="6" class="box info"/>
+<circle cx="314" cy="136" r="4.5" class="dot"/>
+<text x="326" y="137" font-size="14" text-anchor="start" dominant-baseline="middle" font-weight="600">held</text>
+<rect x="144" y="322" width="96" height="40" rx="6" class="box none"/>
+<circle cx="158" cy="342" r="4.5" class="dot"/>
+<text x="170" y="343" font-size="14" text-anchor="start" dominant-baseline="middle" font-weight="600">idle</text>
+<rect x="300" y="322" width="96" height="40" rx="6" class="box warn"/>
+<circle cx="314" cy="342" r="4.5" class="dot full"/>
+<text x="326" y="343" font-size="14" text-anchor="start" dominant-baseline="middle" font-weight="600">parked</text>
+<path d="M72 30 L72 116" class="edge"/>
+<polygon points="72.0,116.0 67.5,108.0 76.5,108.0" class="head"/>
+<text x="84" y="34" font-size="13" text-anchor="start" dominant-baseline="middle">made, with its first record</text>
+<path d="M120 128 L300 128" class="edge"/>
+<polygon points="300.0,128.0 292.0,132.5 292.0,123.5" class="head"/>
+<text x="210" y="116" font-size="13" text-anchor="middle" dominant-baseline="middle">pull</text>
+<path d="M300 146 L120 146" class="edge accent"/>
+<polygon points="120.0,146.0 128.0,141.5 128.0,150.5" class="head accent"/>
+<text x="210" y="163" font-size="13" text-anchor="middle" dominant-baseline="middle" class="accent">hold ends, records left:</text>
+<text x="210" y="180" font-size="13" text-anchor="middle" dominant-baseline="middle" class="accent">keeps its place, or moves</text>
+<path d="M314 156 L216 322" class="edge accent"/>
+<polygon points="216.0,322.0 216.2,312.8 223.9,317.4" class="head accent"/>
+<text x="244" y="244" font-size="13" text-anchor="end" dominant-baseline="middle" class="accent">hold ends,</text>
+<text x="244" y="261" font-size="13" text-anchor="end" dominant-baseline="middle" class="accent">no records left</text>
+<path d="M372 156 L372 322" class="edge accent"/>
+<polygon points="372.0,322.0 367.5,314.0 376.5,314.0" class="head accent"/>
+<text x="364" y="244" font-size="13" text-anchor="end" dominant-baseline="middle" class="accent">hold ends:</text>
+<text x="364" y="261" font-size="13" text-anchor="end" dominant-baseline="middle" class="accent">park</text>
+<path d="M192 362 L192 420" class="edge"/>
+<path d="M330 362 L330 420 L60 420 L60 156" class="edge"/>
+<polygon points="60.0,156.0 64.5,164.0 55.5,164.0" class="head"/>
+<text x="72" y="437" font-size="13" text-anchor="start" dominant-baseline="middle">a publish adds or raises a record: revived, at the back</text>
+<circle cx="18" cy="466" r="4.5" class="dot full"/>
+<text x="30" y="467" font-size="13" text-anchor="start" dominant-baseline="middle">stored</text>
+<circle cx="92" cy="466" r="4.5" class="dot"/>
+<text x="104" y="467" font-size="13" text-anchor="start" dominant-baseline="middle">worked out from the record queue</text>
+</svg>
