@@ -136,12 +136,15 @@ class Model:
         self.with_callback = on_shed
         self._endings: Iterator[str] = iter(())
         self._calls: list[tuple[rq.Shed[int], BaseException | None]] = []
-        self.queue: rq.RecordQueue[int] = rq.RecordQueue(on_shed=self._on_shed if on_shed else None)
+        self.queue: rq.RecordQueue[int] = rq.RecordQueue(
+            on_shed=self._on_shed if on_shed else None, rank_memory=rq.RankMemory.EVERY_KEY
+        )
         self.records: dict[str, Record] = {}
+        self.remembered: dict[str, int] = {}
         self.next_arrival = 0
         self.sets = [Set(self.queue.pull(), [], [], rq.Ended((), ()))]
         self.freed: list[str] = []
-        """The `Freed` rules that fired, in order."""
+        """The `Freed` rules that fired, each followed by the `KeyLeft` rule it led to, if any."""
         self.delivery: list[str] = []
         """The delivery rules that fired, in order."""
 
@@ -255,6 +258,7 @@ class Model:
         utf8 = is_utf8(key)
         valid = utf8 and RANK_MIN <= rank <= RANK_MAX
         record = self.records.get(key)
+        remembered = self.remembered.get(key)
         higher = valid and record is not None and rank > record.rank
         nothing_deferred = (
             record is not None and record.held is not None and record.deferred_position is None
@@ -263,11 +267,21 @@ class Model:
             {
                 "RefusePublishBrokenKey": not utf8,
                 "RefusePublishRankOutOfRange": utf8 and not RANK_MIN <= rank <= RANK_MAX,
-                "PublishNewKey": valid and record is None,
+                "PublishNewKey": valid
+                and record is None
+                and (remembered is None or rank > remembered),
                 "Supersede": higher and not nothing_deferred,
                 "DeferBehindHeldVersion": higher and nothing_deferred,
-                "DropStalePublish": valid and record is not None and rank < record.rank,
-                "RefusePublishEqualRank": valid and record is not None and rank == record.rank,
+                "DropStalePublish": valid
+                and (
+                    (record is not None and rank < record.rank)
+                    or (record is None and remembered is not None and rank < remembered)
+                ),
+                "RefusePublishEqualRank": valid
+                and (
+                    (record is not None and rank == record.rank)
+                    or (record is None and remembered is not None and rank == remembered)
+                ),
             }
         )
         # The same rule's `ensures` clauses.
@@ -485,6 +499,18 @@ class Model:
                 shed_list.append(rq.Shed(key, *record.held, rq.ShedReason.NACKED, record.note))
             if rule in ("ConsumeAckedRecord", "DeadLetterNackedRecord"):
                 del self.records[key]
+                remembered = self.remembered.get(key)
+                held_rank, _ = record.held
+                self.freed.append(
+                    only_rule(
+                        {
+                            "RememberLeavingKey": remembered is None,
+                            "RaiseRememberedRank": remembered is not None
+                            and held_rank > remembered,
+                        }
+                    )
+                )
+                self.remembered[key] = held_rank
                 continue
             position = record.position
             if rule.endswith("QueueDeferred"):
@@ -502,6 +528,7 @@ class Model:
         assert len(self.queue) == len(self.records)
         stored = [key for key in KEYS if key in self.records]
         assert [key for key in KEYS if key in self.queue] == stored
+        assert self.queue.remembered_key_count == len(self.remembered)
         open_set = self.open_set()
         assert self.queue.held is (open_set and open_set.handle)
         for held in self.sets:
@@ -531,8 +558,8 @@ class Model:
 def run(steps: list[Step], *, on_shed: bool = False) -> tuple[list[str], list[str], list[str]]:
     """Take each step, and check its answer and the queue after it.
 
-    Return the rule that each step fired, the `Freed` rules that releases fired, and the delivery
-    rules that ran.
+    Return the rule that each step fired, the `Freed` and `KeyLeft` rules that releases fired, and
+    the delivery rules that ran.
     """
     model = Model(on_shed=on_shed)
     fired = []
@@ -625,25 +652,65 @@ def test_every_rule_of_a_mark_and_of_a_held_version_fires() -> None:
         (Release(0), "ReleaseOpenHeldSet"),
         (Ack(0, ""), "RefuseAckEnded"),
         # Again, with a newer version of each key that arrives after the mark.
-        *((Publish(key, 0), "PublishNewKey") for key in ("e\u0301", "a")),
+        *((Publish(key, 1), "PublishNewKey") for key in ("e\u0301", "a")),
         (Pull(None), "PullOpensHeldSet"),
         (Nack(1, "", True), "RefuseNackEnded"),
         (Ack(0, "a"), "AckMarksRecord"),
         (Nack(0, "e\u0301", True), "NackMarksRecord"),
-        *((Publish(key, 1), "DeferBehindHeldVersion") for key in ("a", "e\u0301", "")),
-        (Publish("e\u0301", 2), "Supersede"),
+        *((Publish(key, 2), "DeferBehindHeldVersion") for key in ("a", "e\u0301", "")),
+        (Publish("e\u0301", 3), "Supersede"),
         (Release(0), "ReleaseOpenHeldSet"),
     ]
     fired, freed, _ = run([step for step, _ in steps])
     assert fired == [rule for _, rule in steps]
     assert freed == [
         "DeadLetterNackedRecord",
+        "RememberLeavingKey",
         "ConsumeAckedRecord",
+        "RememberLeavingKey",
         "RequeueUnsettledRecord",
         "DeadLetterNackedRecord",
+        "RememberLeavingKey",
         "SupersedeUnsettledHeldVersion",
         "DeadLetterNackedVersionQueueDeferred",
         "ConsumeAckedVersionQueueDeferred",
+    ]
+
+
+def test_every_rule_of_a_remembered_rank_fires() -> None:
+    nothing_shed = "OnPublishWithoutCallback"
+    delivered = ["OnPublishStartsDelivery", "CallbackStepReturns", "DeliveryClean"]
+    steps: list[tuple[Step, str, list[str]]] = [
+        (Publish("a", 1), "PublishNewKey", [nothing_shed]),
+        (Publish("", 1), "PublishNewKey", [nothing_shed]),
+        (Pull(None), "PullOpensHeldSet", []),
+        (Ack(0, "a"), "AckMarksRecord", []),
+        (Release(0), "ReleaseOpenHeldSet", ["OnCoreEndedWithoutCallback"]),
+        (Publish("a", 0), "DropStalePublish", delivered),
+        (Publish("a", 1), "RefusePublishEqualRank", []),
+        (Publish("a", 3), "PublishNewKey", [nothing_shed]),
+        # Now the record decides, not the remembered rank.
+        (Publish("a", 1), "DropStalePublish", delivered),
+        (Publish("a", 3), "RefusePublishEqualRank", []),
+        # "a" returned at a new arrival, so it comes after "".
+        (Pull(1), "PullOpensHeldSet", []),
+        (Ack(0, "a"), "RefuseAckNotHeld", []),
+        (PullMore(0, None), "PyPullMore", []),
+        (Ack(0, "a"), "AckMarksRecord", []),
+        (Release(0), "ReleaseOpenHeldSet", ["OnCoreEndedWithoutCallback"]),
+        (Publish("a", 2), "DropStalePublish", delivered),
+        (Publish("a", 3), "RefusePublishEqualRank", []),
+    ]
+    fired, freed, delivery = run([step for step, _, _ in steps], on_shed=True)
+    assert fired == [rule for _, rule, _ in steps]
+    assert delivery == [rule for _, _, rules in steps for rule in rules]
+    assert freed == [
+        "ConsumeAckedRecord",
+        "RememberLeavingKey",
+        "RequeueUnsettledRecord",
+        "RequeueUnsettledRecord",
+        "ConsumeAckedRecord",
+        "RaiseRememberedRank",
     ]
 
 
@@ -794,7 +861,7 @@ STEPS = st.sampled_from(
 ).flatmap(lambda steps: steps)
 
 
-# Shorter sequences seldom end a marked record that a newer version waits behind.
-@given(st.booleans(), st.lists(STEPS, min_size=40, max_size=48))
+# Shorter sequences seldom raise a remembered rank.
+@given(st.booleans(), st.lists(STEPS, min_size=96, max_size=128))
 def test_any_sequence_follows_the_rules(on_shed: bool, steps: list[Step]) -> None:
     run(steps, on_shed=on_shed)

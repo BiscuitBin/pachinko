@@ -10,6 +10,7 @@ use crate::answer::{
     HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, Refusal, ShedReason, ShedVersion,
 };
 use crate::held_set::HeldSet;
+use crate::rank_memory::{RankMemory, RankMemoryKind};
 
 /// One pocket's records, at most one for each key.
 ///
@@ -26,6 +27,7 @@ use crate::held_set::HeldSet;
 #[derive(Debug)]
 pub struct RecordQueue<P, N = ()> {
     records: BTreeMap<String, Record<P, N>>,
+    rank_memory: Box<dyn RankMemory>,
     /// Marks this queue's held sets as its own.
     token: Arc<()>,
     /// The generation of the open held set, or of the next one.
@@ -109,6 +111,7 @@ impl<P: Clone, N: Clone> Clone for RecordQueue<P, N> {
     fn clone(&self) -> Self {
         Self {
             records: self.records.clone(),
+            rank_memory: self.rank_memory.boxed_clone(),
             token: Arc::new(()),
             generation: self.generation,
             open: self.open,
@@ -124,7 +127,7 @@ impl<P, N> Default for RecordQueue<P, N> {
 }
 
 impl<P, N> RecordQueue<P, N> {
-    /// Creates an empty queue.
+    /// Creates an empty queue that remembers the rank of every key that leaves it.
     ///
     /// ```
     /// use record_queue::RecordQueue;
@@ -134,8 +137,22 @@ impl<P, N> RecordQueue<P, N> {
     /// ```
     #[must_use]
     pub fn new() -> Self {
+        Self::with_rank_memory(RankMemoryKind::EveryKey)
+    }
+
+    /// Creates an empty queue with the rank memory that `kind` names.
+    ///
+    /// ```
+    /// use record_queue::{RankMemoryKind, RecordQueue};
+    ///
+    /// let queue: RecordQueue<&str> = RecordQueue::with_rank_memory(RankMemoryKind::EveryKey);
+    /// assert!(queue.is_empty());
+    /// ```
+    #[must_use]
+    pub fn with_rank_memory(kind: RankMemoryKind) -> Self {
         Self {
             records: BTreeMap::new(),
+            rank_memory: kind.create(),
             token: Arc::new(()),
             generation: 0,
             open: false,
@@ -146,14 +163,16 @@ impl<P, N> RecordQueue<P, N> {
     ///
     /// The version replaces the stored one only if its rank is higher. If the stored one is held,
     /// it stays held and the new version waits behind it. Later ranks are compared with the waiting
-    /// version, which a higher rank replaces.
+    /// version, which a higher rank replaces. A key that has left the queue comes back only at a rank
+    /// above the remembered one, which is the rank it last left at.
     ///
     /// `arrival` places a new key among the others, smallest first. Any value is accepted, and it
     /// is used only when `key` has no record or the version is the first to wait behind a held one.
     ///
     /// # Errors
     ///
-    /// [`Refusal::EqualRank`] if `rank` equals the newest stored rank of `key`.
+    /// [`Refusal::EqualRank`] if `rank` equals the newest stored rank of `key` or, when `key` has no
+    /// record, its remembered rank.
     ///
     /// ```
     /// use record_queue::{PublishOutcome, RecordQueue, Refusal};
@@ -174,28 +193,33 @@ impl<P, N> RecordQueue<P, N> {
         payload: P,
     ) -> Result<PublishResult<P, N>, Refusal> {
         let version = Version { rank, payload };
-        let Some(record) = self.records.get_mut(&key) else {
-            self.records.insert(
-                key,
-                Record {
-                    version,
-                    position: arrival,
-                    state: State::Queued,
-                },
-            );
-            return Ok(PublishResult {
-                outcome: PublishOutcome::NewKey,
-                shed: None,
-            });
+        let record = self.records.get_mut(&key);
+        let newest = match &record {
+            Some(record) => Some(record.newest_rank()),
+            None => self.rank_memory.last_rank(&key),
         };
-        let (outcome, reason, shed) = match rank.cmp(&record.newest_rank()) {
-            Ordering::Equal => return Err(Refusal::EqualRank),
-            Ordering::Less => (PublishOutcome::Stale, ShedReason::Stale, Some(version)),
-            Ordering::Greater => (
+        let (outcome, reason, shed) = match (newest.map(|newest| rank.cmp(&newest)), record) {
+            (Some(Ordering::Equal), _) => return Err(Refusal::EqualRank),
+            (Some(Ordering::Less), _) => (PublishOutcome::Stale, ShedReason::Stale, Some(version)),
+            (_, Some(record)) => (
                 PublishOutcome::Superseded,
                 ShedReason::Superseded,
                 record.supersede(version, arrival),
             ),
+            (_, None) => {
+                self.records.insert(
+                    key,
+                    Record {
+                        version,
+                        position: arrival,
+                        state: State::Queued,
+                    },
+                );
+                return Ok(PublishResult {
+                    outcome: PublishOutcome::NewKey,
+                    shed: None,
+                });
+            }
         };
         let shed = shed.map(|version| ShedVersion {
             key,
@@ -415,7 +439,8 @@ impl<P, N> RecordQueue<P, N> {
     /// | [`Acked`](Mark::Acked) | consumed | queued at the arrival of the first one that waited |
     /// | [`Nacked`](Mark::Nacked) | shed, with its note | queued at the arrival of the first one that waited |
     ///
-    /// A key with nothing queued has no record any more. The queue keeps no copy of a shed version.
+    /// A key with nothing queued has no record any more. The queue remembers the rank of the version
+    /// that left, to judge later ones by, but keeps no copy of a shed version.
     ///
     /// # Errors
     ///
@@ -474,6 +499,8 @@ impl<P, N> RecordQueue<P, N> {
                     state: State::Queued,
                 };
                 self.records.insert(key.clone(), newer);
+            } else {
+                self.rank_memory.remember(&key, record.version.rank);
             }
             let version = record.version;
             if let Some(reason) = reason {
@@ -574,6 +601,26 @@ impl<P, N> RecordQueue<P, N> {
     #[must_use]
     pub fn len(&self) -> usize {
         self.records.len()
+    }
+
+    /// Returns the number of keys whose rank is remembered, whether or not they have a record now.
+    ///
+    /// ```
+    /// use record_queue::RecordQueue;
+    ///
+    /// let mut queue: RecordQueue<&str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.pull(None)?;
+    /// let held_set = queue.open_held_set().expect("the pull held k1");
+    /// queue.ack(&held_set, "k1")?;
+    /// assert_eq!(queue.remembered_key_count(), 0);
+    /// queue.end(&held_set)?;
+    /// assert_eq!(queue.remembered_key_count(), 1);
+    /// # Ok::<(), record_queue::Refusal>(())
+    /// ```
+    #[must_use]
+    pub fn remembered_key_count(&self) -> usize {
+        self.rank_memory.count()
     }
 
     /// Returns whether no key has a record.
@@ -680,7 +727,7 @@ fn held_view<P: Clone, N>(key: &str, record: &Record<P, N>) -> HeldView<P> {
 
 #[cfg(test)]
 mod tests {
-    use super::RecordQueue;
+    use super::{Mark, RecordQueue};
 
     #[test]
     fn a_new_key_takes_any_arrival_as_its_position() {
@@ -731,6 +778,41 @@ mod tests {
         for (rank, arrival) in [(2, 7), (3, 8), (1, 9), (3, 10)] {
             drop(queue.publish("k1".to_owned(), rank, arrival, ()));
             assert_eq!(queue.records["k1"].position, 7, "after rank {rank}");
+        }
+    }
+
+    #[test]
+    fn a_remembered_rank_stays_until_the_new_record_of_its_key_leaves() {
+        let mut queue: RecordQueue<()> = RecordQueue::new();
+        let mut before = None;
+        // The rank to pull, its mark, any newer rank to publish then, and the rank remembered after
+        // the end.
+        for (rank, mark, newer, after) in [
+            (1, Mark::Acked, None, Some(1)),
+            (2, Mark::Unsettled, None, Some(1)),
+            (3, Mark::Unsettled, Some(4), Some(1)),
+            (5, Mark::Acked, Some(6), Some(1)),
+            (7, Mark::Nacked, Some(8), Some(1)),
+            (9, Mark::Acked, None, Some(9)),
+        ] {
+            let publish = |queue: &mut RecordQueue<()>, rank| {
+                let result = queue.publish("k1".to_owned(), rank, 0, ());
+                result.expect("a higher rank");
+            };
+            publish(&mut queue, rank);
+            queue.pull(None).expect("no held set is open");
+            let held_set = queue.open_held_set().expect("k1 is held");
+            if mark != Mark::Unsettled {
+                let marked = queue.mark(&held_set, "k1", mark, None);
+                marked.expect("k1 is held");
+            }
+            if let Some(newer) = newer {
+                publish(&mut queue, newer);
+            }
+            assert_eq!(queue.rank_memory.last_rank("k1"), before, "{rank}");
+            queue.end(&held_set).expect("the set is open");
+            assert_eq!(queue.rank_memory.last_rank("k1"), after, "{rank}");
+            before = after;
         }
     }
 }

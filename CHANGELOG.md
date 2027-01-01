@@ -41,9 +41,6 @@ They stay in Git history at commit `aa5ca5b`.
   an isolated specification directory under `crates/record-queue/specs/` and `version()`.
 - The specification of the record queue: publish and supersede, the held set, ack and nack,
   and the six ways a held record can end.
-- The specification now has the queue remember the rank at which each key last left it. A later
-  publish of that key at a lower rank is stale, and one at the same rank is refused. The library
-  does not do this yet.
 - `RecordQueue`, which publishes versions and reports which keys have a record. A higher
   rank replaces the stored version, a lower one is shed as stale, and an equal one is
   refused. Each shed version is returned to the caller.
@@ -59,6 +56,10 @@ They stay in Git history at commit `aa5ca5b`.
   if a newer version waits behind it. The newer version is queued: at the old position behind an
   unsettled one, and behind a marked one where the first to wait arrived. A held set that has
   ended, or that another queue opened, is refused.
+- `RecordQueue` remembers the rank at which each key last left it. A later publish of that key at a
+  lower rank is stale, and one at the same rank is refused. `RecordQueue::remembered_key_count` is
+  the number of keys remembered. `RecordQueue::with_rank_memory` takes a `RankMemoryKind`; the only
+  one now, `EveryKey`, never forgets a key and is the default.
 
 ## record-queue-py [Unreleased][record-queue-py-unreleased]
 
@@ -67,8 +68,6 @@ They stay in Git history at commit `aa5ca5b`.
 - Scaffolding for PyO3 Python bindings (`record_queue`), PEP 484 stubs, `pytest` smoke
   tests, and `just` recipes (`py-build`, `py-shell`, `py-lint`, `py-typecheck`, `py-test`).
 - The specification of what the Python interface adds to the record queue.
-- The specification now lets a caller pick the queue's rank memory and read how many keys it
-  remembers. The package does not do this yet.
 - `record_queue.RecordQueue` supports `publish(key, *, rank, payload)`, `len(queue)`, and
   `key in queue`. Publish can raise `EqualRank` or `RankOutOfRange`.
 - `queue.pull(limit=None)` returns a `HeldSet` of `HeldRecord`s, and `queue.held` is the open
@@ -96,6 +95,10 @@ They stay in Git history at commit `aa5ca5b`.
   refuses one. A stop from `on_shed` propagates instead, chained over the block's error in
   Python's usual way. As with `release()`, an exception that interrupts the exit can replace that
   outcome and skip `on_shed`, while leaving the set either open or ended.
+- A queue remembers the rank at which each key last left it, so a later publish at the same or a
+  lower rank cannot bring the key back. `RecordQueue(rank_memory=...)` takes a `RankMemory`; the
+  only one now, `RankMemory.EVERY_KEY`, never forgets a key and is the default.
+  `queue.remembered_key_count` is the number of keys remembered.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

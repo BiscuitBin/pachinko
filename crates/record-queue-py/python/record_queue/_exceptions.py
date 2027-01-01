@@ -20,7 +20,8 @@ class RankOutOfRange(Refusal):
 
 
 class EqualRank(Refusal):
-    """The rank equals the newest stored rank of the key."""
+    """The rank equals the newest stored rank of the key or, when the key has no record, its
+    remembered rank."""
 
 
 class AlreadyHeld(Refusal):

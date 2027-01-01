@@ -234,31 +234,37 @@ fn a_consumed_payload_that_panics_when_dropped_leaves_the_queue_right() {
             assert!(!self.panics, "this payload cannot be dropped");
         }
     }
-    let count = Rc::new(());
-    let mut queue: RecordQueue<Payload> = RecordQueue::new();
-    let publish = |queue: &mut RecordQueue<Payload>, key: &str, rank, panics| {
-        let alive = Rc::clone(&count);
-        let result = queue.publish(key.to_owned(), rank, rank, Payload { panics, alive });
-        result.expect("a higher rank");
-    };
-    for key in ["acked", "nacked", "superseded", "unsettled"] {
-        publish(&mut queue, key, 1, key == "acked");
+    // Nothing waits behind "left", so its key leaves.
+    for panicking in ["acked", "left"] {
+        let count = Rc::new(());
+        let mut queue: RecordQueue<Payload> = RecordQueue::new();
+        let publish = |queue: &mut RecordQueue<Payload>, key: &str, rank, panics| {
+            let alive = Rc::clone(&count);
+            let result = queue.publish(key.to_owned(), rank, rank, Payload { panics, alive });
+            result.expect("a higher rank");
+        };
+        for key in ["acked", "left", "nacked", "superseded", "unsettled"] {
+            publish(&mut queue, key, 1, key == panicking);
+        }
+        queue.pull(None).expect("no held set is open");
+        let held_set = queue.open_held_set().expect("a held set");
+        queue.ack(&held_set, "acked").expect("it is held");
+        queue.ack(&held_set, "left").expect("it is held");
+        queue.nack(&held_set, "nacked", None).expect("it is held");
+        publish(&mut queue, "acked", 2, false);
+        publish(&mut queue, "superseded", 2, false);
+        catch_unwind(AssertUnwindSafe(|| queue.end(&held_set))).expect_err("the drop panics");
+        assert_eq!(queue.open_held_set(), None);
+        assert!(queue.held_records().is_empty());
+        // "left" and "nacked".
+        assert_eq!(queue.remembered_key_count(), 2);
+        // `count` and the three payloads that are queued. The shed ones are not leaked.
+        assert_eq!(Rc::strong_count(&count), 4);
+        queue.pull(None).expect("the held set has ended");
+        let held = queue.held_records();
+        let held = held.iter().map(|view| (view.key.as_str(), view.rank));
+        assert!(held.eq([("superseded", 2), ("unsettled", 1), ("acked", 2)]));
     }
-    queue.pull(None).expect("no held set is open");
-    let held_set = queue.open_held_set().expect("a held set");
-    queue.ack(&held_set, "acked").expect("it is held");
-    queue.nack(&held_set, "nacked", None).expect("it is held");
-    publish(&mut queue, "acked", 2, false);
-    publish(&mut queue, "superseded", 2, false);
-    catch_unwind(AssertUnwindSafe(|| queue.end(&held_set))).expect_err("the drop panics");
-    assert_eq!(queue.open_held_set(), None);
-    assert!(queue.held_records().is_empty());
-    // `count` and the three payloads that are queued. The shed ones are not leaked.
-    assert_eq!(Rc::strong_count(&count), 4);
-    queue.pull(None).expect("the held set has ended");
-    let held = queue.held_records();
-    let held = held.iter().map(|view| (view.key.as_str(), view.rank));
-    assert!(held.eq([("superseded", 2), ("unsettled", 1), ("acked", 2)]));
 }
 
 #[test]

@@ -18,12 +18,14 @@ use crate::held_set::HeldSet;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PublishOutcome {
-    /// The key had no record, so the version made one.
+    /// The key had no record, so the version made one. The queue may remember a lower rank of the
+    /// key from before.
     NewKey,
     /// The rank was higher than the newest stored one. The version replaced that one, or waits
     /// behind it if it is held.
     Superseded,
-    /// The rank was lower than the stored one, so the version was shed.
+    /// The rank was lower than the stored one or, when the key had no record, the remembered one.
+    /// The version was shed.
     Stale,
 }
 
@@ -88,7 +90,8 @@ pub struct ShedVersion<P, N = ()> {
 pub enum ShedReason {
     /// A version with a higher rank replaced it.
     Superseded,
-    /// It arrived with a rank below the stored one.
+    /// It arrived with a rank below the stored one or, when its key had no record, the remembered
+    /// one.
     Stale,
     /// It was nacked, and its held set ended.
     Nacked,
@@ -179,7 +182,8 @@ pub enum Mark {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Refusal {
-    /// The rank equals the newest stored rank of the key.
+    /// The rank equals the newest stored rank of the key or, when the key has no record, its
+    /// remembered rank.
     EqualRank,
     /// A held set is already open.
     AlreadyHeld,
@@ -196,7 +200,7 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::EqualRank => "the rank equals the key's stored rank",
+            Self::EqualRank => "the rank equals the key's stored or remembered rank",
             Self::AlreadyHeld => "a held set is already open",
             Self::WrongQueue => "the held set belongs to another queue",
             Self::HeldSetEnded => "the held set has ended",
@@ -219,7 +223,7 @@ mod tests {
         let text = |refusal: Refusal| Box::<dyn Error>::from(refusal).to_string();
         assert_eq!(
             text(Refusal::EqualRank),
-            "the rank equals the key's stored rank"
+            "the rank equals the key's stored or remembered rank"
         );
         assert_eq!(text(Refusal::AlreadyHeld), "a held set is already open");
         assert_eq!(

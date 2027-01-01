@@ -116,7 +116,7 @@ def test_a_mark_shows_on_the_one_record_that_every_pull_and_loop_gives() -> None
     assert record.mark is rq.Mark.ACKED and list(held)[-1] is record
     held.release()
     # The key is held again, by another set, and its new record has no mark.
-    q.publish("queued", rank=1, payload="again")
+    q.publish("queued", rank=2, payload="again")
     [again] = q.pull()
     assert (again.key, again.mark) == ("queued", rq.Mark.UNSETTLED)
     for call in (record.ack, record.nack):

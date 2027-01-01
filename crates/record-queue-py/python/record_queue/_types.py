@@ -4,16 +4,25 @@ from dataclasses import dataclass
 from enum import Enum
 
 
+class RankMemory(Enum):
+    """Which ranks a queue remembers of the keys that left it."""
+
+    EVERY_KEY = "every_key"
+    """The last rank of every key, for as long as the queue exists. Its size has no limit."""
+
+
 class Outcome(Enum):
     """What an accepted publish did."""
 
     NEW_KEY = "new_key"
-    """The key had no record, so the version made one."""
+    """The key had no record, so the version made one. The queue may remember a lower rank of the
+    key from before."""
     SUPERSEDED = "superseded"
     """The rank was higher than the newest stored one. The version replaced that one, or waits
     behind it if it is held."""
     STALE = "stale"
-    """The rank was lower than the stored one, so the version was shed."""
+    """The rank was lower than the stored one or, when the key had no record, the remembered one.
+    The version was shed."""
 
 
 class ShedReason(Enum):
@@ -22,7 +31,8 @@ class ShedReason(Enum):
     SUPERSEDED = "superseded"
     """A version with a higher rank replaced it."""
     STALE = "stale"
-    """It arrived with a rank below the stored one."""
+    """It arrived with a rank below the stored one or, when its key had no record, the remembered
+    one."""
     NACKED = "nacked"
     """It was nacked, and its held set ended."""
 
