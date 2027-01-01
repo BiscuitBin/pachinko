@@ -43,6 +43,8 @@ They stay in Git history at commit `aa5ca5b`.
 - `RecordQueue::pull` hands out queued records in order and opens a held set for them.
   `open_held_set` and `held_records` show what is held. A version published over a held record
   waits behind it, and a higher rank replaces the waiting version.
+- `RecordQueue::pull_more` hands out more queued records into an open held set, and returns only
+  those.
 - `RecordQueue::end` ends a held set and queues its records again at their old positions. It
   returns each held version that a newer one was waiting behind. A held set that has ended,
   or that another queue opened, is refused.
@@ -59,6 +61,8 @@ They stay in Git history at commit `aa5ca5b`.
 - `queue.pull(limit=None)` returns a `HeldSet` of `HeldRecord`s, and `queue.held` is the open
   one. A pull raises `AlreadyHeld` while a held set is open; one that takes no record opens
   none.
+- `held.pull(limit=None)` holds more records in an open `HeldSet`, and returns a list of only
+  those. It raises `HeldSetEnded` if the set has ended.
 - `held.release()` ends a held set and returns an `Ended`, which lists the versions it shed.
   Releasing again returns the same result, and `held.ended` reads it. While the set is open,
   `held.ended` raises `HeldSetOpen`.

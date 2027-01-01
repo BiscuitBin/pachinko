@@ -97,6 +97,7 @@ def test_two_queues_share_no_records() -> None:
 
 def test_refusals_share_the_package_base_and_no_built_in_one() -> None:
     assert rq.AlreadyHeld.__bases__ == rq.HeldSetOpen.__bases__ == (rq.Refusal,)
+    assert rq.HeldSetEnded.__bases__ == (rq.Refusal,)
     assert rq.RecordQueueError.__bases__ == (Exception,)
     assert rq.Refusal.__bases__ == (rq.RecordQueueError,)
     assert rq.EqualRank.__bases__ == rq.RankOutOfRange.__bases__ == (rq.Refusal,)
@@ -126,14 +127,14 @@ def test_a_cycle_that_only_the_native_queue_can_break_is_freed(state: str) -> No
     native: _NativeQueue[object] = _NativeQueue()
     if state == "deferred":
         native.publish("k1", 0, None)
-        native.pull(None, rq.HeldSet(rq.RecordQueue()))
+        native.pull(None, rq.HeldSet(rq.RecordQueue()), [])
     # A tuple cannot drop what it holds, so the queue has to. A weak reference would not show
     # that, because it dies before the cycle is broken.
     cycle: Any = (native, marker)
     native.publish("k1", 1, cycle)
     if state == "held":
         # The queue has to drop its held set too, so the same tuple stands for one.
-        native.pull(None, cycle)
+        native.pull(None, cycle, [])
     held = sys.getrefcount(marker)
     del native, cycle
     gc.collect()

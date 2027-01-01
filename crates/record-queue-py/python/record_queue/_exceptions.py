@@ -21,5 +21,9 @@ class AlreadyHeld(Refusal):
     """The queue already has an open held set."""
 
 
+class HeldSetEnded(Refusal):
+    """The held set has ended."""
+
+
 class HeldSetOpen(Refusal):
     """The held set is still open, so it has no result yet."""

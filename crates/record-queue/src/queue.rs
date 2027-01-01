@@ -235,6 +235,57 @@ impl<P, N> RecordQueue<P, N> {
         if self.open {
             return Err(Refusal::AlreadyHeld);
         }
+        let records = self.hold(limit);
+        if records.is_empty() {
+            return Ok(PullOutcome::NothingHeld);
+        }
+        self.open = true;
+        let held_set = HeldSet::new(&self.token, self.generation);
+        Ok(PullOutcome::Held { held_set, records })
+    }
+
+    /// Holds more queued records in an open held set, smallest position first and then by key.
+    ///
+    /// Takes up to `limit` records, or all of them if it is `None`. Returns only those, which is
+    /// none if nothing is queued or `limit` is below 1. The held set stays open either way.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::WrongQueue`] if another queue opened the held set, or else
+    /// [`Refusal::HeldSetEnded`] if it has ended.
+    ///
+    /// ```
+    /// use record_queue::{PullOutcome, RecordQueue, Refusal};
+    ///
+    /// let mut queue: RecordQueue<&str> = RecordQueue::new();
+    /// queue.publish("k1".to_owned(), 1, 0, "v1")?;
+    /// queue.publish("k2".to_owned(), 1, 1, "v2")?;
+    /// let PullOutcome::Held { held_set, .. } = queue.pull(Some(1))? else {
+    ///     panic!("a record is queued");
+    /// };
+    /// let more = queue.pull_more(&held_set, None)?;
+    /// assert_eq!(more.len(), 1);
+    /// assert_eq!(more[0].key, "k2");
+    /// assert_eq!(queue.held_records().len(), 2);
+    /// # Ok::<(), Refusal>(())
+    /// ```
+    pub fn pull_more(
+        &mut self,
+        held_set: &HeldSet,
+        limit: Option<i64>,
+    ) -> Result<Vec<HeldView<P>>, Refusal>
+    where
+        P: Clone,
+    {
+        self.check_open(held_set)?;
+        Ok(self.hold(limit))
+    }
+
+    /// Holds up to `limit` queued records, or all of them, and returns their views in order.
+    fn hold(&mut self, limit: Option<i64>) -> Vec<HeldView<P>>
+    where
+        P: Clone,
+    {
         // On a target with a narrower `usize`, a limit that does not fit is more than can be stored.
         let limit = limit.map_or(usize::MAX, |limit| {
             usize::try_from(limit.max(0)).unwrap_or(usize::MAX)
@@ -251,19 +302,25 @@ impl<P, N> RecordQueue<P, N> {
         }
         queued.sort_by_key(|(key, record)| (record.position, *key));
         // Every view is made before a record changes, because cloning a payload can panic.
-        let records: Vec<_> = queued
+        let views = queued
             .iter()
             .map(|(key, record)| held_view(key, record))
             .collect();
-        if records.is_empty() {
-            return Ok(PullOutcome::NothingHeld);
-        }
         for (_, record) in queued {
             record.state = State::Held { deferred: None };
         }
-        self.open = true;
-        let held_set = HeldSet::new(&self.token, self.generation);
-        Ok(PullOutcome::Held { held_set, records })
+        views
+    }
+
+    /// Refuses a held set of another queue, or else one that has ended.
+    fn check_open(&self, held_set: &HeldSet) -> Result<(), Refusal> {
+        if !held_set.belongs_to(&self.token) {
+            return Err(Refusal::WrongQueue);
+        }
+        if self.open_held_set().as_ref() != Some(held_set) {
+            return Err(Refusal::HeldSetEnded);
+        }
+        Ok(())
     }
 
     /// Ends a held set, and queues its records again at their old positions.
@@ -291,12 +348,7 @@ impl<P, N> RecordQueue<P, N> {
     /// # Ok::<(), Refusal>(())
     /// ```
     pub fn end(&mut self, held_set: &HeldSet) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
-        if !held_set.belongs_to(&self.token) {
-            return Err(Refusal::WrongQueue);
-        }
-        if self.open_held_set().as_ref() != Some(held_set) {
-            return Err(Refusal::HeldSetEnded);
-        }
+        self.check_open(held_set)?;
         let mut shed: Vec<_> = self
             .records
             .iter_mut()

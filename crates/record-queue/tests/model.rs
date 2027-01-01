@@ -46,8 +46,10 @@ enum Step {
     /// The key, the rank and the arrival. The payload is the step's index.
     Publish(&'static str, i64, i64),
     Pull(Option<i64>),
-    /// Ends the held set that many pulls before the newest. Before the first is another queue's
-    /// set, and the count starts again after that.
+    /// Pulls into the held set that many pulls before the newest. Before the first is another
+    /// queue's set, and the count starts again after that.
+    PullMore(usize, Option<i64>),
+    /// Ends a held set, counted in the same way.
     End(usize),
 }
 
@@ -112,6 +114,11 @@ impl Model {
             records: Vec::new(),
             sets: foreign.into_iter().collect(),
         }
+    }
+
+    /// The index in `sets` of the one that many pulls before the newest.
+    const fn index(&self, back: usize) -> usize {
+        self.sets.len() - 1 - back % self.sets.len()
     }
 
     fn open_set(&self) -> Option<&HeldSet> {
@@ -228,8 +235,11 @@ impl Model {
             .filter(|record| record.held.is_none())
             .collect();
         batch.sort_unstable_by_key(|record| (record.position, record.key));
-        let limit = limit.and_then(|limit| usize::try_from(limit).ok());
-        batch.truncate(limit.unwrap_or(usize::MAX));
+        batch.truncate(match limit {
+            Some(limit) if limit < 1 => 0,
+            Some(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
+            None => usize::MAX,
+        });
         for record in &mut batch {
             record.held = Some(Held {
                 rank: record.rank,
@@ -244,9 +254,27 @@ impl Model {
             .collect()
     }
 
+    /// Pulls into a held set, checks the answer, and returns the rule that fired.
+    fn pull_more(&mut self, back: usize, limit: Option<i64>) -> &'static str {
+        let set = &self.sets[self.index(back)];
+        let actual = self.queue.pull_more(&set.handle, limit).map(views);
+        let rule = only_rule(&[
+            ("PullIntoHeldSet", set.own && set.open),
+            ("RefusePullMoreWrongQueue", !set.own),
+            ("RefusePullMoreEnded", set.own && !set.open),
+        ]);
+        let expected = match rule {
+            "PullIntoHeldSet" => Ok(self.hold(limit)),
+            "RefusePullMoreWrongQueue" => Err(Refusal::WrongQueue),
+            _ => Err(Refusal::HeldSetEnded),
+        };
+        assert_eq!(actual, expected);
+        rule
+    }
+
     /// Ends a held set, checks the answer, and returns the rule that fired.
     fn end(&mut self, back: usize) -> &'static str {
-        let index = self.sets.len() - 1 - back % self.sets.len();
+        let index = self.index(back);
         let set = &mut self.sets[index];
         let actual = self.queue.end(&set.handle);
         let actual = actual.map(|shed| shed.into_iter().map(shed_fields).collect());
@@ -400,6 +428,7 @@ fn run(steps: &[Step]) -> Vec<&'static str> {
         fired.push(match step {
             Step::Publish(key, rank, arrival) => model.publish(key, rank, arrival, payload),
             Step::Pull(limit) => model.pull(limit),
+            Step::PullMore(back, limit) => model.pull_more(back, limit),
             Step::End(back) => model.end(back),
         });
         model.check();
@@ -454,13 +483,22 @@ fn every_rule_fires_around_held_sets() {
         // A record that is still queued, and a new one.
         (Step::Publish("\u{e9}", 2, 9), "Supersede"),
         (Step::Publish("e\u{301}", 1, -1), "PublishNewKey"),
+        (Step::PullMore(1, None), "RefusePullMoreWrongQueue"),
+        (Step::PullMore(0, Some(0)), "PullIntoHeldSet"),
+        // The new record goes before those the first pull held.
+        (Step::PullMore(0, Some(1)), "PullIntoHeldSet"),
+        (Step::Publish("e\u{301}", 2, 9), "DeferBehindHeldVersion"),
         (Step::End(1), "RefuseEndWrongQueue"),
-        // "" is queued again, and the waiting version of "a" supersedes the held one.
+        // "" is queued again, and a waiting version supersedes each of the other two.
         (Step::End(0), "EndHeldSet"),
         (Step::End(0), "RefuseEndEnded"),
+        (Step::PullMore(0, None), "RefusePullMoreEnded"),
         (Step::Publish("a", 5, 9), "Supersede"),
-        (Step::Pull(None), "PullOpensHeldSet"),
+        (Step::Pull(Some(1)), "PullOpensHeldSet"),
         (Step::End(1), "RefuseEndEnded"),
+        (Step::PullMore(1, None), "RefusePullMoreEnded"),
+        (Step::PullMore(0, None), "PullIntoHeldSet"),
+        (Step::PullMore(0, None), "PullIntoHeldSet"),
         (Step::End(0), "EndHeldSet"),
     ];
     assert_eq!(
@@ -477,7 +515,8 @@ fn any_step() -> impl Strategy<Value = Step> {
     prop_oneof![
         8 => (prop::sample::select(&KEYS), rank, arrival)
             .prop_map(|(key, rank, arrival)| Step::Publish(key, rank, arrival)),
-        2 => limit.prop_map(Step::Pull),
+        2 => limit.clone().prop_map(Step::Pull),
+        2 => (0..3_usize, limit).prop_map(|(back, limit)| Step::PullMore(back, limit)),
         2 => (0..3_usize).prop_map(Step::End),
     ]
 }

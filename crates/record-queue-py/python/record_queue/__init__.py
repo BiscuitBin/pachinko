@@ -3,6 +3,7 @@
 from record_queue._exceptions import (
     AlreadyHeld,
     EqualRank,
+    HeldSetEnded,
     HeldSetOpen,
     RankOutOfRange,
     RecordQueueError,
@@ -18,6 +19,7 @@ __all__ = [
     "EqualRank",
     "HeldRecord",
     "HeldSet",
+    "HeldSetEnded",
     "HeldSetOpen",
     "Mark",
     "Outcome",
