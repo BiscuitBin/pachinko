@@ -623,6 +623,20 @@ py-typecheck: _env
 py-test *args: lock-check py-build
     HYPOTHESIS_STORAGE_DIRECTORY="{{justfile_directory()}}/target/hypothesis" PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir={{justfile_directory()}}/target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests "$@"
 
+# ------------------------------------------------------------- prototype ---
+
+# Both belong to the throwaway sketch under prototype/pocket/, which never reaches
+# `main`, so neither is part of `just check`.
+[group('develop')]
+[doc('Run the ten scenarios of the throwaway pocket sketch')]
+prototype-scenarios: _env
+    python -B prototype/pocket/scenarios.py
+
+[group('develop')]
+[doc('Check offline which pocket layouts compile against record-queue')]
+prototype-rust: _env
+    sh prototype/pocket/rust-check/check.sh
+
 # --------------------------------------------------------------- aggregate ---
 
 [group('gate')]

@@ -1,0 +1,12 @@
+[package]
+name = "pocket-rust-check"
+version = "0.0.0"
+description = "PROTOTYPE, throwaway. Which layouts of the pocket design compile against record-queue."
+edition = "2024"
+publish = false
+
+[dependencies]
+record-queue = { path = "../../../crates/record-queue" }
+
+# Its own workspace, so that the repository's workspace does not take it for a member.
+[workspace]
