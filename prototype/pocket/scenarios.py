@@ -188,7 +188,9 @@ def park_then_revive(new: Callable[[], Queue]) -> None:
         # A publish that adds or raises nothing leaves it parked.
         for old_key, old_rank in [("j", 5), ("k", 1)]:
             assert refused(q.publish, "A", old_key, old_rank) == "equal_rank"
+            assert expiries(q, "A") == 3
             assert q.publish("A", old_key, old_rank - 1) == "stale"
+            assert expiries(q, "A") == 3
         assert pocket_at(q, "A") == ("parked", None)
         assert q.next_position == 4
 
@@ -229,15 +231,17 @@ def acked_record_stays_held(q: Queue) -> None:
 
 
 class Spy:
-    """Stands in for a pocket, and logs each method that is called."""
+    """Stands in for a pocket, and logs each call on it or, through it, on its record queue."""
 
-    def __init__(self, pocket, log: list[str]) -> None:
-        self.pocket, self.log = pocket, log
+    def __init__(self, real, name: str, log: list[str]) -> None:
+        self.real, self.name, self.log = real, name, log
 
     def __getattr__(self, name: str):
-        found = getattr(self.pocket, name)
+        found, full_name = getattr(self.real, name), f"{self.name}.{name}"
+        if name == "records" and not isinstance(found, dict):
+            return Spy(found, full_name, self.log)
         if callable(found):
-            self.log.append(f"{self.pocket.key}.{name}")
+            self.log.append(full_name)
         return found
 
 
@@ -248,19 +252,26 @@ def ack_for_the_wrong_pocket(q: Queue) -> None:
     a = q.pull("c1", 10, now=0)
     b = q.pull("c2", 10, now=0)  # B holds a record k too
     calls: list[str] = []
-    for key in "AB":
-        q.pockets[key] = Spy(q.pockets[key], calls)
+    real = dict(q.pockets)
+    for key, pocket in real.items():
+        q.pockets[key] = Spy(pocket, key, calls)
+
+    def marks() -> list[str]:
+        return [pocket.records.held()["k"].mark for pocket in real.values()]
+
     for consumer, lease_id, pocket_key, reason in [
         ("c1", a.lease_id, "B", "record_not_held"),
         ("c1", b.lease_id, "B", "lease_not_yours"),
         ("c1", 99, "A", "lease_not_active"),
     ]:
         assert refused(q.ack, consumer, lease_id, pocket_key, "k", 10) == reason
-    assert calls == []
-    assert [lease.expires_at for lease in q.leases.active.values()] == [30, 30]
-    assert q.latest == 0
+        assert marks() == ["unsettled", "unsettled"]
+        assert calls == []
+        assert [lease.expires_at for lease in q.leases.active.values()] == [30, 30]
+        assert q.latest == 0
     q.ack("c1", a.lease_id, "A", "k", now=10)  # the right name does reach the pocket
     assert calls == ["A.ack"]
+    assert marks() == ["acked", "unsettled"]
     assert [lease.expires_at for lease in q.leases.active.values()] == [40, 30]
 
 
