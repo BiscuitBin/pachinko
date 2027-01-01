@@ -193,7 +193,7 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `ee2c9eb`, the last change to code, tests and docs, unless a
+Quoted outputs are from commit `266539f`, the last change to code, tests and docs, unless a
 line names another commit. The commits after it change only this ticket. The first version was
 finished at `92b566b`. "Update after `T94` merged" covers what came later.
 
@@ -202,10 +202,10 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 - **Implementation summary:**
   - `record-queue`: `ack` and `nack` share one function. The first mark stands with its note, and
     the other mark is refused. `mark` and `nack_note` are fields of the held state, and
-    `PhantomData` is gone. The core specification is unchanged.
+    `PhantomData` is gone. No rule of the core specification changed.
   - `end` takes the held records out of the map, decides the six fates in one `match`, and puts back
-    what stays. Consumed versions are dropped last, so a payload whose `Drop` panics loses no other
-    record.
+    what stays. Consumed versions are dropped last, so after a payload whose `Drop` panics, the queue
+    is right. The caller then loses the list of shed versions, and the docs of `end` say so.
   - `notes` yields each stored note, for a garbage collector.
   - `record-queue-py`: a private `_Hold` has the queue and the marks. A `HeldSet` and its records
     share it, so a record kept after a completed release does not keep the other payloads.
@@ -267,7 +267,7 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 | `rule-success.OnCoreEndedWithoutCallback` | Part needs `T99` (a block's ending); dead letters are tested |
 | `surface-provides.PyHeldSetAccess` | Part needs `T99` (`EnterBlock`, `ExitBlock`); `Ack` and `Nack` are tested |
 
-- **Verification output:** at `ee2c9eb`.
+- **Verification output:** at `266539f`.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -277,12 +277,11 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 | `just py-lint` | 0 | "13 files already formatted" |
 | `just py-typecheck` | 0 | "All checks passed!" |
 | `just py-test` | 0 | "130 passed" |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.20%, floor 90% |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.21%, floor 90% |
 
-  `just mutants` is a report, not a gate. It ran at `a713dbe`, on the Rust lines this ticket
-  changed, and none has changed since: exit 2, 70 mutants, 18 caught, 51 unviable, 1 missed. The
-  missed one makes `__traverse__` do nothing. The tool does not run `pytest`, where 8 tests fail on
-  that change.
+  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 70
+  mutants, 18 caught, 51 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
+  tool does not run `pytest`, where 8 tests fail on that change.
 
 - **Review record:**
   - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
@@ -318,7 +317,7 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     `92b566b`.
 - **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
   - `670c777` merges `T96` at `0b21c23`. The guarantees of `T94` to `T96` are kept.
-  - The maintainer made three rulings on 2026-12-31, and the specification now has each:
+  - The maintainer made four rulings on 2026-12-31, and the specifications now have each:
     - "Yes, return them": a further pull that a release overtakes still returns the records it took
       (`d3e52c9`).
     - "Yes, promise it": an `ack` or `nack` that fails leaves the mark fully recorded, or not at all.
@@ -327,6 +326,8 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
       ended. It acts on its set, so a copy would be a second record for the same key. A caller who
       needs the data elsewhere sends the key, the rank and the payload. `NoCopies` says so
       (`ba3af8d`).
+    - "State the limit": if dropping the payload of an acked version panics, `end` can lose the
+      caller the list of shed versions. `EndReportsShedInOrder` says so (`1b41ee4`).
   - Two limits that the first version recorded are gone. A finalizer in the middle of `held.pull()`
     now finds every record that the core holds. And a `sys.setprofile` callback that releases the
     set as a native mark starts now gets the mark refused.
@@ -352,6 +353,21 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     out of stack in a test. The old form was not put back, because it has no case left on Python
     3.15. Instead, the tests that raise at every step now raise `RecursionError`. Fixed in
     `ee2c9eb` and `74fcfca`.
+  - Copilot reviewed pull request 145 at `0531e3d` and made one comment, marked high: after a panic
+    in the `Drop` of an acked payload, the dead letters of the same held set are lost. The builder
+    reproduced it in Rust and found it partly valid, and low. It needs a payload whose `Drop` panics
+    and a caller that catches that. It cannot happen through Python, where an error in `__del__`
+    does not unwind.
+    - Three fixes that keep the list were built in copies and turned down. Dropping the acked
+      versions first leaves states that the specification does not have. Returning the acked
+      payloads, or filling a list of the caller's, changes the call for every caller.
+    - The maintainer chose to state the limit. `266539f` does so in the docs of `end`. It also drops
+      the consumed payloads before the result moves out, because the shed versions leaked before.
+    - The test of such a panic now ends a mixed held set. It fails without that drop, and on the
+      fault from round 1.
+    - Sol and Neon agreed with the choice before the ruling. Neon then checked the fix at `47c9d1e`
+      (`ai_tmp/review/T97-copilot/findings-rev2.md`) and had no findings. It planted both faults
+      again, and the test failed on each.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
@@ -361,5 +377,6 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
   - If an ordinary exception comes just after the native `end`, a kept record also keeps the queue,
     until the record goes or the release is repeated. `release` has to clear the queue last, so that
     a repeated release can finish.
-  - The release, mark and pull tests also pass on Python 3.15.0. A free-threaded build was not tried.
+  - The release, mark and pull tests also passed on Python 3.15.0 at `ee2c9eb`. A free-threaded build
+    was not tried.
   - `T99` must reconcile the two Python rows above.

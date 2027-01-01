@@ -422,6 +422,11 @@ impl<P, N> RecordQueue<P, N> {
     /// [`Refusal::WrongQueue`] if another queue opened the held set, or else
     /// [`Refusal::HeldSetEnded`] if it has ended.
     ///
+    /// # Panics
+    ///
+    /// Panics if dropping the payload of an acked version panics. The list of shed versions is then
+    /// lost, but the held set has ended, and each version that stays is queued as the table says.
+    ///
     /// ```
     /// use record_queue::{RecordQueue, Refusal, ShedReason};
     ///
@@ -495,6 +500,8 @@ impl<P, N> RecordQueue<P, N> {
                 );
             }
         }
+        // Before `shed` moves out, because a panic would leak it after that.
+        drop(consumed);
         Ok(shed)
     }
 
