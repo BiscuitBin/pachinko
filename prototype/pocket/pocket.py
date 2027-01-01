@@ -15,7 +15,7 @@ class Pocket:
     def __init__(self, key: str, position: int, memory) -> None:
         self.key = key
         self.position: int | None = position  # None while idle or parked
-        self.parked = False  # stored only for a pocket that parks with no records
+        self.parked = False  # stored, because a pocket that parks with no records looks idle
         self.records = RecordQueue(memory)
 
     @property

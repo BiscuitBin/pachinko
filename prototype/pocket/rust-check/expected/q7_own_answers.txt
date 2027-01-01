@@ -1,1 +1,3 @@
 error[E0639]: cannot create non-exhaustive struct using struct expression
+error[E0639]: cannot create non-exhaustive struct using struct expression
+error[E0639]: cannot create non-exhaustive struct using struct expression

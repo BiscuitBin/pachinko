@@ -6,6 +6,8 @@
 //!
 //! `record-queue` is the real crate, unchanged. `record-queue-open` is a copy with the changes that
 //! layout (c) asks for.
+//!
+//! Everything here is test code, so `cargo check` needs `--all-targets`. Without it the crate is empty.
 
 #![cfg(test)]
 
