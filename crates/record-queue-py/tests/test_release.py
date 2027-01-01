@@ -2,7 +2,10 @@
 
 import sys
 import weakref
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import FrozenInstanceError
+from functools import partial
 from itertools import count, takewhile
 
 import pytest
@@ -144,6 +147,9 @@ def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[
     assert_agrees_with_core(q)
     was_open = q.held is held
     assert len(held) == (2 if was_open else 0)
+    if not was_open:
+        with pytest.raises(rq.HeldSetEnded):
+            held.pull("1")  # type: ignore
     shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
     assert held.release() == held.ended == rq.Ended((), (shed,))
     assert [(record.key, record.rank) for record in q.pull()] == [("a", 2), ("b", 1)]
@@ -180,6 +186,49 @@ def test_a_release_that_ran_out_of_stack_can_be_repeated() -> None:
             if was_open[-1]:
                 break  # The stack ran out before the set ended, as it will from here on.
     assert False in was_open
+
+
+def test_a_release_that_ran_out_of_stack_still_drops_the_queue_and_records() -> None:
+    ended = 0
+    for depth in count():
+        q = queue("a")
+        held = q.pull()
+        kept = [weakref.ref(q), *map(weakref.ref, held)]
+        try:
+            nested(held.release, depth)
+            continue
+        except RecursionError:
+            if q.held is held:
+                break  # The stack ran out before the set ended, as it will from here on.
+        del q
+        assert [ref() for ref in kept] == [None, None], depth
+        ended += 1
+    assert ended
+
+
+@pytest.mark.parametrize("call", [list, rq.HeldSet.pull])
+def test_a_set_released_while_it_builds_records_keeps_none(
+    call: Callable[[rq.HeldSet[object]], object],
+) -> None:
+    class Payload:
+        pass
+
+    for moment in count():
+        q: rq.RecordQueue[object] = rq.RecordQueue()
+        payloads = []
+        for key in ("a", "b"):
+            payload = Payload()
+            payloads.append(weakref.ref(payload))
+            q.publish(key, rank=1, payload=payload)
+        del payload
+        held = q.pull(1)
+        del q
+        ran = True
+        with suppress(rq.HeldSetEnded):
+            ran = runs_during(partial(call, held), held.release, moment)
+        if not ran:
+            break
+        assert [payload() for payload in payloads] == [None, None], moment
 
 
 @pytest.mark.parametrize("pull_again", [False, True])

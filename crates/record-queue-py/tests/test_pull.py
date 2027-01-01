@@ -1,10 +1,10 @@
 """Pulling records into a `HeldSet`, and publishing while it is open."""
 
 import copy
-import gc
 import pickle
 from collections.abc import Callable, Iterator
 from contextlib import suppress
+from functools import partial
 from itertools import count
 from typing import Any
 
@@ -134,28 +134,12 @@ def test_a_further_pull_that_holds_nothing_keeps_the_set_open() -> None:
     assert q.held is held and len(held) == 2
 
 
-@pytest.mark.parametrize("releases", [True, False])
-def test_a_finalizer_can_release_or_pull_during_a_pull(releases: bool) -> None:
-    class Payload:
-        def __init__(self) -> None:
-            self.cycle = self
-
-        def __del__(self) -> None:
-            held.release() if releases else held.pull()
-
-    q: rq.RecordQueue[object] = rq.RecordQueue()
-    # Enough records that the collector runs, and frees the payload, while they are pulled.
-    keys = [str(key) for key in range(2 * gc.get_threshold()[0])]
-    for key in keys:
-        q.publish(key, rank=1, payload=None)
-    held = q.pull(1)
-    gc.collect()
-    q.publish("0", rank=0, payload=Payload())
-    assert q.held is held and len(held) == 1
-    # This leaves one record for the finalizer to pull.
-    held.pull(len(keys) - 2)
-    assert q.held is (None if releases else held)
-    assert [record.key for record in held] == ([] if releases else keys)
+def test_a_further_pull_takes_from_its_own_queue() -> None:
+    first, second = queue("a", "b"), queue("x", "y")
+    held, other = first.pull(1), second.pull(1)
+    assert [record.key for record in held.pull()] == ["b"]
+    assert [record.key for record in other] == ["x"]
+    assert [record.key for record in other.pull()] == ["y"]
 
 
 def test_a_held_set_gives_the_same_read_only_records_each_time() -> None:
@@ -240,3 +224,79 @@ def test_held_read_during_a_pull_is_the_set_that_stays() -> None:
             break
         assert reads[-1] in (None, q.held), moment
     assert any(reads)
+
+
+def test_a_further_pull_that_ran_out_of_stack_loses_no_record() -> None:
+    keys = ["a", "b", "c", "d"]
+    interrupted = 0
+    for depth in count():
+        q = queue(*keys)
+        held = q.pull(1)
+        [first] = held
+        try:
+            nested(partial(held.pull, 2), depth)
+        except RecursionError:
+            assert q.held is held
+            shown = list(held)
+            assert len(held) == len(shown) and shown[0] is first
+            assert shown + held.pull() == list(held)
+            assert [record.key for record in held] == keys
+            if len(shown) == 1:
+                break  # The stack ran out before the core held more, as it will from here on.
+            assert len(shown) == 3
+            interrupted += 1
+    assert interrupted
+
+
+def test_a_pull_during_a_pull_of_the_same_set_returns_only_its_own_records() -> None:
+    first_to_hold = set()
+    for moment in count():
+        held = queue("a", "b", "c").pull(1)
+        answers: list[list[rq.HeldRecord[str]]] = []
+        seen: list[rq.HeldRecord[str]] = []
+
+        def pull(held=held, answers=answers) -> None:
+            answers.append(held.pull(1))
+
+        def pull_and_look(held=held, pull=pull, seen=seen) -> None:
+            pull()
+            seen.extend(held)
+
+        if not runs_during(pull, pull_and_look, moment):
+            break
+        records = list(held)
+        assert [record.key for record in records] == ["a", "b", "c"]
+        # Records compare by identity, so both pulls and both loops must give the same objects.
+        assert sorted(answers, key=lambda answer: answer[0].key) == [[records[1]], [records[2]]]
+        assert seen == records[: len(seen)], moment
+        first_to_hold.add(answers[0][0].key)
+    assert first_to_hold == {"b", "c"}
+
+
+@pytest.mark.parametrize("pull_again", [False, True])
+def test_a_release_during_a_further_pull_leaves_the_set_ended(pull_again: bool) -> None:
+    answers: list[list[rq.HeldRecord[str]]] = []
+    refusals = 0
+    for moment in count():
+        q = queue("a", "b")
+        held = q.pull(1)
+        later: list[rq.HeldSet[str]] = []
+
+        def release(q=q, held=held, later=later) -> None:
+            held.release()
+            if pull_again:
+                later.append(q.pull(1))
+
+        try:
+            if not runs_during(lambda held=held: answers.append(held.pull()), release, moment):
+                break
+        except rq.HeldSetEnded:
+            refusals += 1
+        assert len(held) == 0 and list(held) == [] and held.ended == rq.Ended((), ())
+        assert q.held is (later[0] if pull_again else None), moment
+        for other in later:
+            # The interrupted pull took nothing from the queue for the later set.
+            assert [record.key for record in [*other, *other.pull()]] == ["a", "b"], moment
+    # A pull that held records before the release still returns them.
+    assert refusals and answers
+    assert all([record.key for record in answer] == ["b"] for answer in answers)
