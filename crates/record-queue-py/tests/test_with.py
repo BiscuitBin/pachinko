@@ -337,3 +337,25 @@ def test_failed_publish_delivery_does_not_leak_payload_in_a_reference_cycle() ->
         assert ref() is None
     finally:
         gc.enable()
+
+
+def test_a_failing_callback_under_a_block_stop_is_freed_before_the_next_call() -> None:
+    refs: list[weakref.ref[Payload]] = []
+    alive_at_next: list[bool] = []
+
+    def on_shed(_: rq.Shed[str]) -> None:
+        if refs:
+            alive_at_next.append(refs[-1]() is not None)
+        local = Payload()
+        refs.append(weakref.ref(local))
+        raise ValueError("fail")
+
+    _, held, _, _ = three_mixed(on_shed)
+    gc.disable()
+    try:
+        with pytest.raises(Stop) as exc_info, held:
+            raise Stop("block")
+    finally:
+        gc.enable()
+    assert alive_at_next == [False, False]
+    assert exc_info.value.__notes__ == ["on_shed failed for 3 shed version(s)"]

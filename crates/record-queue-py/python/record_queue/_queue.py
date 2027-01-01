@@ -40,19 +40,22 @@ def _note_stop(stop: BaseException, count: int) -> None:
 
 def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]], wrap: bool) -> int:
     failures: list[tuple[Shed[T], Exception]] = []
+    failed = 0
     try:
         for version in shed:
             try:
                 on_shed(version)
             except Exception as error:
-                failures.append((version, error))
+                failed += 1
+                if wrap:
+                    failures.append((version, error))
             except BaseException as stop:
-                if failures:
-                    _note_stop(stop, len(failures))
+                if failed:
+                    _note_stop(stop, failed)
                 raise
-        if failures and wrap:
+        if failures:
             raise OnShedFailed(failures)
-        return len(failures)
+        return failed
     finally:
         # `failures` holds errors whose tracebacks point back to this frame.
         del failures
