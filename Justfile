@@ -628,9 +628,10 @@ py-test *args: lock-check py-build
 # Both belong to the throwaway sketch under prototype/pocket/, which never reaches
 # `main`, so neither is part of `just check`.
 [group('develop')]
-[doc('Run the ten scenarios of the throwaway pocket sketch')]
+[doc('Run the ten scenarios and the tries of the throwaway pocket sketch')]
 prototype-scenarios: _env
     python -B prototype/pocket/scenarios.py
+    python -B prototype/pocket/questions.py
 
 [group('develop')]
 [doc('Check offline which pocket layouts compile against record-queue')]
