@@ -24,8 +24,11 @@
 --     Publish, Ack, or Nack): ordinary Python TypeError. (Contains
 --     returns False at run time for non-strings; its static type
 --     annotation takes str.)
---   - Durability and crash/interrupt recovery (e.g. write-ahead log):
---     belongs to a later layer.
+--   - Durability (e.g. write-ahead log), and recovery from a crash, an
+--     interrupt such as KeyboardInterrupt, or running out of memory:
+--     belongs to a later layer. An ordinary exception raised inside Pull
+--     or Release, such as RecursionError, is not excluded: see
+--     HeldSetAfterFailure.
 --   - Thread safety: nothing is promised; callers sharing a queue use
 --     their own lock.
 --   - Multi-pocket features: docs/specs/pachinko.allium.
@@ -875,8 +878,8 @@ surface PyQueueAccess {
         Pull(py_queue, limit?)
         Contains(py_queue, key)
 
-    -- queue.held reaches the same open PyHeldSet returned by Pull (or
-    -- None) so a lost hold can be recovered and released.
+    -- queue.held reaches the open PyHeldSet (or None), which is the one
+    -- Pull returned, so a lost hold can be recovered and released.
     related:
         for held_set in py_queue.open_holds:
             PyHeldSetAccess(held_set)
@@ -887,6 +890,20 @@ surface PyQueueAccess {
         -- no key enumeration, returning False without raising at run time
         -- for any non-str or lone-surrogate key; its static type
         -- annotation takes str so a type checker reports non-str keys.
+
+    @guarantee HeldSetAfterFailure
+        -- If Pull raises an ordinary exception after the hold opened,
+        -- queue.held still gives that open PyHeldSet with its records,
+        -- until the hold ends. If Release raises one, the PyHeldSet is
+        -- either still open and unchanged, or ended in the core and in
+        -- Python alike; the next Release that completes gives the full
+        -- Ended in both cases.
+
+    @guarantee NoCopies
+        -- copy.copy, copy.deepcopy and pickling raise TypeError for a
+        -- PyQueue and for a PyHeldSet, because a copy would be a second
+        -- one for the same core/RecordQueue or core/HeldSet
+        -- (OnePyQueuePerCore, OnePyHeldSetPerCore).
 
     @guarantee OnShedReentrancy
         -- Calling back into the queue from on_shed is neither prevented

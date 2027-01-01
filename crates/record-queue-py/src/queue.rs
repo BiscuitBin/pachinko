@@ -6,9 +6,9 @@
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
-use pyo3::types::PyInt;
+use pyo3::types::{PyInt, PyList};
 use record_queue::{
-    HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
+    HeldSet, HeldView, PublishOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
 };
 
 pyo3::create_exception!(
@@ -39,6 +39,8 @@ pub(crate) struct NativeQueue {
     queue: RecordQueue<PyObj, PyObj>,
     /// The arrival of the next accepted publish.
     next_arrival: i64,
+    /// The open held set, and the Python object that stands for it.
+    open: Option<(HeldSet, Py<PyAny>)>,
 }
 
 #[pymethods]
@@ -65,33 +67,62 @@ impl NativeQueue {
         Ok((outcome_tag(result.outcome)?, shed))
     }
 
-    /// Returns the records a pull holds, or an empty list if it opened no held set.
-    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
+    /// Makes `held_set` the open held set, unless the pull takes no record.
+    // It returns no records, because a failure on their way to the caller would lose them.
+    fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>, held_set: Py<PyAny>) -> PyResult<()> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
-        match self.queue.pull(limit).map_err(refusal_to_python)? {
-            PullOutcome::Held { records, .. } => Ok(held_to_python(records)),
-            PullOutcome::NothingHeld => Ok(Vec::new()),
-            _ => Err(PyRuntimeError::new_err("unexpected pull outcome")),
+        self.queue.pull(limit).map_err(refusal_to_python)?;
+        self.open = self.queue.open_held_set().map(|core| (core, held_set));
+        Ok(())
+    }
+
+    /// Pulls into `held_set`, and returns only the records this adds.
+    ///
+    /// Returns `None` and changes nothing if `held_set` is not the open one.
+    fn pull_more(
+        &mut self,
+        limit: Option<&Bound<'_, PyAny>>,
+        held_set: &Bound<'_, PyAny>,
+    ) -> PyResult<Option<Vec<HeldRow>>> {
+        let Some((core, _)) = self.open.as_ref().filter(|(_, open)| held_set.is(open)) else {
+            return Ok(None);
+        };
+        let limit = limit.map(limit_from_python).transpose()?.flatten();
+        let records = self.queue.pull_more(core, limit);
+        records
+            .map(|records| Some(held_to_python(records)))
+            .map_err(refusal_to_python)
+    }
+
+    /// Returns the open held set, if there is one.
+    fn open_set(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.open.as_ref().map(|(_, open)| open.clone_ref(py))
+    }
+
+    /// Returns the records of `held_set`, or an empty list if it is not the open one.
+    fn held(&self, held_set: &Bound<'_, PyAny>) -> Vec<HeldRow> {
+        if !self
+            .open
+            .as_ref()
+            .is_some_and(|(_, open)| held_set.is(open))
+        {
+            return Vec::new();
         }
+        held_to_python(self.queue.held_records())
     }
 
-    /// Pulls into the open held set, and returns only the records this adds.
-    fn pull_more(&mut self, limit: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<HeldRow>> {
-        let limit = limit.map(limit_from_python).transpose()?.flatten();
-        let Some(held_set) = self.queue.open_held_set() else {
-            return Err(PyRuntimeError::new_err("no held set is open"));
+    /// Ends `held_set` and adds the versions it shed to `shed`, in the core's order.
+    ///
+    /// Does nothing if `held_set` is not the open one.
+    // It returns no versions, because a failure on their way to the caller would lose them.
+    fn end(&mut self, held_set: &Bound<'_, PyAny>, shed: &Bound<'_, PyList>) -> PyResult<()> {
+        let Some((core, _)) = self.open.take_if(|(_, open)| held_set.is(&*open)) else {
+            return Ok(());
         };
-        let records = self.queue.pull_more(&held_set, limit);
-        records.map(held_to_python).map_err(refusal_to_python)
-    }
-
-    /// Ends the open held set, and returns the versions it shed in the core's order.
-    fn end(&mut self) -> PyResult<Vec<ShedRow>> {
-        let Some(held_set) = self.queue.open_held_set() else {
-            return Err(PyRuntimeError::new_err("no held set is open"));
-        };
-        let shed = self.queue.end(&held_set).map_err(refusal_to_python)?;
-        shed.into_iter().map(shed_to_python).collect()
+        let versions = self.queue.end(&core).map_err(refusal_to_python)?;
+        versions
+            .into_iter()
+            .try_for_each(|version| shed.append(shed_to_python(version)?))
     }
 
     fn __len__(&self) -> usize {
@@ -109,12 +140,14 @@ impl NativeQueue {
         reason = "`#[pymethods]` puts a trait method of this name beside it"
     )]
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(self.open.as_ref().map(|(_, open)| open))?;
         self.queue
             .payloads()
             .try_for_each(|payload| visit.call(&payload.0))
     }
 
     fn __clear__(&mut self) {
+        self.open = None;
         self.queue = RecordQueue::new();
     }
 }
@@ -175,7 +208,7 @@ fn shed_to_python(shed: ShedVersion<PyObj, PyObj>) -> PyResult<ShedRow> {
 #[cfg(test)]
 mod tests {
     use pyo3::prelude::*;
-    use pyo3::types::PyDict;
+    use pyo3::types::{PyDict, PyList};
 
     use super::{_NativeRefusal, NativeQueue, PyObj};
 
@@ -200,6 +233,12 @@ mod tests {
             answer.expect("accepted");
         }
         queue
+    }
+
+    /// The rows that the native `held` gives for a held set. Any object can stand for one.
+    fn rows_of(queue: &Bound<'_, NativeQueue>, held_set: &Bound<'_, PyDict>) -> String {
+        let rows = queue.call_method1("held", (held_set,));
+        rows.expect("rows").to_string()
     }
 
     /// The whole text of a native refusal, or the type name of a built-in exception.
@@ -304,7 +343,7 @@ mod tests {
     fn each_accepted_publish_spends_an_arrival_while_a_held_set_is_open() {
         Python::attach(|py| {
             let queue = queue_of(&[("k1", 1)], py);
-            queue.call_method1("pull", (1,)).expect("no hold");
+            queue.call_method1("pull", (1, py.None())).expect("no hold");
             // Deferred, deferred again, stale and a new key.
             let accepted = [("k1", 2), ("k1", 3), ("k1", 1), ("k2", 1)];
             for ((key, rank), arrivals) in accepted.into_iter().zip(2..) {
@@ -319,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_answers_in_rows_and_takes_a_limit_of_any_size() {
+    fn held_gives_the_rows_of_a_pull_with_a_limit_of_any_size() {
         Python::attach(|py| {
             let both = "[('b', 1, 'x'), ('a', 1, 'x')]";
             for (limit, expected) in [
@@ -333,10 +372,18 @@ mod tests {
             ] {
                 let queue = queue_of(&[("b", 1), ("a", 1)], py);
                 let limit = py.eval(limit, None, None).expect("a limit");
-                let rows = queue.call_method1("pull", (limit,)).expect("no hold");
-                assert_eq!(rows.to_string(), expected);
-                let held = queue.borrow().queue.held_records().len();
-                assert_eq!(rows.len().expect("a list"), held);
+                let set = PyDict::new(py);
+                let held = || rows_of(&queue, &set);
+                assert_eq!(held(), "[]");
+                queue.call_method1("pull", (limit, &set)).expect("no hold");
+                let open = queue.call_method0("open_set").expect("a held set or None");
+                assert_eq!(!open.is_none(), expected != "[]");
+                assert_eq!(held(), expected);
+                // A waiting version is not the one handed out.
+                queue
+                    .call_method1("publish", ("b", 2, "y"))
+                    .expect("accepted");
+                assert_eq!(held(), expected);
             }
         });
     }
@@ -345,32 +392,40 @@ mod tests {
     fn a_limit_is_checked_before_the_open_held_set() {
         Python::attach(|py| {
             let queue = queue_of(&[("k1", 1)], py);
-            assert_eq!(refused(queue.call_method1("pull", ("1",)), py), "TypeError");
-            queue.call_method1("pull", (1,)).expect("no hold");
-            assert_eq!(refused(queue.call_method1("pull", ("1",)), py), "TypeError");
-            let open = refused(queue.call_method1("pull", (0,)), py);
+            assert_eq!(
+                refused(queue.call_method1("pull", ("1", py.None())), py),
+                "TypeError"
+            );
+            queue.call_method1("pull", (1, py.None())).expect("no hold");
+            assert_eq!(
+                refused(queue.call_method1("pull", ("1", py.None())), py),
+                "TypeError"
+            );
+            let open = refused(queue.call_method1("pull", (0, py.None())), py);
             assert_eq!(open, "_NativeRefusal: already_held");
         });
     }
 
     #[test]
-    fn pulling_more_answers_in_rows_and_needs_an_open_held_set() {
+    fn pulling_more_answers_in_rows_and_needs_the_open_held_set() {
         Python::attach(|py| {
             let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
-            let pull_more = |limit| {
+            let (set, other) = (PyDict::new(py), PyDict::new(py));
+            let pull_more = |limit, held_set| {
                 let limit = py.eval(limit, None, None).expect("a limit");
-                queue.call_method1("pull_more", (limit,))
+                queue.call_method1("pull_more", (limit, held_set))
             };
-            assert_eq!(refused(pull_more(c"None"), py), "RuntimeError");
-            queue.call_method1("pull", (1,)).expect("no hold");
-            assert_eq!(refused(pull_more(c"'1'"), py), "TypeError");
+            assert!(pull_more(c"'1'", &set).expect("no answer").is_none());
+            queue.call_method1("pull", (1, &set)).expect("no hold");
+            assert!(pull_more(c"'1'", &other).expect("no answer").is_none());
+            assert_eq!(refused(pull_more(c"'1'", &set), py), "TypeError");
             for (limit, expected) in [
                 (c"-10**100", "[]"),
                 (c"1", "[('b', 1, 'x')]"),
                 (c"10**100", "[('a', 1, 'x')]"),
                 (c"None", "[]"),
             ] {
-                let rows = pull_more(limit).expect("an open hold");
+                let rows = pull_more(limit, &set).expect("an open hold");
                 assert_eq!(rows.to_string(), expected);
             }
             assert_eq!(queue.borrow().queue.held_records().len(), 3);
@@ -381,22 +436,33 @@ mod tests {
     fn an_end_answers_in_rows_by_position_and_queues_at_the_arrivals_spent() {
         Python::attach(|py| {
             let queue = queue_of(&[("c", 1), ("b", 1), ("a", 1)], py);
-            let end = || queue.call_method0("end");
-            queue.call_method1("pull", (2,)).expect("no hold");
+            let (set, later) = (PyDict::new(py), PyDict::new(py));
+            let end = || {
+                let shed = PyList::empty(py);
+                let answer = queue.call_method1("end", (&set, &shed));
+                answer.expect("an open held set, or nothing to do");
+                shed.to_string()
+            };
+            queue.call_method1("pull", (2, &set)).expect("no hold");
             // "b" and "c" are deferred. "Z" is new, and sorts before the keys that arrived first.
             for (key, rank) in [("b", 2), ("c", 2), ("Z", 1)] {
                 let answer = queue.call_method1("publish", (key, rank, "y"));
                 answer.expect("accepted");
             }
-            let rows = end().expect("an open hold").to_string();
             assert_eq!(
-                rows,
+                end(),
                 "[('c', 1, 'x', 'superseded', None), ('b', 1, 'x', 'superseded', None)]"
             );
-            assert_eq!(refused(end(), py), "RuntimeError");
-            let rows = queue.call_method1("pull", (py.None(),)).expect("no hold");
+            // Neither call reaches the later held set.
+            let pull = queue.call_method1("pull", (py.None(), &later));
+            pull.expect("no hold");
+            queue
+                .call_method1("publish", ("c", 3, "z"))
+                .expect("accepted");
+            assert_eq!(end(), "[]");
+            assert_eq!(rows_of(&queue, &set), "[]");
             assert_eq!(
-                rows.to_string(),
+                rows_of(&queue, &later),
                 "[('c', 2, 'y'), ('b', 2, 'y'), ('a', 1, 'x'), ('Z', 1, 'y')]"
             );
         });

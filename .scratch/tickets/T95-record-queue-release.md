@@ -194,8 +194,9 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `d59463c`, the last change to code, tests and docs, unless a
-line names another commit. The commit after it changes only this ticket.
+Quoted outputs are from commit `afea01d`, the last change to code, tests and docs, unless a
+line names another commit. The commit after it changes only this ticket. The first version was
+finished at `d59463c`. "Update after `T94` merged" covers what came later.
 
 - **Baseline:** `just check` at `bac84ba`, before any edit: "All checks passed and the
   worktree is unchanged."
@@ -207,20 +208,24 @@ line names another commit. The commit after it changes only this ticket.
   - `record-queue`: `end` refuses a held set of another queue, then one that has ended. It moves
     payloads out, so it needs no `P: Clone`. Each end adds 1 to `generation`, so the handle of an
     ended set never equals a later one. No field was added.
-  - `record-queue-py`: the native `end` takes no handle, so what protects a later held set is that
-    an ended `HeldSet` answers from its own result. One field holds the queue while the set is open
-    and the `Ended` after that, so a kept set does not keep the queue's payloads alive.
+  - `record-queue-py`: the native queue stores the open `HeldSet` beside the core's handle, and
+    nothing else records that a set is open. The native `end` takes the `HeldSet` to end, and does
+    nothing if that is not the open one, so an old, copied or hand-built set cannot end a later
+    hold. An ended set drops its queue, so a kept set does not keep the queue's payloads alive.
   - `HeldRecord` and `HeldSet` moved from `_held.py`, which is gone, to `_queue.py`: `release()`
     made the two modules import each other.
-  - `release()` sets both fields before it frees anything, because a finalizer or a weak
-    reference's callback can look at the set.
+  - A set's records and its `Ended` are built when they are first read, and each is stored only if
+    no other call has stored one. The native `end` puts the shed versions in a list the set already
+    has, so a release that fails can be repeated in full.
   - Every version that `end` sheds is superseded until `T97`, so Python puts them all in
     `Ended.superseded`.
 - **Team decisions, not the maintainer's:**
   - `HeldSetAccess` offers `End(queue, held_set)` with `queue` a free argument, like `key`.
     `held_set.queue` there would make `wrong_queue` unreachable from the surface.
   - A `wrong_queue` refusal names both the queue and the held set.
-  - A copied or hand-built Python `HeldSet` is unsupported and has no guard. See the open points.
+  - A `HeldSet(...)` built by hand is unsupported. It cannot end a hold. Copies are refused.
+  - `HeldSetAfterFailure` and `NoCopies` are new guarantees in `record-queue-py.allium`, and its
+    Excludes line on recovery now names only a crash, an interrupt and running out of memory.
 - **Obligation reconciliation (`record-queue` and `record-queue-py`):** counted as in `T93` and
   `T94`, with the same kinds of reason.
   - `record-queue`: 27 obligations, 16 covered, 11 uncovered.
@@ -260,20 +265,20 @@ line names another commit. The commit after it changes only this ticket.
 | `surface-provides.PyHeldSetAccess` | Part needs `T96`, `T97` and `T99`; `Release` and `ReadEnded` are tested |
 | `entity-fields.PyQueue` | Part needs `T98` (`on_shed`) |
 
-- **Verification output:** at `d59463c`.
+- **Verification output:** at `afea01d`.
 
 | Command | Exit | Result |
 | --- | --- | --- |
 | `just check-specs` | 0 | "2 files, 0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed" |
 | `just test` | 0 | "38 tests run: 38 passed, 0 skipped", and 24 doc tests passed |
 | `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
-| `just py-lint` | 0 | "11 files already formatted" |
+| `just py-lint` | 0 | "12 files already formatted" |
 | `just py-typecheck` | 0 | "All checks passed!" |
-| `just py-test` | 0 | "58 passed" |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.84%, floor 90% |
+| `just py-test` | 0 | "75 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.85%, floor 90% |
 
-  `just mutants` for both crates is a report, not a gate. At `e2fb3ec`, after which no Rust file
-  changed: exit 2, 145 mutants, 51 caught, 91 unviable, 3 missed. The three are the ones `T93` and
+  `just mutants` for both crates is a report, not a gate. At `fcf05fe`, after which no Rust file
+  changed: exit 2, 148 mutants, 55 caught, 90 unviable, 3 missed. The three are the ones `T93` and
   `T94` reported: `__len__` fixed to 1, and `__traverse__` and `__clear__` as no-ops. The tool does
   not run `pytest`.
 
@@ -310,10 +315,31 @@ line names another commit. The commit after it changes only this ticket.
     reviewer: code run by a freed payload or record could see a set that was half ended. Fixed in
     `5c113de` and `d59463c`, with a test that fails on both earlier forms. Neon's probe passes on
     `d59463c`.
+- **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
+  - `57e7898` merges `main` at `08ab9fe`, with the fixes from the review of pull request 142. Its
+    guarantees are kept. Two changed form: the native `pull` returns nothing, and `queue.held` gives
+    the set that the pull stored, where `T94` built it again.
+  - The merge showed four faults, all from storing "open" both in the core and in Python: a set
+    released during its own pull looked open again; that pull could return another caller's set; a
+    release that failed after the core's end could not be repeated; and a release during a release
+    of the same set could end a later one. Fixed in `5981a44`, each with a test that failed on
+    `57e7898`. `fcf05fe` then repaired the metrics gate, which `5981a44` fails.
+  - Review at `fcf05fe` (`ai_tmp/review/T95-carry/verdicts.md`) by Sol, Neon and Copilot CLI: 5
+    distinct findings, 3 valid, all low. Fixed: a guarantee that promised too much (`e602896`), and
+    raw rows kept after a release (`afea01d`). The third is the first open point. Withdrawn: a loop
+    that a release overtakes as it starts. Rejected: a partial `Ended`, because no Python code can
+    run inside the native `end`.
+  - Neon planted 22 faults at `fcf05fe`, and the tests caught 20. One of the others changes nothing
+    a caller sees. The other drops the copy a loop takes, which no test can show before `T96`.
+  - Copilot reviewed pull request 143 twice. Its three comments on `57e7898` are three of the four
+    faults above. Its two on `fcf05fe` were stale lines in these notes, now corrected.
 - **Open points:**
-  - A copy made with `copy.copy(held)`, or by calling `HeldSet(...)`, can release a later held set
-    of the same queue. `copy.copy(queue)` shares the native queue in the same way, and has since
-    `T93`. If copies should be refused, the specification must say so first, for both classes.
+  - `T96`: if a release fails after the core's end, the ended set can keep its records and its queue
+    until `ended` or `release()` is next called. Every answer is still right. A check of
+    `queue.held` while the records are built does not close this.
+  - `T96`: the native `held` takes the `HeldSet`, and a set keeps its records once they are built, so
+    `HeldSet.pull` must refresh them.
+  - `T97`: a set's records may not be built yet when a mark arrives.
   - `T96` should look again at one ordering helper in `queue.rs`: `pull_more` may share the whole
     selection path of `pull`.
   - `T97` must split `Ended` by reason, read `Deferred.position`, which still has its `dead_code`
