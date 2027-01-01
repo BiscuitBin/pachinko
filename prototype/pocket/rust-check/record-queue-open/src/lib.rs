@@ -11,7 +11,7 @@ pub use answer::{
 };
 pub use held_set::HeldSet;
 pub use queue::RecordQueue;
-pub use rank_memory::RankMemoryKind;
+pub use rank_memory::{LentRanks, RankMemory, RankMemoryKind};
 
 /// Returns the version of this crate.
 ///

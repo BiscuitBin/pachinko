@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
+#[cfg(not(feature = "unbounded"))]
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
 /// Which rank memory a queue is created with.
@@ -27,10 +28,31 @@ impl RankMemoryKind {
     }
 }
 
+/// What `RankMemory` asks for today.
+#[cfg(not(feature = "unbounded"))]
+pub trait Bounds: Debug + Send + Sync + UnwindSafe + RefUnwindSafe {}
+#[cfg(not(feature = "unbounded"))]
+impl<T: Debug + Send + Sync + UnwindSafe + RefUnwindSafe> Bounds for T {}
+
+/// What is left if `RecordQueue` may lose those traits.
+#[cfg(feature = "unbounded")]
+pub trait Bounds: Debug {}
+#[cfg(feature = "unbounded")]
+impl<T: Debug> Bounds for T {}
+
+/// A rank memory that a queue is lent for one call and never stores.
+pub trait LentRanks {
+    /// As [`RankMemory::last_rank`].
+    fn last_rank(&self, key: &str) -> Option<i64>;
+
+    /// As [`RankMemory::remember`].
+    fn remember(&mut self, key: &str, rank: i64);
+}
+
 /// The last rank of each key that left one queue.
 ///
 /// Each bound is a trait that `RecordQueue` would lose without it.
-pub(crate) trait RankMemory: Debug + Send + Sync + UnwindSafe + RefUnwindSafe {
+pub trait RankMemory: Bounds {
     /// Returns the rank remembered for `key`. A memory may have forgotten it.
     fn last_rank(&self, key: &str) -> Option<i64>;
 

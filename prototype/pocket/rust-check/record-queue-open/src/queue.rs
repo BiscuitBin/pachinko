@@ -10,7 +10,7 @@ use crate::answer::{
     HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, Refusal, ShedReason, ShedVersion,
 };
 use crate::held_set::HeldSet;
-use crate::rank_memory::{RankMemory, RankMemoryKind};
+use crate::rank_memory::{LentRanks, RankMemory, RankMemoryKind};
 
 /// One pocket's records, at most one for each key.
 ///
@@ -150,9 +150,15 @@ impl<P, N> RecordQueue<P, N> {
     /// ```
     #[must_use]
     pub fn with_rank_memory(kind: RankMemoryKind) -> Self {
+        Self::with_memory(kind.create())
+    }
+
+    /// Creates an empty queue that stores a memory made by its caller.
+    #[must_use]
+    pub fn with_memory(rank_memory: Box<dyn RankMemory>) -> Self {
         Self {
             records: BTreeMap::new(),
-            rank_memory: kind.create(),
+            rank_memory,
             token: Arc::new(()),
             generation: 0,
             open: false,
@@ -192,11 +198,36 @@ impl<P, N> RecordQueue<P, N> {
         arrival: i64,
         payload: P,
     ) -> Result<PublishResult<P, N>, Refusal> {
+        let last_rank = |key: &str| self.rank_memory.last_rank(key);
+        Self::publish_into(&mut self.records, last_rank, key, rank, arrival, payload)
+    }
+
+    /// As `publish`, judging a key that left by `ranks` and not by the queue's own memory.
+    pub fn publish_with(
+        &mut self,
+        ranks: &impl LentRanks,
+        key: String,
+        rank: i64,
+        arrival: i64,
+        payload: P,
+    ) -> Result<PublishResult<P, N>, Refusal> {
+        let last_rank = |key: &str| ranks.last_rank(key);
+        Self::publish_into(&mut self.records, last_rank, key, rank, arrival, payload)
+    }
+
+    fn publish_into(
+        records: &mut BTreeMap<String, Record<P, N>>,
+        last_rank: impl FnOnce(&str) -> Option<i64>,
+        key: String,
+        rank: i64,
+        arrival: i64,
+        payload: P,
+    ) -> Result<PublishResult<P, N>, Refusal> {
         let version = Version { rank, payload };
-        let record = self.records.get_mut(&key);
+        let record = records.get_mut(&key);
         let newest = match &record {
             Some(record) => Some(record.newest_rank()),
-            None => self.rank_memory.last_rank(&key),
+            None => last_rank(&key),
         };
         let (outcome, reason, shed) = match (newest.map(|newest| rank.cmp(&newest)), record) {
             (Some(Ordering::Equal), _) => return Err(Refusal::EqualRank),
@@ -207,7 +238,7 @@ impl<P, N> RecordQueue<P, N> {
                 record.supersede(version, arrival),
             ),
             (_, None) => {
-                self.records.insert(
+                records.insert(
                     key,
                     Record {
                         version,
@@ -470,7 +501,34 @@ impl<P, N> RecordQueue<P, N> {
     /// # Ok::<(), Refusal>(())
     /// ```
     pub fn end(&mut self, held_set: &HeldSet) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
+        let (shed, left) = self.end_and_report(held_set)?;
+        for (key, rank) in left {
+            self.rank_memory.remember(&key, rank);
+        }
+        Ok(shed)
+    }
+
+    /// As `end`, remembering in `ranks` and not in the queue's own memory.
+    pub fn end_with(
+        &mut self,
+        ranks: &mut impl LentRanks,
+        held_set: &HeldSet,
+    ) -> Result<Vec<ShedVersion<P, N>>, Refusal> {
+        let (shed, left) = self.end_and_report(held_set)?;
+        for (key, rank) in left {
+            ranks.remember(&key, rank);
+        }
+        Ok(shed)
+    }
+
+    /// Ends the set, and also returns each key that left, with its rank.
+    #[expect(clippy::type_complexity, reason = "a prototype")]
+    fn end_and_report(
+        &mut self,
+        held_set: &HeldSet,
+    ) -> Result<(Vec<ShedVersion<P, N>>, Vec<(String, i64)>), Refusal> {
         self.check_open(held_set)?;
+        let mut left = Vec::new();
         self.open = false;
         self.generation += 1;
         let mut shed = Vec::new();
@@ -500,7 +558,7 @@ impl<P, N> RecordQueue<P, N> {
                 };
                 self.records.insert(key.clone(), newer);
             } else {
-                self.rank_memory.remember(&key, record.version.rank);
+                left.push((key.clone(), record.version.rank));
             }
             let version = record.version;
             if let Some(reason) = reason {
@@ -517,7 +575,7 @@ impl<P, N> RecordQueue<P, N> {
         }
         // Before `shed` moves out, because a panic would leak it after that.
         drop(consumed);
-        Ok(shed)
+        Ok((shed, left))
     }
 
     /// Takes out each held record whose held version leaves at the end of its set, in order.
