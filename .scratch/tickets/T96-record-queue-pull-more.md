@@ -153,8 +153,9 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `96259d0`, the last change to code, tests and docs, unless a
-line names another commit. The commit after it changes only this ticket.
+Quoted outputs are from commit `a77a199`, the last change to code, tests and docs, unless a
+line names another commit. The commit after it changes only this ticket. The first version was
+finished at `96259d0`. "Update after `T94` merged" covers what came later.
 
 - **Baseline:** `just check` at `a5ed231`, before any edit: "All checks passed and the
   worktree is unchanged."
@@ -163,20 +164,22 @@ line names another commit. The commit after it changes only this ticket.
     `hold`, which selects the records and makes every view before it changes one. `end` and
     `pull_more` share `check_open`, which refuses another queue's set first and an ended one second.
     No field was added.
-  - `record-queue-py`: the native `pull_more` takes no handle and raises `RuntimeError` if no set is
-    open. `HeldSet.pull` refuses an ended set before it calls the native queue.
-  - The collector can run while `HeldSet.pull` builds its records, and a payload's finalizer can then
-    release the set or pull more. So the method takes the list and its length first, and inserts the
-    new records there.
-  - Only `HeldSet` now builds `HeldRecord`s.
+  - `record-queue-py`: a held set owns a list of rows, and the native `pull` and `pull_more` add to
+    it. So a call that fails after the core holds the records loses none of them. `pull_more` takes
+    the `HeldSet`, returns only the rows it added, and changes nothing if that is not the open set.
+  - Each `HeldRecord` is built when it is first needed, once for each key, so a record that was
+    handed out is the same object in every later loop.
+  - Other code, such as a finalizer, can use the set while its records are built. So `HeldSet.pull`
+    and a loop take the set's own record table before anything else, and a loop copies the rows.
+  - `release` drops the rows, the records and the queue before it builds its result.
   - Both models read a negative limit wrongly. No first pull could show it, but `pull_more` does.
     Both are fixed.
 - **Team decisions, not the maintainer's:**
   - A limit of the wrong type on an ended set raises `HeldSetEnded`, not `TypeError`, because this
     ticket puts the ended check first. The specification is silent, so no test or doc promises it.
-  - Code that runs in `HeldSet.pull` between taking the length and the native call, and that calls
-    the same set, can still put records out of order. A `sys.setprofile` callback did. No finalizer
-    did: nothing there makes the collector run. `release()` can be interrupted in the same way.
+  - If a release overtakes `HeldSet.pull` after the core held the records, the call returns them and
+    the set has ended. The specification is silent. `HeldSetEnded` there would hide that they were
+    held.
 - **Obligation reconciliation (`record-queue` and `record-queue-py`):** counted as in `T93` to
   `T95`, with the same kinds of reason.
   - `record-queue`: 8 obligations, 8 covered, 0 uncovered.
@@ -199,20 +202,19 @@ line names another commit. The commit after it changes only this ticket.
 | `surface-provides.HeldSetAccess` | Part needs `T97` (`Ack`, `Nack`); `PullMore` and `End` are tested |
 | `surface-provides.PyHeldSetAccess` | Part needs `T97` and `T99`; `PullMore`, `Release` and `ReadEnded` are tested |
 
-- **Verification output:** at `96259d0`.
+- **Verification output:** at `a77a199`.
 
 | Command | Exit | Result |
 | --- | --- | --- |
 | `just test` | 0 | "41 tests run: 41 passed, 0 skipped", and 25 doc tests passed |
 | `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
-| `just py-lint` | 0 | "11 files already formatted" |
+| `just py-lint` | 0 | "12 files already formatted" |
 | `just py-typecheck` | 0 | "All checks passed!" |
-| `just py-test` | 0 | "62 passed" |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.88%, floor 90% |
+| `just py-test` | 0 | "86 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.87%, floor 90% |
 
-  `just mutants` is a report, not a gate. At `823d5e3`, limited to the Rust lines this ticket had
-  changed: exit 0, 36 mutants, 8 caught, 28 unviable, 0 missed. After it, one doc comment is the
-  only change to a Rust source file.
+  `just mutants` is a report, not a gate. At `a77a199`, limited to the Rust lines that differ from
+  `7756f1d`: exit 0, 45 mutants, 8 caught, 37 unviable, 0 missed.
 
 - **Review record:**
   - The maintainer ruled on 2026-12-31 that the seven tickets run in order as stacked pull
@@ -244,10 +246,28 @@ line names another commit. The commit after it changes only this ticket.
     valid, 1 partly valid. Two assertions were cut, two checks were made to catch more, and the doc
     of `HeldSet.pull` now gives the order; a longer rewrite of it was withdrawn. Fixed in `ede0263`
     and `96259d0`.
+- **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
+  - `4e35cd7` merges `T95` at `7756f1d`, with the fixes from the review of pull request 142. Their
+    guarantees are kept. `HeldSetAfterFailure` now covers `PullMore` too (`eb87182`, `f4f3505`).
+  - `a04d355` rewrites `HeldSet.pull` on `T95`'s storage, and closes two known gaps: a
+    `sys.setprofile` callback that could upset the order of the records, and `T95`'s ended set that
+    could keep its records and queue after a release that failed.
+  - Review at `a04d355` (`ai_tmp/review/T96-carry/verdicts.md`) by Sol, Neon and Copilot CLI: 6
+    distinct findings, all valid. One was high: a pull that ran while a loop was starting added its
+    records to that loop. Low: an interrupted release could keep payloads; the native `pull` sorted
+    its batch twice; `HeldSetAfterFailure` read as if an ended set were open; and two tests missed a
+    fault. Fixed in `f4f3505` and `a77a199`. The finder checked the fix of the high one.
+  - The builder planted 29 faults at `a04d355`, and the tests caught them all. Neon planted more, and
+    two passed unseen. Both are caught at `a77a199`.
+  - The test that used the garbage collector is gone. Two tests that run a pull or a release at every
+    call and return replace it. The old test still passed at `a04d355`.
 - **Open points:**
+  - An interrupt right after the native `end` leaves an ended set with its queue and records until
+    `release()` is called again. Every answer is right, and the specification excludes interrupts.
+  - `T97`: a mark can arrive before its `HeldRecord` is built. `_held_records` builds them, by key.
   - The fix of the Rust model for a 32-bit target was not run on one.
   - `T97` adds `HeldRecord.held_set` and should test it for a record from `held.pull`. With `ack`
-    and `nack` the bridge's open-set lookup has four callers, and sharing it then saves 3 lines.
+    and `nack` the bridge's open-set lookup has four callers, and sharing it may then save lines.
     `assert_refused` in `tests/end.rs` should take both new calls.
   - A pull with a limit below 1 still scans and sorts the whole queue. An early return in `hold`
     costs 2 lines, if a caller ever needs it.
