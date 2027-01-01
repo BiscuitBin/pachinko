@@ -411,7 +411,7 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 ## Hand-back notes
 
 The report is `.scratch/research/pocket-and-pocket-queue/README.md`. It names the prototype commit
-`fa97847`. In this ticket, "Queue" for the layer above the pockets is the name from before the
+`9fd1758`. In this ticket, "Queue" for the layer above the pockets is the name from before the
 rulings. It is called `Board` now.
 
 - **Baseline:** `just check` at `50fb6b3`, before any edit, in both worktrees: exit 0 each time, "All
@@ -436,7 +436,12 @@ report has it.
 | 6. New pocket first | There is room. Only recorded |
 | 7. The trait | None until there is a second store. Decision 0019 is to be amended |
 | 8. The name | `Board` |
-| 9. Remembered ranks, under review since 2027-01-01 | One store for the deployment, lent through the pocket to the record queue, for each publish and each hold end. It counts keys for each pocket, and never calls a pocket. Decision 0041 is to be amended |
+| 9. Remembered ranks | Each pocket keeps its own, inside its record queue, as `record-queue` works today. Nothing is lent, and decision 0041 stands |
+
+Ruling 9 changed on the same day. The first ruling was one store for the deployment, lent for each call.
+The question had given Apache Iggy as stronger support than it is. The maintainer was told, talked it
+through, and ruled again for reasons of their own, which are in the report. Checkpoints 1 and 2 below
+reviewed the work in its first form.
 
 Deleting a pocket stays open on purpose, and the report proposes nothing.
 
@@ -449,7 +454,7 @@ Deleting a pocket stays open on purpose, and the report proposes nothing.
   pocket its empty record queue, the end of a hold has two named answers, and asking for the next pocket
   changes nothing.
 
-### Verification on the prototype branch, at `fa97847`
+### Verification on the prototype branch, at `9fd1758`
 
 - `just prototype-scenarios`: exit 0, "10 of 10 scenarios passed", and every try in `questions.py`.
 - The deliberate break, in a copy: a lapse moves the pocket to the next number instead of keeping its
@@ -471,7 +476,8 @@ Deleting a pocket stays open on purpose, and the report proposes nothing.
 | Question 7, the old trait of single steps | `E0609`: no field `position` on type `record_queue::HeldView<()>`; `E0616`: field `records` of struct `record_queue::RecordQueue` is private |
 
 - Layouts a, b and the lent form of c compile, and so does a trait at the level of rules with answers of
-  its own. Layout c needs `record-queue` to take a memory on `publish` and `end`.
+  its own. Layout a, the ruled one, needs nothing. Layout c needs `record-queue` to take a memory on
+  `publish` and `end`.
 - `just check-specs`: exit 0, "check-specs: all waivers and config references verified".
 - `just check`: exit 0, "All checks passed and the worktree is unchanged."
 
@@ -489,7 +495,8 @@ Neon high (breakage). The author and the triage were Claude Opus 5.6 in Claude C
 | --- | --- | --- | --- |
 | 1. Sketch and Rust check, before the stop | `0ad986a` | `ai_tmp/review/T103-1/verdicts.md` | 12 findings, one of them found by both. All valid, two in part, and one as an option rather than a fault. Fixed in `a04962d` |
 | 2, part 1. The two drafts | `62bd953` | `ai_tmp/review/T103-2/verdicts-drafts.md` | 15 findings, with three overlaps between the two reviewers. All valid, some in part. Fixed in `fa97847` |
-| 2, part 2. This report | `160a680` | `ai_tmp/review/T103-2/verdicts-report.md` | 14 findings, two of them found by both. All valid, two in part. Fixed; the commit is named under "Verification on this branch" |
+| 2, part 2. This report | `160a680` | `ai_tmp/review/T103-2/verdicts-report.md` | 14 findings, two of them found by both. All valid, two in part. Fixed in `464c44f` |
+| 3. Ruling 9 changed: the sketch, the drafts and this report | Pending | Pending | Pending |
 
 High-severity findings were valid each time, and no second round was run. Instead, after checkpoint 1 the
 triage agent ran the reviewers' own failing cases on the fix commit. After part 1 of checkpoint 2 it read
@@ -503,12 +510,12 @@ each fix and ran `just check`.
   than the record queue does (D2, DB1). A new pocket's record queue must remember no rank, and a move needs
   a position (DB2, DB3). Who checks a pocket key (D4), and gaps in the table of states, the wording and
   the list of changes (D3, D5 to D9, DB4 to DB6).
-- **Checkpoint 2, part 2, valid:** the report gave Iggy as stronger support for ruling 9 than it is, and
-  misplaced a remark about Redis (R1, RB1). It left out the specification check and split tickets 1 and 2
-  badly (RB2). What the tests of a panic show was said too widely, and no way was open to place a pocket
-  before the drop (R2, RB3). Claims about scenario 10, the pocket order, Kafka and Valkey were too wide
-  (R3, R4, R7, R8). The wording of two rulings, these notes, and labels in three drawings were corrected
-  (R5, R6, RB4 to RB6).
+- **Checkpoint 2, part 2, valid:** the report gave Iggy as stronger support for the first ruling on
+  question 9 than it is, and misplaced a remark about Redis (R1, RB1). It left out the specification
+  check and split tickets 1 and 2 badly (RB2). What the tests of a panic show was said too widely, and no
+  way was open to place a pocket before the drop (R2, RB3). Claims about scenario 10, the pocket order,
+  Kafka and Valkey were too wide (R3, R4, R7, R8). The wording of two rulings, these notes, and labels in
+  three drawings were corrected (R5, R6, RB4 to RB6).
 
 Parts of findings that were not accepted:
 
@@ -527,7 +534,7 @@ Parts of findings that were not accepted:
 
 ### Handed back
 
-- The report's lists of changes and its six suggested tickets. The first two need the branch
+- The report's lists of changes and its six suggested tickets. The first needs the branch
   `prototype/pocket-and-pocket-queue` to be pushed, with the maintainer's yes.
 - Four open questions: seeing a parked pocket, deleting a pocket, one call for a publish that places its
   pocket, and a call that does not fit a pocket's state.
