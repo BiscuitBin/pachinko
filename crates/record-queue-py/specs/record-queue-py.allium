@@ -5,25 +5,29 @@
 -- Scope
 --   What record_queue adds on top of core
 --   (crates/record-queue/specs/record-queue.allium): self-counted
---   arrivals, optional on_shed callback delivery and OnShedFailed,
---   idempotent release and cached Ended, empty pulls as already-ended
---   held sets, with-block outcomes, HeldRecord shortcuts, container
---   inspection, UTF-8 key handling, and the Python exception hierarchy.
---   Settled by the maintainer on 2026-12-30.
+--   arrivals, built-in rank-memory selection and count, optional
+--   on_shed callback delivery and OnShedFailed, idempotent release and
+--   cached Ended, empty pulls as already-ended held sets, with-block
+--   outcomes, HeldRecord shortcuts, container inspection, UTF-8 key
+--   handling, and the Python exception hierarchy. Settled by the
+--   maintainer on 2026-12-30 (built-in rank memory and count on
+--   2026-12-31).
 --
 -- Includes
---   PyQueue, PyHeldSet, HeldRecord, Delivery, Ended; arrival counting;
---   UTF-8 key checks; on_shed delivery lifecycle and outcomes;
---   empty-pull wrapping; idempotent release and held.ended; with-block
---   outcomes; HeldRecord shortcuts and retained reads; container
---   inspection; Python exception mapping.
+--   PyQueue, PyHeldSet, HeldRecord, Delivery, Ended; built-in rank
+--   memory choice and remembered_key_count; arrival counting; UTF-8 key
+--   checks; on_shed delivery lifecycle and outcomes; empty-pull
+--   wrapping; idempotent release and held.ended; with-block outcomes;
+--   HeldRecord shortcuts and retained reads; container inspection;
+--   Python exception mapping.
 --
 -- Excludes
 --   - Queue semantics already governed by core.
---   - Wrong Python argument types (such as a non-str key passed to
---     Publish, Ack, or Nack): ordinary Python TypeError. (Contains
---     returns False at run time for non-strings; its static type
---     annotation takes str.)
+--   - Wrong Python argument types (such as a rank_memory passed to
+--     OpenQueue that is neither None nor a RankMemory, or a non-str key
+--     passed to Publish, Ack, or Nack): ordinary Python TypeError.
+--     (Contains returns False at run time for non-strings; its static
+--     type annotation takes str.)
 --   - Durability (e.g. write-ahead log), and recovery from a crash, an
 --     interrupt such as KeyboardInterrupt, or running out of memory:
 --     belongs to a later layer. An ordinary exception raised inside
@@ -296,14 +300,14 @@ entity Delivery {
 -- Queue creation and inspection ----------------------------
 
 rule OpenQueue {
-    when: OpenQueue(on_shed?)
+    when: OpenQueue(on_shed?, rank_memory?)
     requires: (PyQueues where status = opening).count = 0
     ensures: PyQueue.created(
         status: opening,
         next_arrival: 0,
         on_shed: on_shed
     )
-    ensures: core/Create()
+    ensures: core/Create(rank_memory: rank_memory)
 }
 
 rule BindCoreQueue {
@@ -869,7 +873,7 @@ invariant OneHeldRecordPerKeyPerHold {
 
 surface PyQueueCreation {
     provides:
-        OpenQueue(on_shed?)
+        OpenQueue(on_shed?, rank_memory?)
 }
 
 surface PyQueueAccess {
@@ -877,6 +881,7 @@ surface PyQueueAccess {
 
     exposes:
         py_queue.inner.records.count
+        py_queue.inner.remembered_ranks.count
         core/PublishResult
 
     provides:
@@ -884,18 +889,21 @@ surface PyQueueAccess {
         Pull(py_queue, limit?)
         Contains(py_queue, key)
 
-    -- queue.held reaches the open PyHeldSet (or None), which is the one
-    -- Pull returned, so a lost hold can be recovered and released.
+    -- queue.held reaches the open PyHeldSet (or None), the one Pull
+    -- opened, so a lost hold can be recovered and released.
     related:
         for held_set in py_queue.open_holds:
             PyHeldSetAccess(held_set)
 
     @guarantee ContainerInspection
-        -- len(queue) reports the number of keys with a record in the
-        -- queue (held included). key in queue delegates to Contains with
-        -- no key enumeration, returning False without raising at run time
-        -- for any non-str or lone-surrogate key; its static type
-        -- annotation takes str so a type checker reports non-str keys.
+        -- len(queue) and key in queue cover only keys with a record in
+        -- the queue (held included), not keys whose rank is only
+        -- remembered. key in queue delegates to Contains with no key
+        -- enumeration, returning False without raising at run time for
+        -- any non-str or lone-surrogate key; its static type annotation
+        -- takes str so a type checker reports non-str keys.
+        -- queue.remembered_key_count reports how many keys have a
+        -- remembered rank, whether or not they have a record now.
 
     @guarantee HeldSetAfterFailure
         -- If Pull or PullMore raises an ordinary exception and the hold is
@@ -930,9 +938,10 @@ surface PyQueueAccess {
         -- change and held.ended still complete before on_shed runs.)
 
     @guarantee PythonTypeNames
-        -- Public Python names for reused core value types:
-        --   core/PublishResult -> Published (outcome, shed)
-        --   core/ShedVersion   -> Shed (key, rank, payload, reason, note)
+        -- Public Python names for reused core types:
+        --   core/PublishResult  -> Published (outcome, shed)
+        --   core/ShedVersion    -> Shed (key, rank, payload, reason, note)
+        --   core/RankMemoryKind -> RankMemory (EVERY_KEY)
 
     @guarantee ExceptionHierarchy
         -- Package exception tree (no built-in parents beyond Exception):

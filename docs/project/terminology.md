@@ -13,7 +13,7 @@ to the one that owns the thing it names.
 
 | Specification | Defines |
 | --- | --- |
-| [`record-queue.allium`](../../crates/record-queue/specs/record-queue.allium) | What happens inside one pocket: record, version, rank, payload, position, mark, held set, supersede, stale, deferred, shed, discard, dead letter |
+| [`record-queue.allium`](../../crates/record-queue/specs/record-queue.allium) | What happens inside one pocket: record, version, rank, payload, position, mark, held set, supersede, stale, deferred, shed, discard, dead letter, remembered rank, rank memory |
 | [`pachinko.allium`](../specs/pachinko.allium) | Everything around it: queue, pocket, lease, consumer, publisher, tick, shed queues |
 
 Refusals are the exception: each specification, `record-queue-py.allium` included, defines

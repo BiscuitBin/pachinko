@@ -30,11 +30,13 @@ clauses and code review verify that the code matches it
 An `open question` marks a product decision absent from the specification. Leave it
 unanswered in code; a change that uncovers a new gap adds an `open question`.
 
-Two questions remain open in [`pachinko.allium`](../specs/pachinko.allium): question 2 on
-reading the discard and dead-letter queues, and question 6 on new pockets going first.
-The maintainer has ruled on both in
+Three questions remain open in [`pachinko.allium`](../specs/pachinko.allium): question 2
+on reading the discard and dead-letter queues, question 6 on new pockets going first, and
+question 12 on per-key rank memory after a record leaves. The maintainer has ruled on
+questions 2 and 6 in
 [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), with details
-still undecided, and each line stays until its code lands.
+still undecided, and those lines stay until their code lands; question 12 has no ruling
+yet.
 
 ## Boundaries
 
