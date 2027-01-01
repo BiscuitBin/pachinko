@@ -448,15 +448,10 @@ impl<P, N> RecordQueue<P, N> {
         self.check_open(held_set)?;
         self.open = false;
         self.generation += 1;
-        let mut held: Vec<_> = self
-            .records
-            .extract_if(.., |_, record| !record.is_queued())
-            .collect();
-        held.sort_by(|(a, x), (b, y)| (x.position, a).cmp(&(y.position, b)));
         let mut shed = Vec::new();
         // Dropped only after every record is back, because dropping a payload can panic.
         let mut consumed = Vec::new();
-        for (key, record) in held {
+        for (key, record) in self.take_changed() {
             let State::Held {
                 mark,
                 nack_note,
@@ -465,44 +460,58 @@ impl<P, N> RecordQueue<P, N> {
             else {
                 continue;
             };
-            let (version, position) = (record.version, record.position);
-            let arrived = |newer: Deferred<P>| (newer.version, newer.position);
-            // The version stored next, with its position, and the held one if it is shed.
-            let (queued, leaving) = match (mark, deferred) {
-                (Mark::Unsettled, None) => (Some((version, position)), None),
-                (Mark::Unsettled, Some(newer)) => (
-                    Some((newer.version, position)),
-                    Some((version, ShedReason::Superseded)),
-                ),
-                (Mark::Acked, newer) => {
-                    consumed.push(version);
-                    (newer.map(arrived), None)
-                }
-                (Mark::Nacked, newer) => (newer.map(arrived), Some((version, ShedReason::Nacked))),
+            // Why the held version is shed, if it is, and the position that a newer one takes over. An
+            // unsettled version is here only because a newer one waits.
+            let (reason, place) = match mark {
+                Mark::Unsettled => (Some(ShedReason::Superseded), Some(record.position)),
+                Mark::Acked => (None, None),
+                Mark::Nacked => (Some(ShedReason::Nacked), None),
             };
-            if let Some((version, reason)) = leaving {
+            if let Some(newer) = deferred {
+                let newer = Record {
+                    version: newer.version,
+                    position: place.unwrap_or(newer.position),
+                    state: State::Queued,
+                };
+                self.records.insert(key.clone(), newer);
+            }
+            let version = record.version;
+            if let Some(reason) = reason {
                 shed.push(ShedVersion {
-                    key: key.clone(),
+                    key,
                     rank: version.rank,
                     payload: version.payload,
                     reason,
                     note: nack_note,
                 });
-            }
-            if let Some((version, position)) = queued {
-                self.records.insert(
-                    key,
-                    Record {
-                        version,
-                        position,
-                        state: State::Queued,
-                    },
-                );
+            } else {
+                consumed.push(version);
             }
         }
         // Before `shed` moves out, because a panic would leak it after that.
         drop(consumed);
         Ok(shed)
+    }
+
+    /// Takes out each held record whose held version leaves at the end of its set, in order.
+    ///
+    /// The others are unsettled, with no newer version. They are queued again where they are, because
+    /// taking them out and putting them back costs far more.
+    fn take_changed(&mut self) -> Vec<(String, Record<P, N>)> {
+        let held = self.records.extract_if(.., |_, record| {
+            if let State::Held {
+                mark: Mark::Unsettled,
+                deferred: None,
+                ..
+            } = record.state
+            {
+                record.state = State::Queued;
+            }
+            !record.is_queued()
+        });
+        let mut changed: Vec<_> = held.collect();
+        changed.sort_by(|(a, x), (b, y)| (x.position, a).cmp(&(y.position, b)));
+        changed
     }
 
     /// Returns the handle of the open held set, if there is one.
