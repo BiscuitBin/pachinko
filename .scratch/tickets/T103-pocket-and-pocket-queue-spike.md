@@ -485,7 +485,7 @@ The breaks ran on a copy of `9fd1758`. `a406fa2` changes only a comment in `docs
 
 ### Verification on this branch
 
-At `e1792a7`, the last commit that changes the report:
+At `7a27040`, the last commit that changes the report:
 
 - `just check`: exit 0, "All checks passed and the worktree is unchanged."
 - `git diff --name-only origin/main...HEAD`: this ticket, and `README.md`, `prior-art.md` and the four
@@ -505,7 +505,7 @@ Neon high (breakage). The author and the triage were Claude Opus 5.6 in Claude C
 | 1. Sketch and Rust check, before the stop | `0ad986a` | `ai_tmp/review/T103-1/verdicts.md` | 12 findings, one of them found by both. All valid, two in part, and one as an option rather than a fault. Fixed in `a04962d` |
 | 2, part 1. The two drafts | `62bd953` | `ai_tmp/review/T103-2/verdicts-drafts.md` | 15 findings, with three overlaps between the two reviewers. All valid, some in part. Fixed in `fa97847` |
 | 2, part 2. This report | `160a680` | `ai_tmp/review/T103-2/verdicts-report.md` | 14 findings, two of them found by both. All valid, two in part. Fixed in `464c44f` |
-| 3. Ruling 9 changed: the sketch, the drafts and this report | `9fd1758` and `a283225` | `ai_tmp/review/T103-3/verdicts.md` | 5 findings, one of them found by both: three medium, two low. All accepted, and none against the ruling. Fixed in `a406fa2` and `e1792a7` |
+| 3. Ruling 9 changed: the sketch, the drafts and this report | `9fd1758` and `a283225` | `ai_tmp/review/T103-3/verdicts.md` | 5 findings, one of them found by both: three medium, two low. All accepted, and none against the ruling. Fixed in `a406fa2`, `e1792a7` and `7a27040` |
 
 High-severity findings were valid at checkpoints 1 and 2, and no second round was run. Instead, after
 checkpoint 1 the triage agent ran the reviewers' own failing cases on the fix commit. After part 1 of
