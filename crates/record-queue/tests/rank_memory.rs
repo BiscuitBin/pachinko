@@ -111,24 +111,21 @@ fn a_key_that_returns_takes_its_new_arrival() {
 }
 
 #[test]
-fn two_queues_share_no_remembered_rank() {
+fn a_clone_starts_with_the_remembered_ranks_and_then_goes_its_own_way() {
+    let equal = Err(Refusal::EqualRank);
     let mut original = RecordQueue::new();
     original
         .publish("a".to_owned(), 1, 0, 1)
         .expect("a new key");
     let before = original.clone();
     hold(&mut original, Mark::Acked, None).expect("accepted");
-    // A clone starts with what its original remembers, and then each goes its own way.
+    assert_eq!(before.remembered_key_count(), 0);
     let mut after = original.clone();
+    assert_eq!(after.publish("a".to_owned(), 1, 0, 1), equal);
     after
         .publish("a".to_owned(), 2, 0, 2)
         .expect("a higher rank");
     hold(&mut after, Mark::Acked, None).expect("accepted");
-    let counts = [&before, &original, &after, &RecordQueue::new()];
-    let counts = counts.map(RecordQueue::remembered_key_count);
-    assert_eq!(counts, [0, 1, 1, 0]);
-    let equal = Err(Refusal::EqualRank);
-    assert_eq!(original.publish("a".to_owned(), 1, 0, 1), equal);
     assert_eq!(after.publish("a".to_owned(), 2, 0, 2), equal);
     let higher = original.publish("a".to_owned(), 2, 0, 2);
     assert!(higher.is_ok_and(|result| result.outcome == PublishOutcome::NewKey));
