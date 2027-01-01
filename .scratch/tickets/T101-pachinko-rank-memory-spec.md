@@ -1,6 +1,6 @@
 ---
 id: T101
-title: "Decide and specify per-key rank memory for pachinko.allium"
+title: "Decide whether pachinko.allium remembers leaving keys' ranks"
 status: todo
 depends_on: []
 parallel_with: [T102]
@@ -8,25 +8,24 @@ branch: ticket/t101-pachinko-rank-memory-spec
 estimated_size: S
 ---
 
-# T101: Decide and specify per-key rank memory for `pachinko.allium`
+# T101: Decide whether `pachinko.allium` remembers leaving keys' ranks
 
 ## Context
 
 Pick up only once `main` has the rank-memory changes to
 `crates/record-queue/specs/record-queue.allium` and
 `crates/record-queue-py/specs/record-queue-py.allium` (settled by the maintainer on
-2026-12-31). Until this ticket is done, `record-queue.allium` remembers the rank at which
-each key last left, while `docs/specs/pachinko.allium` still lets an older version return
-after its key has left. On 2026-12-31 the maintainer confirmed that deciding how
-`docs/specs/pachinko.allium` adopts rank memory is a separate ticket from implementing
-`record-queue` (`T102`). Follow `.scratch/tickets/CONVENTIONS.md`.
+2026-12-31). Today `record-queue.allium` remembers the rank at which each key last left,
+while `docs/specs/pachinko.allium` still lets an older version return after its key has
+left (open question 12). On 2026-12-31 the maintainer kept Pachinko work separate from
+`T102`, which implements rank memory in Rust and Python. Follow
+`.scratch/tickets/CONVENTIONS.md`.
 
 ## Goal
 
-Present the open design questions below to the maintainer, record their rulings, and update
-`docs/specs/pachinko.allium` (and the matching note under `Arrival` in
-`crates/record-queue/specs/record-queue.allium`) so both specifications state their exact
-relationship cleanly.
+Ask the maintainer to decide open question 12 in `docs/specs/pachinko.allium`, record the
+ruling there, and align the `Arrival` note in `crates/record-queue/specs/record-queue.allium`
+and the open-question summary in `docs/explanation/specifications.md`.
 
 ## Non-goals
 
@@ -37,89 +36,95 @@ relationship cleanly.
 
 ## Stop: open points for the maintainer
 
-Stop before editing any specification and ask the maintainer to decide all five points.
-Present each option's consequences neutrally; none of these is decided yet.
+Stop before editing any specification. Present each option's consequences neutrally; none
+of these is decided yet. Ask point 1 first. Ask points 2–5 only if its answer is **yes**, and
+point 6 in either case.
 
-1. **Scope of the memory: one per deployment or one per pocket?**
-   - *One per deployment* (keyed by pocket key and record key): remembered ranks do not
-     depend on the life of a pocket, and a future bounded memory can cap total remembered
-     keys across the deployment. Requires `libpachinko` to manage a
-     deployment-level memory outside each pocket's `RecordQueue`.
-   - *One per pocket*: each pocket owns its own remembered ranks, matching `RecordQueue`'s
-     per-queue memory so `libpachinko` can compose one `RecordQueue` per pocket directly.
-     A global key limit across pockets would need separate coordination later.
+1. **Should Pachinko remember a key's rank after its record leaves at all?**
+   - *Yes:* For a key with no record, a publish below its remembered rank is stale and one
+     at that rank is refused. Costs one entry of state per remembered key.
+   - *No:* Keep existing publish rules, so an older version can return after its key
+     leaves. After `T102`, using one `RecordQueue` directly per pocket would need a
+     built-in memory that retains no departed ranks. Neither ticket adds one.
 
-2. **Idle pockets: keep or drop remembered ranks?** Today an idle pocket stays, and no rule in
-   `docs/specs/pachinko.allium` removes one. Ask also what happens if a later rule does.
-   - *Keep across `idle`*: prevents an older version from returning after a pocket drains
-     and becomes active again, matching `record-queue`. An `idle` pocket then still holds
-     something that a later rule removing empty pockets would have to keep.
-   - *Drop when a pocket goes `idle`*: an `idle` pocket holds no ranks, but this lets
-     an older version return once a pocket empties, so a key's ranks no longer always rise.
+2. **Scope: one memory per deployment or one per pocket?**
+   - *One per deployment:* Keyed by pocket key and record key; can keep ranks even if a
+     pocket is removed and can carry one limit for the whole deployment, but sits outside
+     each pocket's `RecordQueue`.
+   - *One per pocket:* Matches `RecordQueue`'s scope, so its memory can be used directly
+     if the answers to the later points also match what that memory does; a limit for the
+     whole deployment would need coordination.
 
-3. **Does a publish that is stale or refused only because of a remembered rank touch its
-   pocket?**
-   - *Does not touch (`PocketTouched` not emitted)*: matches existing `DropStalePublish`
-     and `RefusePublishEqualRank` (a parked pocket stays parked with its
-     `consecutive_expiries` intact, and an `idle` pocket stays `idle`, preserving
-     `QueuedHasRecords`).
-   - *Touches the pocket*: would require reviving a parked pocket on a stale/refused
-     publish or relaxing `QueuedHasRecords` for an `idle` pocket that still has no record.
+3. **Keep or drop the remembered ranks of a pocket with no records (idle, or parked empty)?
+   If a later rule removes a pocket, do its ranks survive?** (When
+   `max_consecutive_expiries` is 1, a pocket can park with no records.)
+   - *Keep:* Blocks older versions while the ranks are retained; a later rule removing
+     empty pockets must decide whether their ranks survive.
+   - *Drop:* Clears the pocket's remembered ranks when it has no records, letting older
+     versions return once the pocket empties.
 
-4. **Capacity reclamation (`NeverRefusedForCapacity`):**
-   Today `Discards` are reclaimed first (oldest `shed_at`), then `DeadLetters` (oldest
-   `nacked_at`), and `Records` are never removed for capacity.
-   - *Never reclaimed for capacity* (like `Records`): keeps capacity reclamation from
-     breaking strict monotonicity, at the cost of unbounded state until a bounded rank
-     memory exists.
-   - *Reclaimed before or after `DeadLetters`*: bounds memory under capacity pressure, at
-     the cost of allowing old versions to return once evicted. The order of
-     removal may not compare the ranks of two keys or use the wall clock: the maintainer
-     ruled both out on 2026-12-31.
+4. **Does a publish stale or refused only by a remembered rank touch its pocket?**
+   - *Does not touch (`PocketTouched` not emitted):* Matches existing `DropStalePublish`
+     and `RefusePublishEqualRank` (parked pockets stay parked with `consecutive_expiries`
+     intact; `idle` pockets stay `idle`, preserving `QueuedHasRecords`).
+   - *Touches the pocket:* Today's revive rules would queue an idle or parked pocket and
+     reset its expiry count. If that pocket is empty, queuing it would violate
+     `QueuedHasRecords`.
 
-5. **How `crates/record-queue/specs/record-queue.allium`'s `Arrival` note describes the
+5. **Capacity reclamation (`NeverRefusedForCapacity`):**
+   Today `Discards` go first (oldest `shed_at`), then `DeadLetters` (oldest `nacked_at`),
+   and `Records` are never removed for capacity.
+   - *Never reclaimed for capacity:* Capacity pressure leaves remembered ranks intact and
+     sets no bound on their number.
+   - *Reclaimed for capacity:* Decide where ranks sit relative to `Discards` and
+     `DeadLetters`. An older version can return after its rank is evicted. Do not compare
+     ranks across keys or use wall-clock time to order rank eviction.
+
+6. **How `crates/record-queue/specs/record-queue.allium`'s `Arrival` note describes the
    match:**
    Today `Arrival` says single-pocket ordering and held-set reconciliation match
    `docs/specs/pachinko.allium`, except that `record-queue` remembers a leaving key's rank
-   while `pachinko.allium` does not yet.
-   - If `pachinko.allium` adopts the same per-pocket rule with no extra loss conditions,
-     remove the "except..." qualifier.
-   - If `pachinko.allium` differs (for example, drops remembered ranks on `idle` or
-     reclaims them under capacity pressure), replace the qualifier with that exact
-     difference.
+   while `docs/specs/pachinko.allium` does not yet.
+   - Under *no*, change "does not yet" to "does not".
+   - Under *yes*, remove the exception if per-pocket behaviour matches.
+   - Otherwise describe the difference.
 
 ## Files touched
 
 | File | Change |
 | --- | --- |
-| `docs/specs/pachinko.allium` | apply the maintainer's rulings (entities, publish/lease-end rules, invariants, guarantees, and `EveryDropIsVisible` / lease-end comments) and remove open question 12 when settled |
+| `docs/specs/pachinko.allium` | record the ruling and handle open question 12 as in step 3 |
 | `docs/explanation/specifications.md` | update the open-question count and summary for question 12 |
 | `crates/record-queue/specs/record-queue.allium` | update the `Arrival` match sentence under Vocabulary |
-| `docs/decisions/` | record the rulings if the maintainer asks for a new or amended ADR (register in `docs/decisions/README.md` and `docs/manifest.yml` if a new file is added) |
-| `CHANGELOG.md` | note the `pachinko.allium` specification update |
+| `docs/decisions/` | record the ruling if the maintainer asks for a new or amended ADR (register in `docs/decisions/README.md` and `docs/manifest.yml` if a new file is added) |
+| `CHANGELOG.md` | note the specification update |
 
 ## Steps
 
 1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline `just check`).
-2. Present the five open points and their consequences to the maintainer; stop until all
-   five are decided.
-3. Use `tend` to update `docs/specs/pachinko.allium` and the `Arrival` note in
-   `crates/record-queue/specs/record-queue.allium`, recording each ruling with its date,
-   and remove open question 12 (or keep it until its code and tests land if the ruling
-   adds behaviour, per `docs/how-to/work-with-the-specs.md`). Update the open-question
-   summary in `docs/explanation/specifications.md` to match.
+
+2. Present point 1 first (and points 2–5 only if the answer is yes) plus point 6, with
+   consequences; stop until the maintainer decides.
+
+3. Use `tend` to state the dated ruling in `docs/specs/pachinko.allium`. If no rule
+   changes, delete open question 12 in the same commit. If the ruling adds behaviour, write
+   the rules and keep question 12 until the code and tests land, as
+   `docs/how-to/work-with-the-specs.md` says. Whoever deletes it also adds a dated closing
+   note and corrects the list of remaining numbers in the comment above the questions. Keep
+   the `Arrival` note in `crates/record-queue/specs/record-queue.allium` and
+   `docs/explanation/specifications.md` in step.
+
 4. Update `docs/decisions/` (if requested) and `CHANGELOG.md`.
+
 5. Run `just check-specs` and `just check`, then run the §14 review checkpoint before
    asking to push.
 
 ## Acceptance criteria
 
-- All five open points are decided by the maintainer and reflected accurately in
-  `docs/specs/pachinko.allium`, with open question 12 removed (or kept until its code and
-  tests land per `docs/how-to/work-with-the-specs.md`) and `docs/explanation/specifications.md`
-  updated to match.
-- `crates/record-queue/specs/record-queue.allium`'s `Arrival` note accurately describes how
-  the two modules match after the edit.
+- Point 1 (plus points 2–5 if yes) and point 6 are decided by the maintainer, recorded in
+  `docs/specs/pachinko.allium`, and open question 12 is handled as in step 3.
+- `docs/explanation/specifications.md` and `crates/record-queue/specs/record-queue.allium`'s
+  `Arrival` note match the specification.
 - `just check-specs` and `just check` pass with a clean worktree.
 
 ## Review
