@@ -114,10 +114,10 @@ assert [(r.key, r.rank) for r in q.pull()] == [("c", 1)]
   (`Equal` -> `Refusal::EqualRank`, `Less` -> `PublishOutcome::Stale` with
   `ShedReason::Stale`, `Greater` or `None` -> `PublishOutcome::NewKey` at `arrival`, keeping
   the remembered rank until the new record leaves).
-- In `end`: for every held record marked `Acked` or `Nacked` with `deferred.is_none()`,
-  call `remember(key, held_rank)` before any consumed payload is dropped. Dropping a payload
-  can panic, and `crates/record-queue/tests/end.rs` tests that no record is lost then; no
-  remembered rank may be lost either.
+- In `end`: inside the loop over `take_changed()`, when `deferred` is `None`, call
+  `remember(&key, record.version.rank)` before `key` moves into `ShedVersion` or is dropped.
+  Unsettled records that `take_changed` queues again in place need nothing and stay as cheap
+  as now, and remembering in the loop also puts it before `drop(consumed)`, which stays last.
 - Satisfy `just public-api` (`scripts/check_public_api.py`): every public struct and enum
   implements `Send + Sync + Clone` with no lifetime parameter, and every public struct,
   enum, trait, and method has an asserting Rust doc example. (No `.snap` files exist in the
@@ -139,9 +139,14 @@ assert [(r.key, r.rank) for r in q.pull()] == [("c", 1)]
   `limit=None`; any value that is neither `None` nor a `RankMemory` raises `TypeError`.
 - Expose `RecordQueue.remembered_key_count -> int`, backed by `_NativeQueue`; keep
   `len(queue)` and `key in queue` covering live records only.
-- Update `crates/record-queue-py/src/queue.rs` (`_NativeQueue::new` taking the memory tag
-  and `remembered_key_count` getter; `__clear__` already resets to `RecordQueue::new()`)
-  and `crates/record-queue-py/python/record_queue/_native.pyi`.
+- Update `crates/record-queue-py/src/queue.rs` and
+  `crates/record-queue-py/python/record_queue/_native.pyi`: `NativeQueue` derives `Default`
+  and `NativeQueue::new` calls `Self::default()`; change `new` to take the memory tag
+  (defaulting to `None` via `#[pyo3(signature = (rank_memory = None))]` so `_NativeQueue()`
+  in `crates/record-queue-py/tests/test_publish.py` keeps working, or update that call too),
+  update the direct `NativeQueue::new()` calls in `crates/record-queue-py/src/queue.rs`'s
+  unit tests, and add the `remembered_key_count` getter. `__clear__` still resets to
+  `RecordQueue::new()`.
 - Update docstrings in `_types.py` (`Outcome.NEW_KEY`, `Outcome.STALE`,
   `ShedReason.STALE`), `_exceptions.py` (`EqualRank`), and `_queue.py` (`RecordQueue`,
   `__init__`, `publish`).
@@ -201,7 +206,7 @@ Additional hand-written tests:
   does not remember; acked/nacked with deferred version leaves `remembered_key_count`
   unchanged until the record leaves; `i64::MAX` leaving permanently blocks returning;
   returning key joins at its new arrival; clone and separate queues share no remembered
-  ranks; drop-panic in `end` still remembers leaving keys cleanly.
+  ranks.
 - Python tests: the Goal example above; `RecordQueue()` vs `rank_memory=None` vs
   `rank_memory=RankMemory.EVERY_KEY`; non-`RankMemory` values (including `"every_key"`,
   `1`, custom objects) raise `TypeError`; `rank_memory` is keyword-only; `len(q)` and
