@@ -7,9 +7,7 @@ use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
-use record_queue::{
-    HeldSet, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
-};
+use record_queue::{HeldSet, PublishOutcome, RecordQueue, Refusal, ShedReason, ShedVersion};
 
 pyo3::create_exception!(
     _native,
@@ -71,10 +69,8 @@ impl NativeQueue {
     // It returns no records, because a failure on their way to the caller would lose them.
     fn pull(&mut self, limit: Option<&Bound<'_, PyAny>>, held_set: Py<PyAny>) -> PyResult<()> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
-        let outcome = self.queue.pull(limit).map_err(refusal_to_python)?;
-        if let PullOutcome::Held { held_set: core, .. } = outcome {
-            self.open = Some((core, held_set));
-        }
+        self.queue.pull(limit).map_err(refusal_to_python)?;
+        self.open = self.queue.open_held_set().map(|core| (core, held_set));
         Ok(())
     }
 
