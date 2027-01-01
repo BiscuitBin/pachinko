@@ -194,7 +194,7 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 ## Hand-back notes
 
 Quoted outputs are from commit `ee2c9eb`, the last change to code, tests and docs, unless a
-line names another commit. The commit after it changes only this ticket. The first version was
+line names another commit. The commits after it change only this ticket. The first version was
 finished at `92b566b`. "Update after `T94` merged" covers what came later.
 
 - **Baseline:** `just check` at `75f9f15`, before any edit: "All checks passed and the
@@ -344,6 +344,14 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     order in which `release` clears the rows, the records and the queue. A finalizer can tell the
     orders apart, after a further pull that failed. It sees the set ended in each, and the
     specification promises no order.
+  - Review at `2de8edf` (`ai_tmp/review/T97-carry/verdicts.md`) by Sol, Neon and Copilot CLI: 6
+    distinct findings, all low: 5 valid, 1 partly valid. None was a fault in the code, and Copilot
+    had none. Valid: a repeated release hid a wrong `ended` from its test, which also raised an
+    exception that the specification excludes; the test of a mark that runs out of stack caught
+    nothing more; and three were wrong statements in these notes. Partly valid: no first pull runs
+    out of stack in a test. The old form was not put back, because it has no case left on Python
+    3.15. Instead, the tests that raise at every step now raise `RecursionError`. Fixed in
+    `ee2c9eb` and `74fcfca`.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
