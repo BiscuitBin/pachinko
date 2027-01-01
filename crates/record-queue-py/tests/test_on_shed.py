@@ -3,9 +3,11 @@
 import pickle
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import count
 
 import pytest
 import record_queue as rq
+from helpers import runs_during
 
 
 class Stop(BaseException):
@@ -218,10 +220,11 @@ def test_release_stop_skips_the_rest(kinds: list[type[BaseException]], notes: li
     assert getattr(stop, "__notes__", []) == notes
     assert stop.__cause__ is None
     assert tuple(seen) == ended.superseded[: len(errors)]
-    assert q.held is None and held.ended == ended
 
+    # Before `ended` is read, because that drops the rows that a second delivery would use.
     assert held.release() == ended
     assert len(seen) == len(errors)
+    assert q.held is None and held.ended == ended
 
 
 def test_after_a_stop_later_calls_do_not_deliver_the_skipped_versions() -> None:
@@ -297,9 +300,12 @@ def test_two_open_queues_call_only_their_own_on_shed() -> None:
     assert first_seen == [deferred, held_v1] and second_seen == [deferred, held_v1]
 
 
-def test_a_finalizer_that_releases_its_own_set_delivers_each_shed_once() -> None:
+@pytest.mark.parametrize("read_ended", [False, True])
+def test_a_finalizer_that_releases_its_own_set_delivers_each_shed_once(read_ended: bool) -> None:
     class Payload:
         def __del__(self) -> None:
+            if read_ended:
+                _ = held.ended
             held.release()
 
     seen: list[rq.Shed[object]] = []
@@ -313,3 +319,18 @@ def test_a_finalizer_that_releases_its_own_set_delivers_each_shed_once() -> None
     expected = rq.Shed("a", 1, 0, rq.ShedReason.NACKED, None)
     assert ended == rq.Ended((expected,), ())
     assert seen == [expected]
+
+
+def test_reading_ended_during_a_release_skips_no_delivery() -> None:
+    for moment in count():
+        seen: list[rq.Shed[str]] = []
+        q, held, ended = three_deferred(seen.append)
+
+        def read(q: rq.RecordQueue[str] = q, held: rq.HeldSet[str] = held) -> None:
+            if q.held is None:
+                _ = held.ended
+
+        ran = runs_during(held.release, read, moment)
+        assert tuple(seen) == ended.superseded, moment
+        if not ran:
+            break

@@ -14,11 +14,11 @@ estimated_size: M
 
 `T93`–`T95` implemented publishing, holding, deferral, and releasing unsettled holds.
 `crates/record-queue-py/specs/record-queue-py.allium` adds an optional per-queue `on_shed`
-callback that receives every shed version after the queue change commits, together with
-`OnShedFailed` and non-`Exception` stop propagation. This behaviour exists in the Python
-layer only (no Rust or `_native` changes). `T96` and `T97` may merge before or after this
-ticket; do not depend on either (`held.pull`, `ack`, or `nack`). Follow
-`.scratch/tickets/CONVENTIONS.md`.
+callback that normally receives each shed version after the queue change commits
+(`OnShedDelivery`), together with `OnShedFailed` and non-`Exception` stop propagation. This
+behaviour exists in the Python layer only (no Rust or `_native` changes). `T96` and `T97` may
+merge before or after this ticket; do not depend on either (`held.pull`, `ack`, or `nack`).
+Follow `.scratch/tickets/CONVENTIONS.md`.
 
 ## Goal
 
@@ -78,10 +78,10 @@ assert len(seen) == 3
 - Commit the queue change (and cache `held.ended` and clear `queue.held` on `release()`)
   **before** calling `on_shed` for the first version; repeating `release()` returns cached
   `Ended` without calling `on_shed`.
-- Deliver in core order (`[shed]` for `publish` when `shed is not None`; a copy of the flat
-  ordered list `_shed` that `_native.end(held_set, shed)` fills on the set for `release()`,
-  tested with multiple unsettled deferred records so `T98` does not depend on `T96` or
-  `T97`). Share one end-cache-deliver helper for `T99`.
+- Deliver in core order (`[shed]` for `publish` when `shed is not None`; the flat ordered
+  list `_shed` read before `_native.end(held_set, shed)` fills it, with only the release that
+  ended the set delivering, tested with multiple unsettled deferred records so `T98` does not
+  depend on `T96` or `T97`). Share one end-cache-deliver helper for `T99`.
 - Follow `CallbackStepReturns`, `CallbackStepRaisesError` (keep delivering remaining
   versions, then raise `OnShedFailed(failures)` with no `__cause__`), and
   `CallbackStepRaisesStop` (skip remaining versions, propagate `stop_error`, add a stop
@@ -97,7 +97,8 @@ assert len(seen) == 3
   `Delivery.PublishDeliveryHasNoBlock`, `OnPublishStartsDelivery`,
   `OnCoreEndedStartsDelivery`, `CallbackStepReturns`, `CallbackStepRaisesError`,
   `CallbackStepRaisesStop`, `DeliveryClean`, `DeliveryFailedNoBlockError`,
-  `DeliveryStoppedNoBlockError`, `ShedCallback`, `OnShedReentrancy`, `tail`, `append`.
+  `DeliveryStoppedNoBlockError`, `ShedCallback`, `OnShedDelivery`, `OnShedReentrancy`, `tail`,
+  `append`.
 
 ### Hand-written tests (`docs/reference/testing.md`)
 
@@ -134,6 +135,9 @@ the maintainer if a spec looks wrong or silent. Put Python tests in
 
 | File | Change |
 | --- | --- |
+| `crates/record-queue-py/specs/record-queue-py.allium` | add `OnShedDelivery` and qualify `on_shed` comments |
+| `crates/record-queue-py/src/queue.rs` | return `bool` from `_native.end` so only the ending release delivers |
+| `crates/record-queue-py/python/record_queue/_native.pyi` | update `_native.end` return type to `bool` |
 | `crates/record-queue-py/python/record_queue/__init__.py` | export `OnShedFailed` |
 | `crates/record-queue-py/python/record_queue/*.py` | `on_shed` param, delivery helper, `OnShedFailed`, docstrings |
 | `crates/record-queue-py/tests/*.py` | pytest, example, and Hypothesis model tests |

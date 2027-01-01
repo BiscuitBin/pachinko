@@ -43,9 +43,9 @@
 --   Domain words follow core's Vocabulary.
 --   on_shed: optional per-queue callable taking one core/ShedVersion
 --     (named Shed in Python) and returning None (typed String? below for
---     an opaque callable), normally invoked after the queue change and
---     wrapper state update complete (see OnShedDelivery), so shed
---     versions are delivered even when an exception exits a with block.
+--     an opaque callable), which normally runs after the queue change
+--     and wrapper state update are complete (see OnShedDelivery); an
+--     exception that exits a with block does not by itself prevent it.
 --   CodeEnding: how a piece of caller code (a with block or an on_shed
 --     call) ended: returned, raised_error (an ordinary Exception), or
 --     raised_stop (a non-Exception BaseException such as

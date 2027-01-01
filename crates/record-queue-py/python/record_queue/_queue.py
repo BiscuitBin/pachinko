@@ -179,23 +179,22 @@ class HeldSet[T]:
         Releasing an ended set changes nothing, and returns the same result again without calling
         `on_shed`.
 
-        `on_shed` runs after the queue change commits. Raises `OnShedFailed` if it raises an
-        `Exception`. Do not retry after that or a stop: `ended` has the result.
+        `on_shed` runs after the queue change commits. Raises `OnShedFailed` if every call was
+        made and at least one raised an `Exception`; any other `BaseException` skips the rest
+        and propagates instead. Do not retry after either: `ended` has the result.
         """
         queue = self._hold.queue
         if queue is not None:
-            queue._native.end(self, self._shed)
-            # Before the result is built, because that can fail. Copy the shed rows before
-            # clearing `_rows` and `_records`, because a finalizer can read `ended` and clear
-            # `_shed`. The queue goes last, so a repeated release finishes this if interrupted.
-            rows = self._shed[:] if queue._on_shed is not None else ()
+            # Read before the call, because code that reads `ended` during it replaces `_shed`.
+            rows = self._shed
+            ended_here = queue._native.end(self, rows)
+            # Before the result is built, because that can fail. The queue goes last, so that a
+            # repeated release finishes this if it was interrupted.
             self._rows = []
             self._records = {}
-            if self._hold.queue is None:
-                # Code freed above already released this set and delivered its versions.
-                return self.ended
             self._hold.queue = None
-            if queue._on_shed is not None:
+            # Only the release that ended the set delivers, if others run during it.
+            if ended_here and queue._on_shed is not None:
                 _deliver(queue._on_shed, (_shed(*row) for row in rows))
         return self.ended
 
@@ -256,7 +255,7 @@ class RecordQueue[T]:
         change commits. That is not guaranteed: if an exception interrupts `publish` or `release`,
         `on_shed` may not be called for a version, while the queue itself stays correct.
         An `Exception` from `on_shed` does not stop the later calls, and any other `BaseException`
-        does. When a stop ends a block or a loop, nobody may see that `on_shed` failed, so a
+        does. When a stop ends a block or a loop, a failure of `on_shed` can go unnoticed, so a
         callback should record its own failures.
         Calling back into the queue from it is neither prevented nor supported, and nothing is
         promised.

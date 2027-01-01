@@ -141,18 +141,20 @@ impl NativeQueue {
         self.open.as_ref().map(|(_, open)| open.clone_ref(py))
     }
 
-    /// Ends `held_set` and adds the versions it shed to `shed`, in the core's order.
+    /// Ends `held_set`, adds the versions it shed to `shed` in the core's order, and returns
+    /// whether this call ended it.
     ///
-    /// Does nothing if `held_set` is not the open one.
+    /// Returns `false` and changes nothing if `held_set` is not the open one.
     // It returns no versions, because a failure on their way to the caller would lose them.
-    fn end(&mut self, held_set: &Bound<'_, PyAny>, shed: &Bound<'_, PyList>) -> PyResult<()> {
+    fn end(&mut self, held_set: &Bound<'_, PyAny>, shed: &Bound<'_, PyList>) -> PyResult<bool> {
         let Some((core, _)) = self.open.take_if(|(_, open)| held_set.is(&*open)) else {
-            return Ok(());
+            return Ok(false);
         };
         let versions = self.queue.end(&core).map_err(refusal_to_python)?;
         versions
             .into_iter()
-            .try_for_each(|version| shed.append(shed_to_python(version)?))
+            .try_for_each(|version| shed.append(shed_to_python(version)?))?;
+        Ok(true)
     }
 
     fn __len__(&self) -> usize {
@@ -512,8 +514,10 @@ mod tests {
             let end = || {
                 let shed = PyList::empty(py);
                 let answer = queue.call_method1("end", (&set, &shed));
-                answer.expect("an open held set, or nothing to do");
-                shed.to_string()
+                let ended: bool = answer
+                    .and_then(|value| value.extract())
+                    .expect("an open held set, or nothing to do");
+                (ended, shed.to_string())
             };
             pull(&queue, 2, &set).expect("no hold");
             let nacked = queue.call_method1("nack", ("c", "n", &set, PyDict::new(py)));
@@ -526,11 +530,14 @@ mod tests {
             }
             assert_eq!(
                 end(),
-                "[('c', 1, 'x', 'nacked', 'n'), ('b', 1, 'x', 'superseded', None)]"
+                (
+                    true,
+                    "[('c', 1, 'x', 'nacked', 'n'), ('b', 1, 'x', 'superseded', None)]".to_owned(),
+                )
             );
             // The end of the first held set does not reach the later one.
             let rows = pull(&queue, py.None(), &later).expect("no hold");
-            assert_eq!(end(), "[]");
+            assert_eq!(end(), (false, "[]".to_owned()));
             let open = queue.call_method0("open_set").expect("an open hold");
             assert!(open.is(&later));
             assert_eq!(
