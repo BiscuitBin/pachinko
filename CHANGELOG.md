@@ -91,10 +91,10 @@ They stay in Git history at commit `aa5ca5b`.
   refuses one. A stop from `on_shed` propagates instead, chained over the block's error in
   Python's usual way. As with `release()`, an exception that interrupts the exit can replace that
   outcome and skip `on_shed`, while leaving the set either open or ended.
-- A queue remembers the rank at which each key last left it, so an equal or older version cannot
-  bring the key back. `RecordQueue(rank_memory=...)` takes a `RankMemory`; the only one now,
-  `RankMemory.EVERY_KEY`, never forgets a key and is the default. `queue.remembered_key_count` is
-  the number of keys remembered.
+- A queue remembers the rank at which each key last left it, so a later publish at the same or a
+  lower rank cannot bring the key back. `RecordQueue(rank_memory=...)` takes a `RankMemory`; the
+  only one now, `RankMemory.EVERY_KEY`, never forgets a key and is the default.
+  `queue.remembered_key_count` is the number of keys remembered.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
