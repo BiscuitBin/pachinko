@@ -54,7 +54,8 @@ They stay in Git history at commit `aa5ca5b`.
 - `record_queue.RecordQueue` supports `publish(key, *, rank, payload)`, `len(queue)`, and
   `key in queue`. Publish can raise `EqualRank` or `RankOutOfRange`.
 - `queue.pull(limit=None)` returns a `HeldSet` of `HeldRecord`s, and `queue.held` is the open
-  one. A second pull raises `AlreadyHeld`. A held set cannot be released yet.
+  one. A pull raises `AlreadyHeld` while a held set is open; one that takes no record opens
+  none. A held set cannot be released yet.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
