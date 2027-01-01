@@ -193,7 +193,7 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `266539f`, the last change to code, tests and docs, unless a
+Quoted outputs are from commit `ddbc4f2`, the last change to code, tests and docs, unless a
 line names another commit. The commits after it change only this ticket. The first version was
 finished at `92b566b`. "Update after `T94` merged" covers what came later.
 
@@ -203,8 +203,8 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
   - `record-queue`: `ack` and `nack` share one function. The first mark stands with its note, and
     the other mark is refused. `mark` and `nack_note` are fields of the held state, and
     `PhantomData` is gone. No rule of the core specification changed.
-  - `end` takes the held records out of the map, decides the six fates in one `match`, and puts back
-    what stays. Consumed versions are dropped last, so after a payload whose `Drop` panics, the queue
+  - `end` takes out of the map each record whose held version leaves, and puts back what stays. The
+    others, unsettled with no newer version, are queued where they are. Consumed versions are dropped last, so after a payload whose `Drop` panics, the queue
     is right. The caller then loses the list of shed versions, and the docs of `end` say so.
   - `notes` yields each stored note, for a garbage collector.
   - `record-queue-py`: a private `_Hold` has the queue and the marks. A `HeldSet` and its records
@@ -267,7 +267,7 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 | `rule-success.OnCoreEndedWithoutCallback` | Part needs `T99` (a block's ending); dead letters are tested |
 | `surface-provides.PyHeldSetAccess` | Part needs `T99` (`EnterBlock`, `ExitBlock`); `Ack` and `Nack` are tested |
 
-- **Verification output:** at `266539f`.
+- **Verification output:** at `ddbc4f2`.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -277,10 +277,10 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
 | `just py-lint` | 0 | "13 files already formatted" |
 | `just py-typecheck` | 0 | "All checks passed!" |
 | `just py-test` | 0 | "130 passed" |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.21%, floor 90% |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.20%, floor 90% |
 
-  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 70
-  mutants, 18 caught, 51 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
+  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 73
+  mutants, 19 caught, 53 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
   tool does not run `pytest`, where 8 tests fail on that change.
 
 - **Review record:**
@@ -368,6 +368,18 @@ finished at `92b566b`. "Update after `T94` merged" covers what came later.
     - Sol and Neon agreed with the choice before the ruling. Neon then checked the fix at `47c9d1e`
       (`ai_tmp/review/T97-copilot/findings-rev2.md`) and had no findings. It planted both faults
       again, and the test failed on each.
+  - Copilot reviewed the pull request again at `859a21f`. One comment, marked medium, was on the cost
+    of `end`: it took out, sorted and put back every held record, where `main` changes records in
+    place. Valid, and fixed in `ddbc4f2`. An unsettled record with no newer version now stays where
+    it is.
+    - To end a held set with no mark, in release mode: for 1,000 records 1.1 µs on `main`, 105 µs
+      before the fix and 1.3 µs after it; for 100,000 records 1.1 ms, 29 ms and 1.7 ms. The pull
+      before it takes 22 µs and 6 to 12 ms.
+    - A record with a mark or a newer version still costs 0.06 to 0.35 µs, as before the fix. To
+      change those that stay in place too is up to 4 times faster, but puts the six fates in two
+      places. It was built in a copy and turned down.
+    - The builder planted 13 faults in the new code, and the tests that were there caught them all. One
+      moves an unchanged record by a single position.
 - **Open points:**
   - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
     the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
