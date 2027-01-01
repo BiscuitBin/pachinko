@@ -129,18 +129,21 @@ def test_a_queue_that_its_own_payload_or_note_references_is_collected(state: str
 def test_a_cycle_that_only_the_native_queue_can_break_is_freed(state: str) -> None:
     marker = object()
     native: _NativeQueue[object] = _NativeQueue()
+    held_set: rq.HeldSet[object] = rq.HeldSet(rq.RecordQueue())
     if state in ("deferred", "noted"):
         native.publish("k1", 0, None)
-        native.pull(None)
+        native.pull(None, held_set, [])
     # A tuple cannot drop what it holds, so the queue has to. A weak reference would not show
     # that, because it dies before the cycle is broken.
+    cycle: Any = (native, marker)
     if state == "noted":
-        native.nack("k1", (native, marker))
+        native.nack("k1", cycle, held_set, {})
     else:
-        native.publish("k1", 1, (native, marker))
+        native.publish("k1", 1, cycle)
     if state == "held":
-        native.pull(None)
+        # The queue has to drop its held set too, so the same tuple stands for one.
+        native.pull(None, cycle, [])
     held = sys.getrefcount(marker)
-    del native
+    del native, cycle
     gc.collect()
     assert sys.getrefcount(marker) == held - 1

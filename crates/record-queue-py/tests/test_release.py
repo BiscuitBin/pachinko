@@ -1,12 +1,17 @@
 """Releasing a `HeldSet`, and reading what its end shed."""
 
 import gc
+import sys
 import weakref
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import FrozenInstanceError
+from functools import partial
+from itertools import count, takewhile
 
 import pytest
 import record_queue as rq
+from helpers import nested, queue, runs_during
 
 
 def test_release_example() -> None:
@@ -33,7 +38,11 @@ def test_release_example() -> None:
 
 
 def test_an_empty_pull_is_already_ended() -> None:
-    empty = rq.RecordQueue[str]().pull()
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    empty = q.pull()
+    queue_ref = weakref.ref(q)
+    del q
+    assert queue_ref() is None
     assert empty.ended == rq.Ended((), ())
     assert empty.release() == empty.ended == rq.Ended((), ())
 
@@ -54,14 +63,14 @@ def test_code_run_by_what_a_release_frees_sees_the_final_result() -> None:
     seen = []
 
     def look(_: object) -> None:
-        q = queue()
+        q = queue_ref()
         seen.append((held.ended, len(held), q and len(q)))
 
     class Payload:
         __del__ = look
 
     q: rq.RecordQueue[object] = rq.RecordQueue()
-    queue = weakref.ref(q)
+    queue_ref = weakref.ref(q)
     q.publish("acked", rank=1, payload=Payload())
     q.publish("nacked", rank=1, payload=None)
     q.publish("queued", rank=1, payload=Payload())
@@ -95,81 +104,188 @@ def test_a_record_kept_after_a_release_keeps_no_other_payload_or_note() -> None:
     assert kept.key == "kept" and [other() for other in others] == [None, None]
 
 
-class Garbage:
-    """An object that only the collector frees, which then runs `finalizer`."""
-
-    def __init__(self, finalizer: Callable[[], object]) -> None:
-        self.finalizer = finalizer
-        self.cycle = self
-
-    def __del__(self) -> None:
-        self.finalizer()
-
-
-def make_due(finalizer: Callable[[], object]) -> list[tuple[list[None]]]:
-    """Make the collector run `finalizer` when the first call to allocate an object returns.
-
-    Keep the result until then. It is more objects than the collector's threshold, made while the
-    collector is off. They are tuples of one, which leaves none of those for a call to reuse.
-    """
-    gc.collect()
-    gc.disable()
-    Garbage(finalizer)
-    due: list[tuple[list[None]]] = [([],) for _ in range(2 * gc.get_threshold()[0])]
-    gc.enable()
-    return due
-
-
-# The first collection runs as the queue ends the set, and the second as its result is built.
-@pytest.mark.parametrize("collection", [1, 2])
-def test_a_finalizer_that_runs_during_a_release_finds_the_set_ended(collection: int) -> None:
-    seen: list[object] = []
-
-    def look() -> None:
-        seen.extend([q.held, len(held), q.pull(1)])
-        for call in (held.pull, lambda: held.ack("0"), lambda: held.nack("0")):
-            try:
-                call()
-            except rq.HeldSetEnded as refusal:
-                seen.append(refusal.args)
-        seen.extend([held.release(), held.ended])
-
-    q: rq.RecordQueue[None] = rq.RecordQueue()
-    # Enough versions to shed that the collector runs again while the result is built.
-    count = 2 * gc.get_threshold()[0]
-    for rank in (1, 2):
-        for key in range(count):
-            q.publish(str(key), rank=rank, payload=None)
-        held = q.held or q.pull()
-    due = make_due(look if collection == 1 else lambda: Garbage(look))
-    assert not seen
-    ended = held.release()
-    assert due and len(ended.superseded) == count
-
-    was_held, length, later, *refused, first, second = seen
-    assert (was_held, length, refused) == (None, 0, [(), ("0",), ("0",)])
-    assert first is second is ended
-    # The later hold is still open.
-    assert isinstance(later, rq.HeldSet)
-    assert q.held is later
-    assert [(record.key, record.mark) for record in later] == [("0", rq.Mark.UNSETTLED)]
-    assert later.release() == rq.Ended((), ())
-
-
-@pytest.mark.parametrize("call", ["ack", "nack"])
-def test_a_set_that_a_finalizer_releases_during_a_mark_refuses_it(call: str) -> None:
-    q: rq.RecordQueue[None] = rq.RecordQueue()
-    q.publish("a", rank=1, payload=None)
+def test_only_the_result_keeps_a_shed_payload() -> None:
+    payload = object()
+    q: rq.RecordQueue[object] = rq.RecordQueue()
+    references = sys.getrefcount(payload)
+    q.publish("a", rank=1, payload=payload)
     held = q.pull()
-    [record] = held
-    mark = getattr(held, call)
-    with pytest.raises(rq.HeldSetEnded):
-        # Inside the block, because entering it allocates.
-        due = make_due(held.release)
-        mark("a")
-    # The end met no mark, and the record shows none.
-    assert due and held.ended == rq.Ended((), ()) and "a" in q
-    assert record.mark is rq.Mark.UNSETTLED
+    q.publish("a", rank=2, payload=None)
+    assert held.release().superseded[0].payload is payload
+    assert sys.getrefcount(payload) == references + 1
+
+
+class Payload:
+    """A payload that a weak reference can watch."""
+
+
+def assert_agrees_with_core(q: rq.RecordQueue[str]) -> None:
+    """Check that `q.held` is an open set if the core has one, and None if not."""
+    try:
+        q.pull(0)  # Refused only if the core has an open held set.
+    except rq.AlreadyHeld:
+        assert q.held is not None and len(q.held) > 0
+        with pytest.raises(rq.HeldSetOpen):
+            _ = q.held.ended
+    else:
+        assert q.held is None
+
+
+@pytest.mark.parametrize("pull_again", [False, True])
+def test_a_pull_returns_its_own_held_set_if_that_is_released_during_it(pull_again: bool) -> None:
+    releases = 0
+
+    def released_at(moment: int) -> bool:
+        nonlocal releases
+        q = queue("a")
+        pulled: list[rq.HeldSet[str]] = []
+        released: list[rq.HeldSet[str]] = []
+        later: list[rq.HeldSet[str]] = []
+
+        def release() -> None:
+            if (held := q.held) is not None:
+                held.release()
+                released.append(held)
+                if pull_again:
+                    later.append(q.pull())
+
+        ran = runs_during(lambda: pulled.append(q.pull()), release, moment)
+        assert_agrees_with_core(q)
+        if released:
+            releases += 1
+            assert pulled == released and len(pulled[0]) == 0, moment
+            assert pulled[0].ended == rq.Ended((), ()), moment
+            assert q.held is (later[0] if pull_again else None), moment
+        return ran
+
+    assert list(takewhile(released_at, count())) and releases
+
+
+def test_records_read_during_a_pull_are_the_ones_that_stay() -> None:
+    reads = 0
+    for moment in count():
+        q = queue("a")
+        seen: list[rq.HeldRecord[str]] = []
+        if not runs_during(q.pull, lambda q=q, seen=seen: seen.extend(q.held or ()), moment):
+            break
+        reads += len(seen)
+        assert q.held is not None and (not seen or seen == list(q.held)), moment
+    assert reads
+
+
+def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[str]) -> bool:
+    """Check a set of "a" and "b" that shed "a", and return whether it was still open."""
+    assert_agrees_with_core(q)
+    was_open = q.held is held
+    assert len(held) == (2 if was_open else 0)
+    assert [record.key for record in held] == (["a", "b"] if was_open else [])
+    if not was_open:
+        with pytest.raises(rq.HeldSetEnded):
+            held.pull("1")  # type: ignore
+    shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
+    assert held.release() == held.ended == rq.Ended((), (shed,))
+    assert [(record.key, record.rank) for record in q.pull()] == [("a", 2), ("b", 1)]
+    return was_open
+
+
+def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
+    def interrupt() -> None:
+        raise KeyboardInterrupt
+
+    was_open = set()
+    for moment in count():
+        q = queue("a", "b")
+        held = q.pull()
+        q.publish("a", rank=2, payload="newer")
+        try:
+            runs_during(held.release, interrupt, moment)
+            break
+        except KeyboardInterrupt:
+            was_open.add(check_after_an_interrupted_release(q, held))
+    assert was_open == {True, False}
+
+
+def test_a_release_that_ran_out_of_stack_can_be_repeated() -> None:
+    was_open = []
+    for depth in count():
+        q = queue("a", "b")
+        held = q.pull()
+        q.publish("a", rank=2, payload="newer")
+        try:
+            nested(held.release, depth)
+        except RecursionError:
+            was_open.append(check_after_an_interrupted_release(q, held))
+            if was_open[-1]:
+                break  # The stack ran out before the set ended, as it will from here on.
+    assert False in was_open
+
+
+def test_a_release_that_ran_out_of_stack_still_drops_the_queue_and_records() -> None:
+    ended = 0
+    for depth in count():
+        q: rq.RecordQueue[object] = rq.RecordQueue()
+        payload = Payload()
+        q.publish("a", rank=1, payload=payload)
+        held = q.pull()
+        kept = [weakref.ref(q), weakref.ref(payload), *map(weakref.ref, held)]
+        del payload
+        try:
+            nested(held.release, depth)
+            continue
+        except RecursionError:
+            if q.held is held:
+                break  # The stack ran out before the set ended, as it will from here on.
+        del q
+        assert [ref() for ref in kept] == [None] * 3, depth
+        ended += 1
+    assert ended
+
+
+@pytest.mark.parametrize("call", [list, rq.HeldSet.pull])
+def test_a_set_released_while_it_builds_records_keeps_none(
+    call: Callable[[rq.HeldSet[object]], object],
+) -> None:
+    for moment in count():
+        q: rq.RecordQueue[object] = rq.RecordQueue()
+        payloads = []
+        for key in ("a", "b"):
+            payload = Payload()
+            payloads.append(weakref.ref(payload))
+            q.publish(key, rank=1, payload=payload)
+        del payload
+        held = q.pull(1)
+        del q
+        ran = True
+        with suppress(rq.HeldSetEnded):
+            ran = runs_during(partial(call, held), held.release, moment)
+        if not ran:
+            break
+        assert [payload() for payload in payloads] == [None, None], moment
+
+
+@pytest.mark.parametrize("pull_again", [False, True])
+def test_a_release_during_a_release_of_the_same_set_gives_the_same_result(pull_again: bool) -> None:
+    def released_at(moment: int) -> bool:
+        q = queue("a")
+        held = q.pull()
+        q.publish("a", rank=2, payload="newer")
+        results: list[rq.Ended[str]] = []
+        later: list[rq.HeldSet[str]] = []
+
+        def release() -> None:
+            results.append(held.release())
+            if pull_again:
+                later.append(q.pull())
+
+        ran = runs_during(lambda: results.append(held.release()), release, moment)
+        assert_agrees_with_core(q)
+        shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
+        assert all(result is results[0] for result in results), moment
+        assert results[0] == rq.Ended((), (shed,)), moment
+        assert q.held is (later[0] if later else None), moment
+        return ran
+
+    assert list(takewhile(released_at, count()))
 
 
 def test_an_ended_is_a_frozen_value() -> None:

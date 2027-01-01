@@ -296,8 +296,12 @@ impl<P, N> RecordQueue<P, N> {
             .iter_mut()
             .filter(|(_, record)| record.is_queued())
             .collect();
+        // Selecting a small batch first is cheaper than sorting every queued record.
+        if limit < queued.len() {
+            queued.select_nth_unstable_by_key(limit, |(key, record)| (record.position, *key));
+            queued.truncate(limit);
+        }
         queued.sort_by_key(|(key, record)| (record.position, *key));
-        queued.truncate(limit);
         // Every view is made before a record changes, because cloning a payload can panic.
         let views = queued
             .iter()
