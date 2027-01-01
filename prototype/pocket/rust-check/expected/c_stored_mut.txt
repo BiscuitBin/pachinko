@@ -1,0 +1,2 @@
+error[E0277]: the type `&mut Store` may not be safely transferred across an unwind boundary
+error[E0499]: cannot borrow `*store` as mutable more than once at a time

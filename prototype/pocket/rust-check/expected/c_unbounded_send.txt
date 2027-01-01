@@ -1,0 +1,2 @@
+error[E0277]: `(dyn RankMemory + 'static)` cannot be sent between threads safely
+error[E0277]: `Rc<RefCell<Store>>` cannot be sent between threads safely

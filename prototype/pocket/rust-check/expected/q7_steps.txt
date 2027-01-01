@@ -1,0 +1,2 @@
+error[E0609]: no field `position` on type `record_queue::HeldView<()>`
+error[E0616]: field `records` of struct `record_queue::RecordQueue` is private

@@ -7,6 +7,18 @@ publish = false
 
 [dependencies]
 record-queue = { path = "../../../crates/record-queue" }
+record-queue-open = { path = "record-queue-open" }
+
+# Each of these forms does not compile, except `c_unbounded`. `check.sh` tries them one at a time.
+[features]
+c_stored_rc = []
+c_stored_arc = []
+c_stored_mut = []
+c_unbounded = ["record-queue-open/unbounded"]
+c_unbounded_send = ["c_unbounded"]
+q7_own_answers = []
+q7_own_held_set = []
+q7_steps = []
 
 # Its own workspace, so that the repository's workspace does not take it for a member.
 [workspace]

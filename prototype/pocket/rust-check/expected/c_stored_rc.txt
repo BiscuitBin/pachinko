@@ -1,0 +1,4 @@
+error[E0277]: `Rc<RefCell<Store>>` cannot be sent between threads safely
+error[E0277]: `Rc<RefCell<Store>>` cannot be shared between threads safely
+error[E0277]: the type `UnsafeCell<Store>` may contain interior mutability and a reference may not be safely transferable across a catch_unwind boundary
+error[E0277]: the type `UnsafeCell<isize>` may contain interior mutability and a reference may not be safely transferable across a catch_unwind boundary

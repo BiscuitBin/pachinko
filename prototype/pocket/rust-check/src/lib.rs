@@ -1,32 +1,62 @@
 //! PROTOTYPE, throwaway. Which layouts of questions 7 and 9 compile against `record-queue`.
 //!
 //! It builds no pocket and decides nothing. In each layout one owner holds two record queues and
-//! whatever remembers their ranks, with no mutex, and the same test runs on all of them.
+//! whatever remembers their ranks, with no mutex, and the same scenario runs on all of them. What
+//! does not compile sits behind a feature, and `check.sh` shows that it fails for the stated reason.
+//!
+//! `record-queue` is the real crate, unchanged. `record-queue-open` is a copy with the changes that
+//! layout (c) asks for.
 
 #![cfg(test)]
 
+use std::fmt::Debug;
+use std::panic::{RefUnwindSafe, UnwindSafe};
+
+/// Pulls everything from a queue of either crate and acks it. Returns the held set.
+macro_rules! hold_and_ack {
+    ($queue:expr) => {{
+        $queue.pull(None).unwrap();
+        let held_set = $queue.open_held_set().unwrap();
+        for held in $queue.held_records() {
+            $queue.ack(&held_set, &held.key).unwrap();
+        }
+        held_set
+    }};
+}
+
 mod layout_a;
+mod layout_b;
+mod layout_c_lent;
+mod layout_c_stored;
+mod question_7;
+mod store;
 
-use record_queue::{PublishOutcome as Outcome, Refusal};
-
-/// What one owner of two record queues does. `pocket` is 0 or 1.
+/// One owner of two record queues. `pocket` is 0 or 1.
 trait Owner {
-    fn publish(&mut self, pocket: usize, key: &str, rank: i64) -> Result<Outcome, Refusal>;
-    /// Pulls everything, acks it and ends the hold, as a lease does that acks all its records.
+    /// Returns the outcome or the refusal, by name.
+    fn publish(&mut self, pocket: usize, key: &str, rank: i64) -> String;
+    /// Holds everything, acks it and ends the hold.
     fn consume_all(&mut self, pocket: usize);
 }
 
+fn name<O: Debug, R: Debug>(answer: Result<O, R>) -> String {
+    match answer {
+        Ok(outcome) => format!("{outcome:?}"),
+        Err(refusal) => format!("{refusal:?}"),
+    }
+}
+
 /// The bounds that `record-queue` tests its queue for today.
-const fn has_todays_bounds<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+const fn has_todays_bounds<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
 
 /// Scenario 10 in one pocket, while the other one shows that it shares no rank.
-fn a_key_that_left_is_judged_by_its_own_pocket(mut owner: impl Owner) {
-    assert_eq!(owner.publish(0, "k", 5), Ok(Outcome::NewKey));
+fn a_key_that_left_is_judged_by_its_own_pocket(owner: &mut impl Owner) {
+    assert_eq!(owner.publish(0, "k", 5), "NewKey");
     owner.consume_all(0);
-    assert_eq!(owner.publish(0, "k", 4), Ok(Outcome::Stale));
-    assert_eq!(owner.publish(0, "k", 5), Err(Refusal::EqualRank));
-    assert_eq!(owner.publish(1, "k", 4), Ok(Outcome::NewKey));
+    assert_eq!(owner.publish(0, "k", 4), "Stale");
+    assert_eq!(owner.publish(0, "k", 5), "EqualRank");
+    assert_eq!(owner.publish(1, "k", 3), "NewKey");
     owner.consume_all(1);
-    assert_eq!(owner.publish(1, "k", 5), Ok(Outcome::NewKey));
-    assert_eq!(owner.publish(0, "k", 6), Ok(Outcome::NewKey));
+    assert_eq!(owner.publish(1, "k", 4), "NewKey");
+    assert_eq!(owner.publish(0, "k", 6), "NewKey");
 }
