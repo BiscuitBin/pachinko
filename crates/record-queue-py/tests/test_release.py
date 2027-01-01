@@ -2,9 +2,11 @@
 
 import weakref
 from dataclasses import FrozenInstanceError
+from itertools import count, takewhile
 
 import pytest
 import record_queue as rq
+from helpers import nested, queue, runs_during
 
 
 def test_release_example() -> None:
@@ -31,7 +33,11 @@ def test_release_example() -> None:
 
 
 def test_an_empty_pull_is_already_ended() -> None:
-    empty = rq.RecordQueue[str]().pull()
+    q: rq.RecordQueue[str] = rq.RecordQueue()
+    empty = q.pull()
+    queue_ref = weakref.ref(q)
+    del q
+    assert queue_ref() is None
     assert empty.ended == rq.Ended((), ())
     assert empty.release() == empty.ended == rq.Ended((), ())
 
@@ -65,6 +71,128 @@ def test_code_run_by_what_a_release_frees_sees_the_set_ended_and_empty() -> None
     del q
     held.release()
     assert record() is None and seen == [(rq.Ended((), ()), 0)] * 2
+
+
+def assert_agrees_with_core(q: rq.RecordQueue[str]) -> None:
+    """Check that `q.held` is an open set if the core has one, and None if not."""
+    try:
+        q.pull(0)  # Refused only if the core has an open held set.
+    except rq.AlreadyHeld:
+        assert q.held is not None and len(q.held) > 0
+        with pytest.raises(rq.HeldSetOpen):
+            _ = q.held.ended
+    else:
+        assert q.held is None
+
+
+@pytest.mark.parametrize("pull_again", [False, True])
+def test_a_pull_returns_its_own_held_set_if_that_is_released_during_it(pull_again: bool) -> None:
+    releases = 0
+
+    def released_at(moment: int) -> bool:
+        nonlocal releases
+        q = queue("a")
+        pulled: list[rq.HeldSet[str]] = []
+        released: list[rq.HeldSet[str]] = []
+        later: list[rq.HeldSet[str]] = []
+
+        def release() -> None:
+            if (held := q.held) is not None:
+                held.release()
+                released.append(held)
+                if pull_again:
+                    later.append(q.pull())
+
+        ran = runs_during(lambda: pulled.append(q.pull()), release, moment)
+        assert_agrees_with_core(q)
+        if released:
+            releases += 1
+            assert pulled == released and len(pulled[0]) == 0, moment
+            assert pulled[0].ended == rq.Ended((), ()), moment
+            assert q.held is (later[0] if pull_again else None), moment
+        return ran
+
+    assert list(takewhile(released_at, count())) and releases
+
+
+def test_records_read_during_a_pull_are_the_ones_that_stay() -> None:
+    reads = 0
+    for moment in count():
+        q = queue("a")
+        seen: list[rq.HeldRecord[str]] = []
+        if not runs_during(q.pull, lambda q=q, seen=seen: seen.extend(q.held or ()), moment):
+            break
+        reads += len(seen)
+        assert q.held is not None and (not seen or seen == list(q.held)), moment
+    assert reads
+
+
+def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[str]) -> bool:
+    """Check a set of "a" and "b" that shed "a", and return whether it was still open."""
+    assert_agrees_with_core(q)
+    was_open = q.held is held
+    assert len(held) == (2 if was_open else 0)
+    shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
+    assert held.release() == held.ended == rq.Ended((), (shed,))
+    assert [(record.key, record.rank) for record in q.pull()] == [("a", 2), ("b", 1)]
+    return was_open
+
+
+def test_a_release_that_an_exception_interrupts_can_be_repeated() -> None:
+    def interrupt() -> None:
+        raise KeyboardInterrupt
+
+    was_open = set()
+    for moment in count():
+        q = queue("a", "b")
+        held = q.pull()
+        q.publish("a", rank=2, payload="newer")
+        try:
+            runs_during(held.release, interrupt, moment)
+            break
+        except KeyboardInterrupt:
+            was_open.add(check_after_an_interrupted_release(q, held))
+    assert was_open == {True, False}
+
+
+def test_a_release_that_ran_out_of_stack_can_be_repeated() -> None:
+    was_open = []
+    for depth in count():
+        q = queue("a", "b")
+        held = q.pull()
+        q.publish("a", rank=2, payload="newer")
+        try:
+            nested(held.release, depth)
+        except RecursionError:
+            was_open.append(check_after_an_interrupted_release(q, held))
+            if was_open[-1]:
+                break  # The stack ran out before the set ended, as it will from here on.
+    assert False in was_open
+
+
+@pytest.mark.parametrize("pull_again", [False, True])
+def test_a_release_during_a_release_of_the_same_set_gives_the_same_result(pull_again: bool) -> None:
+    def released_at(moment: int) -> bool:
+        q = queue("a")
+        held = q.pull()
+        q.publish("a", rank=2, payload="newer")
+        results: list[rq.Ended[str]] = []
+        later: list[rq.HeldSet[str]] = []
+
+        def release() -> None:
+            results.append(held.release())
+            if pull_again:
+                later.append(q.pull())
+
+        ran = runs_during(lambda: results.append(held.release()), release, moment)
+        assert_agrees_with_core(q)
+        shed = rq.Shed("a", 1, "a", rq.ShedReason.SUPERSEDED, None)
+        assert all(result is results[0] for result in results), moment
+        assert results[0] == rq.Ended((), (shed,)), moment
+        assert q.held is (later[0] if later else None), moment
+        return ran
+
+    assert list(takewhile(released_at, count()))
 
 
 def test_an_ended_is_a_frozen_value() -> None:
