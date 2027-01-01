@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 504" width="760" height="504" role="img" aria-labelledby="title desc">
+<title id="title">One map reaches 1 GB of requested heap in about 52 minutes to 14.5 days in these examples</title>
+<desc id="desc">Logarithmic point chart of estimated time until remember-every-key (BTreeMap&lt;String, i64&gt;, rising order) reaches 1 GB (10^9 requested heap bytes) at steady rates of 10, 100, and 1,000 first-time keys leaving per second, from section 4 of benchmark.md. 16-byte keys (79.62 B/key): 14.5 days at 10/s, 34.9 hours at 100/s, and 3.5 hours at 1,000/s. 64-byte keys (127.62 B/key): 9.1 days at 10/s, 21.8 hours at 100/s, and 2.2 hours at 1,000/s. 256-byte keys (319.62 B/key): 3.6 days at 10/s, 8.7 hours at 100/s, and 52.1 minutes at 1,000/s. Points are plotted on logarithmic vertical and horizontal axes and connected within each key length. Separate OS RSS probes ran roughly 6 to 12 percent above requested heap for unbounded sorted maps.</desc>
+<style>
+svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #747d86; --grid: #d8dee4; --c16: #0969da; --c64: #1a7f37; --c256: #9a6700; }
+@media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #7d8791; --grid: #2a313a; --c16: #4493f8; --c64: #3fb950; --c256: #d29922; } }
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: var(--fg); }
+text.muted { fill: var(--muted); }
+.bg { fill: var(--bg); }
+.axis { stroke: var(--line); stroke-width: 1.2; }
+.grid { stroke: var(--grid); stroke-width: 1; }
+.series { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.s-16 { stroke: var(--c16); }
+.s-64 { stroke: var(--c64); }
+.s-256 { stroke: var(--c256); }
+.f-16 { fill: var(--c16); }
+.f-64 { fill: var(--c64); }
+.f-256 { fill: var(--c256); }
+</style>
+<rect width="760" height="504" rx="8" class="bg"/>
+<text x="16" y="24" font-size="15" font-weight="600">One map reaches 1 GB of requested heap in about 52 minutes</text>
+<text x="16" y="45" font-size="15" font-weight="600">to 14.5 days in these examples</text>
+<text x="16" y="65" font-size="12" class="muted">Estimated time to reach 1 GB (10⁹ B) in one sorted map, rising order (logarithmic axes)</text>
+
+<!-- Legend -->
+<line x1="16" y1="82" x2="34" y2="82" class="series s-16"/>
+<circle cx="25" cy="82" r="4.5" class="f-16"/>
+<text x="42" y="86" font-size="12">16-byte keys (79.62 B/key)</text>
+
+<line x1="232" y1="82" x2="250" y2="82" class="series s-64"/>
+<rect x="236.5" y="77.5" width="9" height="9" class="f-64"/>
+<text x="258" y="86" font-size="12">64-byte keys (127.62 B/key)</text>
+
+<line x1="454" y1="82" x2="472" y2="82" class="series s-256"/>
+<polygon points="463,76.5 468.5,82 463,87.5 457.5,82" class="f-256"/>
+<text x="480" y="86" font-size="12">256-byte keys (319.62 B/key)</text>
+
+<!-- Horizontal gridlines (log10 hours, 0.5 h to 720 h -> y=430..110) -->
+<line x1="84" y1="430" x2="730" y2="430" class="axis"/>
+<line x1="84" y1="399.5" x2="730" y2="399.5" class="grid"/>
+<line x1="84" y1="320.7" x2="730" y2="320.7" class="grid"/>
+<line x1="84" y1="259.7" x2="730" y2="259.7" class="grid"/>
+<line x1="84" y1="174.0" x2="730" y2="174.0" class="grid"/>
+<line x1="84" y1="110.0" x2="730" y2="110.0" class="grid"/>
+
+<!-- Vertical gridlines at 10/s, 100/s, 1,000/s (x=148, 390, 632) -->
+<line x1="148" y1="110" x2="148" y2="430" class="grid"/>
+<line x1="390" y1="110" x2="390" y2="430" class="grid"/>
+<line x1="632" y1="110" x2="632" y2="430" class="grid"/>
+
+<!-- Y-axis spine and labels -->
+<line x1="84" y1="110" x2="84" y2="430" class="axis"/>
+<text x="76" y="434" font-size="12" text-anchor="end" class="muted">30 min</text>
+<text x="76" y="403.5" font-size="12" text-anchor="end" class="muted">1 hour</text>
+<text x="76" y="324.7" font-size="12" text-anchor="end" class="muted">6 hours</text>
+<text x="76" y="263.7" font-size="12" text-anchor="end" class="muted">1 day</text>
+<text x="76" y="178.0" font-size="12" text-anchor="end" class="muted">7 days</text>
+<text x="76" y="114.0" font-size="12" text-anchor="end" class="muted">30 days</text>
+
+<!-- X-axis ticks and labels -->
+<line x1="148" y1="430" x2="148" y2="436" class="axis"/>
+<text x="148" y="452" font-size="12" text-anchor="middle" class="muted">10/s</text>
+<line x1="390" y1="430" x2="390" y2="436" class="axis"/>
+<text x="390" y="452" font-size="12" text-anchor="middle" class="muted">100/s</text>
+<line x1="632" y1="430" x2="632" y2="436" class="axis"/>
+<text x="632" y="452" font-size="12" text-anchor="middle" class="muted">1,000/s</text>
+<text x="390" y="472" font-size="12" text-anchor="middle" font-weight="600">First-time keys leaving per second (logarithmic scale)</text>
+
+<!-- Series 1: 16-byte keys (circles) -->
+<polyline points="148,141.9 390,243.2 632,344.5" class="series s-16"/>
+<circle cx="148" cy="141.9" r="5" class="f-16"/>
+<circle cx="390" cy="243.2" r="5" class="f-16"/>
+<circle cx="632" cy="344.5" r="5" class="f-16"/>
+<rect x="156" y="122" width="46" height="16" class="bg"/>
+<text x="158" y="134" font-size="12" font-weight="600" class="f-16">14.5 d</text>
+<rect x="398" y="223" width="46" height="16" class="bg"/>
+<text x="400" y="235" font-size="12" font-weight="600" class="f-16">34.9 h</text>
+<rect x="642" y="334" width="40" height="16" class="bg"/>
+<text x="644" y="346" font-size="12" font-weight="600" class="f-16">3.5 h</text>
+
+<!-- Series 2: 64-byte keys (squares) -->
+<polyline points="148,162.6 390,264.0 632,365.3" class="series s-64"/>
+<rect x="143.5" y="158.1" width="9" height="9" class="f-64"/>
+<rect x="385.5" y="259.5" width="9" height="9" class="f-64"/>
+<rect x="627.5" y="360.8" width="9" height="9" class="f-64"/>
+<rect x="98" y="155" width="40" height="16" class="bg"/>
+<text x="136" y="167" font-size="12" font-weight="600" text-anchor="end" class="f-64">9.1 d</text>
+<rect x="366" y="276" width="48" height="16" class="bg"/>
+<text x="390" y="288" font-size="12" font-weight="600" text-anchor="middle" class="f-64">21.8 h</text>
+<rect x="642" y="357" width="40" height="16" class="bg"/>
+<text x="644" y="369" font-size="12" font-weight="600" class="f-64">2.2 h</text>
+
+<!-- Series 3: 256-byte keys (diamonds) -->
+<polyline points="148,203.0 390,304.4 632,405.7" class="series s-256"/>
+<polygon points="148,197.0 154,203.0 148,209.0 142,203.0" class="f-256"/>
+<polygon points="390,298.4 396,304.4 390,310.4 384,304.4" class="f-256"/>
+<polygon points="632,399.7 638,405.7 632,411.7 626,405.7" class="f-256"/>
+<rect x="98" y="195" width="40" height="16" class="bg"/>
+<text x="136" y="207" font-size="12" font-weight="600" text-anchor="end" class="f-256">3.6 d</text>
+<rect x="338" y="312" width="40" height="16" class="bg"/>
+<text x="376" y="324" font-size="12" font-weight="600" text-anchor="end" class="f-256">8.7 h</text>
+<rect x="642" y="398" width="50" height="16" class="bg"/>
+<text x="644" y="410" font-size="12" font-weight="600" class="f-256">52.1 min</text>
+
+<text x="16" y="494" font-size="12" class="muted">Planning estimate from measured BTreeMap&lt;String, i64&gt; requested heap; not a clock promise.</text>
+</svg>
