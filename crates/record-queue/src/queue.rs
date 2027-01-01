@@ -10,7 +10,7 @@ use crate::answer::{
     HeldView, Mark, PublishOutcome, PublishResult, PullOutcome, Refusal, ShedReason, ShedVersion,
 };
 use crate::held_set::HeldSet;
-use crate::rank_memory::{RankMemory, RememberEveryKey};
+use crate::rank_memory::{RankMemory, RankMemoryKind};
 
 /// One pocket's records, at most one for each key.
 ///
@@ -127,7 +127,7 @@ impl<P, N> Default for RecordQueue<P, N> {
 }
 
 impl<P, N> RecordQueue<P, N> {
-    /// Creates an empty queue.
+    /// Creates an empty queue that remembers the rank of every key that leaves it.
     ///
     /// ```
     /// use record_queue::RecordQueue;
@@ -137,9 +137,22 @@ impl<P, N> RecordQueue<P, N> {
     /// ```
     #[must_use]
     pub fn new() -> Self {
+        Self::with_rank_memory(RankMemoryKind::EveryKey)
+    }
+
+    /// Creates an empty queue with the rank memory that `kind` names.
+    ///
+    /// ```
+    /// use record_queue::{RankMemoryKind, RecordQueue};
+    ///
+    /// let queue: RecordQueue<&str> = RecordQueue::with_rank_memory(RankMemoryKind::EveryKey);
+    /// assert!(queue.is_empty());
+    /// ```
+    #[must_use]
+    pub fn with_rank_memory(kind: RankMemoryKind) -> Self {
         Self {
             records: BTreeMap::new(),
-            rank_memory: Box::new(RememberEveryKey::default()),
+            rank_memory: kind.create(),
             token: Arc::new(()),
             generation: 0,
             open: false,

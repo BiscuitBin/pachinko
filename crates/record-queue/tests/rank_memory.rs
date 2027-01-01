@@ -6,7 +6,7 @@
 
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
-use record_queue::{Mark, PublishOutcome, RecordQueue, Refusal, ShedReason};
+use record_queue::{Mark, PublishOutcome, RankMemoryKind, RecordQueue, Refusal, ShedReason};
 
 /// Holds "a", marks it, publishes any newer version, and ends the held set. `None` if a call is
 /// refused.
@@ -39,6 +39,16 @@ fn a_key_is_remembered_when_its_record_leaves_and_not_before() {
         }
         hold(&mut queue, mark, None).expect("accepted");
         assert_eq!((queue.len(), queue.remembered_key_count()), (0, 1));
+    }
+}
+
+#[test]
+fn every_way_to_create_a_queue_gives_it_a_memory() {
+    let explicit = RecordQueue::with_rank_memory(RankMemoryKind::EveryKey);
+    for mut queue in [RecordQueue::new(), RecordQueue::default(), explicit] {
+        queue.publish("a".to_owned(), 1, 0, 1).expect("a new key");
+        hold(&mut queue, Mark::Acked, None).expect("accepted");
+        assert_eq!(queue.remembered_key_count(), 1);
     }
 }
 

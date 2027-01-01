@@ -4,6 +4,29 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
+/// Which rank memory a queue is created with.
+///
+/// ```
+/// use record_queue::{RankMemoryKind, RecordQueue};
+///
+/// let queue: RecordQueue<&str> = RecordQueue::with_rank_memory(RankMemoryKind::EveryKey);
+/// assert_eq!(queue.remembered_key_count(), 0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RankMemoryKind {
+    /// Remembers every key that left, for as long as the queue exists. Its size has no limit.
+    EveryKey,
+}
+
+impl RankMemoryKind {
+    pub(crate) fn create(self) -> Box<dyn RankMemory> {
+        match self {
+            Self::EveryKey => Box::new(RememberEveryKey::default()),
+        }
+    }
+}
+
 /// The last rank of each key that left one queue.
 ///
 /// Each bound is a trait that `RecordQueue` would lose without it.
@@ -21,9 +44,9 @@ pub(crate) trait RankMemory: Debug + Send + Sync + UnwindSafe + RefUnwindSafe {
     fn boxed_clone(&self) -> Box<dyn RankMemory>;
 }
 
-/// Remembers every key, for as long as the queue exists.
+/// The memory of [`RankMemoryKind::EveryKey`].
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RememberEveryKey(BTreeMap<String, i64>);
+struct RememberEveryKey(BTreeMap<String, i64>);
 
 impl RankMemory for RememberEveryKey {
     fn last_rank(&self, key: &str) -> Option<i64> {
