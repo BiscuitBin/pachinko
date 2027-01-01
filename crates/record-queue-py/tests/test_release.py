@@ -88,6 +88,10 @@ def test_only_the_result_keeps_a_shed_payload() -> None:
     assert sys.getrefcount(payload) == references + 1
 
 
+class Payload:
+    """A payload that a weak reference can watch."""
+
+
 def assert_agrees_with_core(q: rq.RecordQueue[str]) -> None:
     """Check that `q.held` is an open set if the core has one, and None if not."""
     try:
@@ -147,6 +151,7 @@ def check_after_an_interrupted_release(q: rq.RecordQueue[str], held: rq.HeldSet[
     assert_agrees_with_core(q)
     was_open = q.held is held
     assert len(held) == (2 if was_open else 0)
+    assert [record.key for record in held] == (["a", "b"] if was_open else [])
     if not was_open:
         with pytest.raises(rq.HeldSetEnded):
             held.pull("1")  # type: ignore
@@ -191,9 +196,12 @@ def test_a_release_that_ran_out_of_stack_can_be_repeated() -> None:
 def test_a_release_that_ran_out_of_stack_still_drops_the_queue_and_records() -> None:
     ended = 0
     for depth in count():
-        q = queue("a")
+        q: rq.RecordQueue[object] = rq.RecordQueue()
+        payload = Payload()
+        q.publish("a", rank=1, payload=payload)
         held = q.pull()
-        kept = [weakref.ref(q), *map(weakref.ref, held)]
+        kept = [weakref.ref(q), weakref.ref(payload), *map(weakref.ref, held)]
+        del payload
         try:
             nested(held.release, depth)
             continue
@@ -201,7 +209,7 @@ def test_a_release_that_ran_out_of_stack_still_drops_the_queue_and_records() -> 
             if q.held is held:
                 break  # The stack ran out before the set ended, as it will from here on.
         del q
-        assert [ref() for ref in kept] == [None, None], depth
+        assert [ref() for ref in kept] == [None] * 3, depth
         ended += 1
     assert ended
 
@@ -210,9 +218,6 @@ def test_a_release_that_ran_out_of_stack_still_drops_the_queue_and_records() -> 
 def test_a_set_released_while_it_builds_records_keeps_none(
     call: Callable[[rq.HeldSet[object]], object],
 ) -> None:
-    class Payload:
-        pass
-
     for moment in count():
         q: rq.RecordQueue[object] = rq.RecordQueue()
         payloads = []

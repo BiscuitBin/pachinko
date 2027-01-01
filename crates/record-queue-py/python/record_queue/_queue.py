@@ -100,10 +100,11 @@ class HeldSet[T]:
         queue = self._queue
         if queue is not None:
             queue._native.end(self, self._shed)
-            # Before the result is built, because that can fail.
-            self._queue = None
+            # Before the result is built, because that can fail. The queue goes last, so that a
+            # repeated release finishes this if it was interrupted.
             self._rows = []
             self._records = {}
+            self._queue = None
         return self.ended
 
     @property
@@ -130,7 +131,9 @@ class HeldSet[T]:
 
     def __iter__(self) -> Iterator[HeldRecord[T]]:
         """Loop over the records held now, whatever is pulled during the loop."""
-        return iter(_held_records(self._records, self._rows if self._is_open() else []))
+        # As in `pull`, `_records` is read first. The rows are copied, because a finalizer can
+        # pull more while the records are built.
+        return iter(_held_records(self._records, self._rows.copy() if self._is_open() else []))
 
 
 class RecordQueue[T]:

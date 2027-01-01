@@ -8,7 +8,7 @@ use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList};
 use record_queue::{
-    HeldSet, HeldView, PublishOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
+    HeldSet, HeldView, PublishOutcome, PullOutcome, RecordQueue, Refusal, ShedReason, ShedVersion,
 };
 
 pyo3::create_exception!(
@@ -74,9 +74,17 @@ impl NativeQueue {
         rows: &Bound<'_, PyList>,
     ) -> PyResult<()> {
         let limit = limit.map(limit_from_python).transpose()?.flatten();
-        self.queue.pull(limit).map_err(refusal_to_python)?;
-        self.open = self.queue.open_held_set().map(|core| (core, held_set));
-        add_rows(rows, self.queue.held_records())
+        match self.queue.pull(limit).map_err(refusal_to_python)? {
+            PullOutcome::Held {
+                held_set: core,
+                records,
+            } => {
+                self.open = Some((core, held_set));
+                add_rows(rows, records)
+            }
+            PullOutcome::NothingHeld => Ok(()),
+            _ => Err(PyRuntimeError::new_err("unexpected pull outcome")),
+        }
     }
 
     /// Pulls into `held_set`, adds the new records to `rows`, and returns only those.

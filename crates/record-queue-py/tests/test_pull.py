@@ -226,6 +226,24 @@ def test_held_read_during_a_pull_is_the_set_that_stays() -> None:
     assert any(reads)
 
 
+def test_a_loop_excludes_records_pulled_while_it_builds_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = queue("a", "b").pull(1)
+    build = rq.HeldRecord.__init__
+    pulled: list[rq.HeldRecord[str]] = []
+
+    def pull_then_build(record: rq.HeldRecord[str], *row: Any) -> None:
+        monkeypatch.undo()
+        pulled.extend(held.pull())
+        build(record, *row)
+
+    monkeypatch.setattr(rq.HeldRecord, "__init__", pull_then_build)
+    assert [record.key for record in held] == ["a"]
+    assert [record.key for record in pulled] == ["b"]
+    assert [record.key for record in held] == ["a", "b"]
+
+
 def test_a_further_pull_that_ran_out_of_stack_loses_no_record() -> None:
     keys = ["a", "b", "c", "d"]
     interrupted = 0
