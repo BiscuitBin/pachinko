@@ -193,36 +193,36 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `92b566b`, the last change to code, tests and docs, unless a
-line names another commit. The commit after it changes only this ticket.
+Quoted outputs are from commit `a713dbe`, the last change to code, tests and docs, unless a
+line names another commit. The commit after it changes only this ticket. The first version was
+finished at `92b566b`. "Update after `T94` merged" covers what came later.
 
 - **Baseline:** `just check` at `75f9f15`, before any edit: "All checks passed and the
   worktree is unchanged."
 - **Implementation summary:**
   - `record-queue`: `ack` and `nack` share one function. The first mark stands with its note, and
     the other mark is refused. `mark` and `nack_note` are fields of the held state, and
-    `PhantomData` is gone. The specifications are unchanged.
+    `PhantomData` is gone. The core specification is unchanged.
   - `end` takes the held records out of the map, decides the six fates in one `match`, and puts back
     what stays. Consumed versions are dropped last, so a payload whose `Drop` panics loses no other
     record.
   - `notes` yields each stored note, for a garbage collector.
   - `record-queue-py`: a private `_Hold` has the queue and the marks. A `HeldSet` and its records
     share it, so a kept record does not keep the other payloads of an ended set.
-  - A mark copies its key first. That refuses a key that is no `str`, and no finalizer can then run
-    between the native mark and its Python record.
+  - The native `ack` and `nack` take the `HeldSet`, as `pull_more` and `end` do, and refuse one that
+    is not the open set. They also add the mark to the set's own dict, by key. So a mark is in the
+    core and in Python alike, or in neither, and a record built after its mark shows it.
+  - A mark copies its key first. That refuses a key that is no `str`, also when the set has ended.
   - `RecordNotHeld`, `MarkConflict` and, from `ack` and `nack`, `HeldSetEnded` carry the key.
     `held.pull` still raises `HeldSetEnded` without one.
 - **Team decisions, not the maintainer's:**
-  - The native `end(rows)` fills a list that the caller already has. This ticket, `T98` and `T99`
-    name `end()`. In `T95`'s code, a finalizer that ran as `end` returned could make
-    `held.release()` raise `RuntimeError`, or make an old set end a later hold. The set now ends in
-    Python before the native call.
-  - A finalizer that runs in the middle of `held.pull()` can mark a key whose `HeldRecord` is not in
-    the set yet, so `OpenRecordsMatchCore` does not hold at that moment. The mark is right when the
-    pull returns. This is recorded, not changed.
-  - A `sys.setprofile` callback that runs as a native call starts can still re-enter `release`,
-    `ack` or `nack` and leave a wrong result. `T96` made the same choice for `pull`: no ordinary
-    code has been shown to reach it.
+  - The native calls take more than the design section above says: `ack(key, held_set, marks)`,
+    `nack(key, note, held_set, marks)` and `end(held_set, shed)`. Only the native queue knows which
+    set is open, so each call names its set. Each answer goes into something that outlives the call.
+    A set that is not the open one is refused as `HeldSetEnded`, not with a `RuntimeError`.
+  - A `HeldRecord` cannot be copied or pickled, whether its set is open or has ended. It acts on its
+    set, so a copy would be a second record for the same key. A caller who needs the data elsewhere
+    sends the key, the rank and the payload. This is one commit, `ba3af8d`.
 - **Obligation reconciliation (full `record-queue` and T97 `record-queue-py`):** counted as in `T93`
   to `T96`. The kinds of reason are those that the ticket allows, "part needs" a later ticket, which
   the maintainer accepted, and two that the team chose: the storage cannot express a breach, and the
@@ -250,7 +250,7 @@ line names another commit. The commit after it changes only this ticket.
 | `rule-failure.PyAck.3`, `rule-failure.PyNack.3` | Guard restates `OpeningHasNoHolds` |
 | `rule-failure.OnCoreMarked.1` | Guard restates `OnePyHeldSetPerCore` |
 | `rule-failure.OnCoreMarked.2` and `.3` | Guard restates `core/Marked`, which only a held record reaches |
-| `rule-failure.OnCoreMarked.4` | Guard restates `OpenRecordsMatchCore`. It fails only in the middle of `held.pull()`, as the team decisions say |
+| `rule-failure.OnCoreMarked.4` | Guard restates `OpenRecordsMatchCore` |
 
   Core obligations of `T93` to `T96` whose status changes here. The other core rows keep theirs.
 
@@ -269,20 +269,20 @@ line names another commit. The commit after it changes only this ticket.
 | `rule-success.OnCoreEndedWithoutCallback` | Part needs `T99` (a block's ending); dead letters are tested |
 | `surface-provides.PyHeldSetAccess` | Part needs `T99` (`EnterBlock`, `ExitBlock`); `Ack` and `Nack` are tested |
 
-- **Verification output:** at `92b566b`.
+- **Verification output:** at `a713dbe`.
 
 | Command | Exit | Result |
 | --- | --- | --- |
 | `just check-specs` | 0 | "all waivers and config references verified" |
 | `just test` | 0 | "47 tests run: 47 passed, 0 skipped", and the doc tests passed |
 | `just public-api` | 0 | "verified libpachinko, pachinko, record-queue and 6 fixture probes (format_version 61)" |
-| `just py-lint` | 0 | "12 files already formatted" |
+| `just py-lint` | 0 | "13 files already formatted" |
 | `just py-typecheck` | 0 | "All checks passed!" |
-| `just py-test` | 0 | "80 passed" |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.28%, floor 90% |
+| `just py-test` | 0 | "134 passed" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.20%, floor 90% |
 
-  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 65
-  mutants, 18 caught, 46 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
+  `just mutants` is a report, not a gate. Limited to the Rust lines this ticket changed: exit 2, 70
+  mutants, 18 caught, 51 unviable, 1 missed. The missed one makes `__traverse__` do nothing. The
   tool does not run `pytest`, where 8 tests fail on that change.
 
 - **Review record:**
@@ -317,11 +317,33 @@ line names another commit. The commit after it changes only this ticket.
     and the changelog was corrected without a full list of refusals. Rejected, with the other
     reviewer agreeing: `expect` in the Rust model, which clippy denies. Fixed in `b577072` and
     `92b566b`.
+- **Update after `T94` merged,** approved by the maintainer on 2026-12-31, with one review round:
+  - `670c777` merges `T96` at `0b21c23`. The guarantees of `T94` to `T96` are kept.
+  - `HeldSetAfterFailure` now covers `Ack` and `Nack` (`d3e52c9`), and `NoCopies` covers a
+    `HeldRecord` (`ba3af8d`).
+  - The maintainer ruled the same day that a further pull that a release overtakes still returns the
+    records it took. The specification now says so (`d3e52c9`).
+  - Two limits that the first version recorded are gone. A finalizer in the middle of `held.pull()`
+    now finds every record that the core holds. And a `sys.setprofile` callback that releases the
+    set as a native mark starts now gets the mark refused.
+  - New tests: marks with two queues open, and a pull, a release or an exception at every call and
+    return of a mark. They replace three tests that waited for the garbage collector. Those three
+    still pass at `a713dbe`.
+  - The first version of the merge had a fault, which a last check before the review found: a key with
+    a lone surrogate could be refused as `RecordNotHeld` just after the set had ended. Fixed, with a
+    test, in `a713dbe`.
+  - `T95`'s test of a pull that raised no longer runs out of stack. It raises at every call and
+    return instead (`1bf4ddf`). `_Hold` needs one more frame before the native pull, so on Python
+    3.15 such a pull now fails before it opens a set, and the test had no case left.
+  - The builder planted 42 faults at `a713dbe`, and the tests caught 40. The other two change the
+    order in which `release` clears the rows, the records and the queue. Code that runs when one of
+    them is freed sees the set ended in any order. Only an interrupt could tell them apart, and the
+    specification excludes those.
 - **Open points:**
-  - `T98` and `T99` name `_native.end()`, which is now `_native.end(rows)`. `HeldSet.release` keeps
-    the rows, flat and in core order, in a local that `T98` can deliver from.
+  - `T98` and `T99` name `_native.end()`, which is now `_native.end(held_set, shed)`. The set keeps
+    the rows, flat and in core order, in `_shed` until `ended` is first read, which `release` does.
+    `Ended` has two lists, so the order between them is then lost. `T98` has to take it from the rows.
   - A record kept after a release still keeps the marks of its whole set: the marked keys, with no
     payload and no note.
-  - The finalizer tests rely on when CPython runs its collector. The release, mark and pull tests
-    also passed on Python 3.15.0 at `fba5475`. A free-threaded build was not tried.
+  - The release, mark and pull tests also pass on Python 3.15.0. A free-threaded build was not tried.
   - `T99` must reconcile the two Python rows above.
