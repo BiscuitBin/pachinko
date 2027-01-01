@@ -2,7 +2,8 @@
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
-from typing import NoReturn
+from types import TracebackType
+from typing import NoReturn, Self
 
 from record_queue._exceptions import (
     AlreadyHeld,
@@ -31,23 +32,33 @@ def _shed[T](key: str, rank: int, payload: T, reason: str, note: object) -> Shed
     return Shed(key, rank, payload, ShedReason(reason), note)
 
 
-def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]]) -> None:
+def _note_stop(stop: BaseException, count: int) -> None:
+    # A stop that refuses a note (for example a frozen dataclass) must still propagate.
+    with suppress(Exception):
+        BaseException.add_note(stop, f"on_shed failed for {count} shed version(s)")
+
+
+def _deliver[T](on_shed: Callable[[Shed[T]], None], shed: Iterable[Shed[T]], wrap: bool) -> int:
     failures: list[tuple[Shed[T], Exception]] = []
-    for version in shed:
-        try:
-            on_shed(version)
-        except Exception as error:
-            failures.append((version, error))
-        except BaseException as stop:
-            if failures:
-                # A stop that refuses a note (for example a frozen dataclass) must still propagate.
-                with suppress(Exception):
-                    BaseException.add_note(
-                        stop, f"on_shed failed for {len(failures)} shed version(s)"
-                    )
-            raise
-    if failures:
-        raise OnShedFailed(failures)
+    failed = 0
+    try:
+        for version in shed:
+            try:
+                on_shed(version)
+            except Exception as error:
+                failed += 1
+                if wrap:
+                    failures.append((version, error))
+            except BaseException as stop:
+                if failed:
+                    _note_stop(stop, failed)
+                raise
+        if failures:
+            raise OnShedFailed(failures)
+        return failed
+    finally:
+        # `failures` holds errors whose tracebacks point back to this frame.
+        del failures
 
 
 class _Hold[T]:
@@ -122,7 +133,8 @@ class HeldSet[T]:
     """The records its pulls handed out, oldest first, until the set ends.
 
     `len(held)` is the number of records, and a loop over it gives each `HeldRecord`. An ended
-    set has none. If a queue's pull holds nothing, the set it returns has already ended.
+    set has none. If a queue's pull holds nothing, the set it returns has already ended. A `with`
+    block over the set releases it on exit.
     """
 
     # The queue alone knows whether a set is open. Its answers go into lists that the set owns, and
@@ -183,6 +195,11 @@ class HeldSet[T]:
         made and at least one raised an `Exception`; any other `BaseException` skips the rest
         and propagates instead. Do not retry after either: `ended` has the result.
         """
+        self._end()
+        return self.ended
+
+    def _end(self, *, wrap: bool = True) -> int:
+        """End the set, and return how many `on_shed` calls failed, unless `wrap` raises that."""
         queue = self._hold.queue
         if queue is not None:
             # Read before the call, because code that reads `ended` during it replaces `_shed`.
@@ -195,8 +212,8 @@ class HeldSet[T]:
             self._hold.queue = None
             # Only the release that ended the set delivers, if others run during it.
             if ended_here and queue._on_shed is not None:
-                _deliver(queue._on_shed, (_shed(*row) for row in rows))
-        return self.ended
+                return _deliver(queue._on_shed, (_shed(*row) for row in rows), wrap)
+        return 0
 
     @property
     def ended(self) -> Ended[T]:
@@ -241,6 +258,33 @@ class HeldSet[T]:
         rows = self._rows.copy() if self._is_open() else []
         return iter(self._held_records(records, rows))
 
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Release the set. If `on_shed` failed, raise `OnShedFailed` from the block's error, or
+        add a note to the block's stop. An exception that interrupts the exit can replace that
+        outcome and skip `on_shed`, leaving the set either open or ended.
+        """
+        try:
+            # `isinstance` reads `exc.__class__`, which can raise before the set ends.
+            if exc is None or issubclass(type(exc), Exception):
+                self.release()
+            elif failed := self._end(wrap=False):
+                _note_stop(exc, failed)
+        except OnShedFailed as error:
+            if exc is None:
+                raise
+            raise error from exc
+        finally:
+            # If `on_shed` re-raises `exc`, its traceback points back to this frame.
+            del exc
+
 
 class RecordQueue[T]:
     """One pocket's records, at most one for each key.
@@ -252,8 +296,9 @@ class RecordQueue[T]:
         """Create an empty queue.
 
         If `on_shed` is given, it is normally called once for each shed version after the queue
-        change commits. That is not guaranteed: if an exception interrupts `publish` or `release`,
-        `on_shed` may not be called for a version, while the queue itself stays correct.
+        change commits. That is not guaranteed: if an exception interrupts `publish`, `release`, or
+        a `with` exit, `on_shed` may not be called for a version, while the queue itself stays
+        correct.
         An `Exception` from `on_shed` does not stop the later calls, and any other `BaseException`
         does. When a stop ends a block or a loop, a failure of `on_shed` can go unnoticed, so a
         callback should record its own failures.
@@ -284,7 +329,7 @@ class RecordQueue[T]:
             raise _REFUSALS[refusal.args[0]](key) from None
         shed = _shed(*row) if row is not None else None
         if shed is not None and self._on_shed is not None:
-            _deliver(self._on_shed, (shed,))
+            _deliver(self._on_shed, (shed,), wrap=True)
         return Published(Outcome(outcome), shed)
 
     def pull(self, limit: int | None = None) -> HeldSet[T]:
