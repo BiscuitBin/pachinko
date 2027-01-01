@@ -11,6 +11,12 @@ import record_queue as rq
 from helpers import FrozenStop, Stop, scripted
 
 
+class DisguisedStop(Stop):
+    """A stop that `isinstance` takes for an `Exception`."""
+
+    __class__ = ValueError
+
+
 class Payload:
     """A weak-referenceable payload for lifetime checks."""
 
@@ -203,7 +209,11 @@ def test_outcome_matrix_callback_errors_without_block_stop(
 
 @pytest.mark.parametrize(
     ("block_kind", "notes"),
-    [(Stop, ["earlier", "on_shed failed for 2 shed version(s)"]), (FrozenStop, [])],
+    [
+        (Stop, ["earlier", "on_shed failed for 2 shed version(s)"]),
+        (DisguisedStop, ["on_shed failed for 2 shed version(s)"]),
+        (FrozenStop, []),
+    ],
 )
 def test_outcome_matrix_callback_errors_under_block_stop(
     block_kind: type[BaseException], notes: list[str]
