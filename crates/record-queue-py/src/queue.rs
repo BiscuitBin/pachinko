@@ -33,7 +33,6 @@ impl Clone for PyObj {
 type ShedRow = (String, i64, Py<PyAny>, &'static str, Option<Py<PyAny>>);
 
 #[pyclass(name = "_NativeQueue")]
-#[derive(Default)]
 pub(crate) struct NativeQueue {
     queue: RecordQueue<PyObj, PyObj>,
     /// The arrival of the next accepted publish.
@@ -47,14 +46,14 @@ impl NativeQueue {
     #[new]
     #[pyo3(signature = (rank_memory = None))]
     fn new(rank_memory: Option<&str>) -> PyResult<Self> {
-        let queue = match rank_memory {
-            None => RecordQueue::new(),
-            Some("every_key") => RecordQueue::with_rank_memory(RankMemoryKind::EveryKey),
-            Some(_) => return Err(PyRuntimeError::new_err("unexpected rank memory")),
-        };
         Ok(Self {
-            queue,
-            ..Self::default()
+            queue: match rank_memory {
+                None => RecordQueue::new(),
+                Some("every_key") => RecordQueue::with_rank_memory(RankMemoryKind::EveryKey),
+                Some(_) => return Err(PyRuntimeError::new_err("unexpected rank memory")),
+            },
+            next_arrival: 0,
+            open: None,
         })
     }
 
@@ -288,7 +287,7 @@ mod tests {
 
     /// A queue after it accepts each `(key, rank)`.
     fn queue_of<'py>(publishes: &[(&str, i64)], py: Python<'py>) -> Bound<'py, NativeQueue> {
-        let queue = Bound::new(py, NativeQueue::default()).expect("a queue");
+        let queue = Bound::new(py, NativeQueue::new(None).expect("a queue")).expect("a queue");
         for &(key, rank) in publishes {
             let answer = queue.call_method1("publish", (key, rank, "x"));
             answer.expect("accepted");
@@ -334,7 +333,7 @@ mod tests {
                 )
                 .and_then(|refusals| refusals.extract())
                 .expect("a list of refusals");
-            let queue = Bound::new(py, NativeQueue::default()).expect("a queue");
+            let queue = Bound::new(py, NativeQueue::new(None).expect("a queue")).expect("a queue");
             assert_eq!(state(&queue), (0, None));
             for (key, rank, expected) in &refusals {
                 let answer = queue.call_method1("publish", (key, rank, "x"));
@@ -359,7 +358,7 @@ mod tests {
     #[test]
     fn an_accepted_publish_spends_an_arrival_and_answers_in_tags() {
         Python::attach(|py| {
-            let queue = Bound::new(py, NativeQueue::default()).expect("a queue");
+            let queue = Bound::new(py, NativeQueue::new(None).expect("a queue")).expect("a queue");
             let steps = [
                 (2, "new", "('new_key', None)"),
                 (1, "low", "('stale', ('k1', 1, 'low', 'stale', None))"),
