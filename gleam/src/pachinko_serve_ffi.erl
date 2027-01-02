@@ -16,10 +16,15 @@ arguments() ->
     end.
 
 %% Runs the function at each SIGTERM, in place of what Erlang does by itself, which
-%% is to stop at once.
+%% is to stop at once. Then tells the launcher, which has kept a signal that came
+%% before.
 on_sigterm(Run) ->
     Old = {erl_signal_handler, []},
     ok = gen_event:swap_handler(erl_signal_server, Old, {?MODULE, Run}),
+    case init:get_argument(launcher) of
+        {ok, [[Launcher]]} -> os:cmd("kill -USR1 " ++ Launcher);
+        error -> none
+    end,
     nil.
 
 init({Run, _OldState}) -> {ok, Run}.
@@ -34,11 +39,10 @@ handle_event(Signal, Run) ->
 
 handle_call(_Request, Run) -> {ok, ok, Run}.
 
-%% The launcher holds the other end of our standard input and never writes to it.
-%% So the input ends when the launcher does, for which a SIGKILL is the only cause.
-%% It says with a flag that it does this.
+%% The launcher holds the other end of our standard input and never writes to it. So
+%% the input ends when the launcher does, for which a SIGKILL is the only cause.
 end_with_launcher() ->
-    case init:get_argument(ends_with_stdin) of
+    case init:get_argument(launcher) of
         {ok, _} -> spawn(fun wait_for_launcher/0);
         error -> none
     end,

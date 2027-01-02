@@ -5,9 +5,14 @@
 #
 # This shell stays, because Erlang cannot handle SIGINT. It sends SIGTERM on for
 # SIGTERM and for SIGINT, and +Bi makes Erlang itself ignore the SIGINT that Ctrl-C
-# sends to both. Without this shell Erlang would go on alone after a SIGKILL. So its
-# standard input is a pipe that only this shell holds open: it ends with the shell,
-# and -ends_with_stdin tells the service to end with it.
+# sends to both. Two things tie the service to this shell, whose process id it gets
+# with -launcher:
+#
+# - Erlang loses a signal that comes while it starts. So the service sends SIGUSR1
+#   when it can take one, and a signal that came before that waits here.
+# - After a SIGKILL of this shell, Erlang would go on alone. So the standard input of
+#   the service is a pipe that only this shell holds open, and the service ends when
+#   its input does.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 program="$root/gleam/build/erlang-shipment"
@@ -23,12 +28,15 @@ for name in $(env | sed -n 's/^\(ERL_[A-Za-z0-9_]*\)=.*/\1/p'); do
 done
 
 service=
-signalled=
-stop() {
-  signalled=yes
-  [ -z "$service" ] || kill -TERM "$service" 2>/dev/null || :
+listens=
+stops=
+interrupted=
+pass_on() {
+  interrupted=yes
+  [ -z "$service" ] || [ -z "$listens" ] || [ -z "$stops" ] || kill -TERM "$service" 2>/dev/null || :
 }
-trap stop INT TERM
+trap 'listens=yes; pass_on' USR1
+trap 'stops=yes; pass_on' INT TERM
 
 folder=$(mktemp -d)
 mkfifo "$folder/pipe"
@@ -44,21 +52,21 @@ rm -r "$folder"
 erl +C multi_time_warp +Bi -noinput -boot no_dot_erlang \
   -env ERL_CRASH_DUMP_SECONDS 0 \
   -kernel logger '[{handler, default, logger_std_h, #{config => #{type => standard_error}}}]' \
-  -pa "$program"/*/ebin -ends_with_stdin \
+  -pa "$program"/*/ebin -launcher $$ \
   -eval 'pachinko@@main:run(pachinko)' -extra "$@" <&4 3>&- 4<&- &
 service=$!
 exec 4<&-
-# The signal can have come before the service had a process id.
-[ -z "$signalled" ] || stop
+# SIGUSR1 can have come before the process id was known here.
+pass_on
 
 # `wait` also returns when a signal comes. The shell may forget a process once it
 # has returned its status, and says 127 the next time.
 status=0
 while :; do
-  signalled=
+  interrupted=
   ended=0
   wait "$service" || ended=$?
   [ "$ended" -eq 127 ] || status=$ended
-  [ -n "$signalled" ] || break
+  [ -n "$interrupted" ] || break
 done
 exit "$status"

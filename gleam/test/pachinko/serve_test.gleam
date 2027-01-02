@@ -304,6 +304,22 @@ fn do_wait_until_false(question: fn() -> Bool, tries tries: Int) -> Nil {
   do_wait_until_false(question, tries: tries - 1)
 }
 
+/// Erlang would lose some of these signals, or die of them.
+pub fn a_signal_during_the_start_is_not_lost_test() -> Nil {
+  let programs =
+    list.map([0, 40, 80, 120, 160, 200, 240, 280], fn(delay_ms) {
+      let program = serve([])
+      // The launcher can take a signal once it has begun. Nothing tells when.
+      process.sleep(100 + delay_ms)
+      signal(program, "TERM")
+      program
+    })
+  use program <- list.each(programs)
+  let Ended(status:, errors:, ..) = wait_for_end(program)
+  assert status == 0
+  assert string.contains(errors, "the service has stopped")
+}
+
 /// An idle connection is no reason to wait. The grace is the largest that the flag
 /// takes, and no timer of Erlang takes it.
 pub fn a_service_without_requests_stops_at_once_test() -> Nil {
@@ -464,6 +480,39 @@ pub fn a_board_that_fails_too_often_ends_the_service_test() -> Nil {
   send(publish, record)
   let #(status, _headers, body) = receive_reply(publish)
   assert #(status, body) == #(503, stopping)
+  assert end_of(running) == Stopped(status: 1)
+}
+
+/// The signal comes with the last failure. Whichever the service hears of first, the
+/// board has given up, and a restart would not have helped.
+pub fn a_board_that_gives_up_at_a_signal_exits_1_test() -> Nil {
+  use _round <- list.each(list.repeat(Nil, times: 20))
+  let signals = process.new_subject()
+  let running =
+    start_here(
+      flags: [],
+      change: at_pull(_, "crash", fn(_board) {
+        let go_on = process.new_subject()
+        process.send(signals, go_on)
+        process.receive_forever(go_on)
+        // nolint: avoid_panic -- the crash under test
+        panic as "a fault"
+      }),
+    )
+  let open = connect(running.port)
+  let crash = fn(before) {
+    let _body = wait_for_status(socket: open, status: 204, tries: 1000)
+    let pull = send_pull(running.port, "crash")
+    let assert Ok(go_on) = process.receive(signals, within: 5000)
+    before()
+    process.send(go_on, Nil)
+    receive_reply(pull)
+  }
+  let nothing = fn() { Nil }
+  let _reply = crash(nothing)
+  let _reply = crash(nothing)
+  let _reply = crash(nothing)
+  let _reply = crash(running.signal)
   assert end_of(running) == Stopped(status: 1)
 }
 

@@ -10,8 +10,10 @@ import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Monitor, type Pid, type Selector, type Subject}
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type StartResult}
 import gleam/otp/static_supervisor.{type Supervisor} as supervisor
+import gleam/otp/supervision.{ChildSpecification}
 import gleam/result
 import pachinko/board
 import pachinko/board_owner.{
@@ -63,6 +65,8 @@ type State {
   State(
     service: Service,
     supervisor: Pid,
+    /// The supervisor of the board, until its end has been noted.
+    board_supervisor: Option(Monitor),
     listening: Listening,
     shutdown_grace_ms: Int,
     events: Subject(Event),
@@ -96,6 +100,7 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
   )
   let events = process.new_subject()
   let listener_starts = process.new_subject()
+  let board_starts = process.new_subject()
   host.on_stop_signal(fn() { process.send(events, StopWanted) })
   let service =
     board_owner.settings(config:, effects:, on_failure: fn(_failure) {
@@ -120,15 +125,18 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
       config:,
       service:,
       on_listener_start:,
+      on_board_start: process.send(board_starts, _),
       on_activity: fn(activity) {
         process.send(events, RequestChanged(activity))
       },
     )
-  case started, process.receive(listener_starts, within: 0) {
-    Ok(supervisor), Ok(Ok(listening)) ->
+  let listening = process.receive(listener_starts, within: 0)
+  case started, listening, process.receive(board_starts, within: 0) {
+    Ok(supervisor), Ok(Ok(listening)), Ok(board_supervisor) ->
       Ok(State(
         service:,
         supervisor: supervisor.pid,
+        board_supervisor: Some(process.monitor(board_supervisor)),
         listening:,
         shutdown_grace_ms: config.shutdown_grace_ms,
         events:,
@@ -136,8 +144,8 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
         busy: dict.new(),
         has_failed: False,
       ))
-    _, Ok(Error(error)) -> fail(explain(error, config.listen))
-    _, _ -> fail("the board does not start")
+    _, Ok(Error(error)), _ -> fail(explain(error, config.listen))
+    _, _, _ -> fail("the board does not start")
   }
 }
 
@@ -149,8 +157,15 @@ fn start_supervisor(
   config config: Config,
   service service: Service,
   on_listener_start on_start: fn(Result(Listening, ListenError)) -> Nil,
+  on_board_start on_board_start: fn(Pid) -> Nil,
   on_activity on_activity: fn(Activity) -> Nil,
 ) -> StartResult(Supervisor) {
+  let board = board_owner.board_child(service)
+  let start_board = fn() {
+    use started <- result.map(board.start())
+    on_board_start(started.pid)
+    started
+  }
   supervisor.new(supervisor.OneForOne)
   |> supervisor.auto_shutdown(supervisor.AnySignificant)
   |> supervisor.add(board_owner.warden_child(service))
@@ -163,7 +178,7 @@ fn start_supervisor(
       handle: answer(request: _, service:, config:),
     ),
   )
-  |> supervisor.add(board_owner.board_child(service))
+  |> supervisor.add(ChildSpecification(..board, start: start_board))
   |> supervisor.start
 }
 
@@ -289,6 +304,13 @@ fn note(state: State, event: Event) -> State {
       }
       State(..state, busy: dict.delete(state.busy, connection))
     }
+    ProcessEnded(process.ProcessDown(monitor:, reason:, ..))
+      if Some(monitor) == state.board_supervisor
+    -> {
+      // It ends with `normal` only if it is asked to. Otherwise it gave up (O6).
+      let has_failed = state.has_failed || reason != process.Normal
+      State(..state, board_supervisor: None, has_failed:)
+    }
     ProcessEnded(process.ProcessDown(pid:, ..)) ->
       State(..state, busy: dict.delete(state.busy, pid))
     ListenerStarted(Ok(listening)) -> State(..state, listening:)
@@ -336,8 +358,8 @@ fn stop(state: State) -> Int {
     True -> log.error("the service did not stop in time and was killed")
     False -> Nil
   }
-  // A part can have failed until now.
-  let has_failed = note_waiting(state).has_failed
+  // The board can have failed until `board_owner.stop` began.
+  let has_failed = note_rest(state).has_failed
   stop_supervisor(state.supervisor)
   log.info("the service has stopped")
   case has_failed || was_killed {
@@ -379,9 +401,15 @@ fn cut_requests(busy: Dict(Pid, Monitor)) -> Nil {
   dict.each(busy, fn(connection, _monitor) { process.kill(connection) })
 }
 
-fn note_waiting(state: State) -> State {
-  case process.selector_receive(state.selector, within: 0) {
-    Ok(event) -> note_waiting(note(state, event))
+/// Notes what has happened until the end of the board's supervisor, and what else is
+/// in the inbox.
+fn note_rest(state: State) -> State {
+  let event = case state.board_supervisor {
+    Some(_) -> Ok(process.selector_receive_forever(state.selector))
+    None -> process.selector_receive(state.selector, within: 0)
+  }
+  case event {
+    Ok(event) -> note_rest(note(state, event))
     Error(Nil) -> state
   }
 }
