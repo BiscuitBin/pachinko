@@ -1,4 +1,4 @@
-//! What a deployment sets, and the bounds that it has to keep.
+//! The settings of a deployment.
 
 use std::time::Duration;
 
@@ -8,9 +8,7 @@ const MAX_PULL_BATCH: i64 = 100;
 const DISCARD_TTL: Duration = Duration::from_hours(12);
 const DEAD_LETTER_TTL: Duration = Duration::from_hours(12);
 
-/// What a deployment sets. Each field starts at its default.
-///
-/// A length of time counts in whole milliseconds, and its part of a millisecond is dropped.
+/// The settings of a deployment. Change the defaults where you need to.
 ///
 /// ```
 /// let mut config = libpachinko::Config::default();
@@ -20,15 +18,15 @@ const DEAD_LETTER_TTL: Duration = Duration::from_hours(12);
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Config {
-    /// How long a lease lasts if it is not extended. Nothing reads it yet.
+    /// How long a lease lasts if nothing extends it. Nothing reads this yet.
     pub lease_ttl: Duration,
-    /// How many leases in a row may lapse on a pocket before it parks. Nothing reads it yet.
+    /// How many leases in a row lapse on a pocket before it parks. Nothing reads this yet.
     pub max_consecutive_expiries: i64,
-    /// The most records that one pull hands out. Nothing reads it yet.
+    /// The most records that one pull hands out. Nothing reads this yet.
     pub max_pull_batch: i64,
     /// How long a discard is kept.
     pub discard_ttl: Duration,
-    /// How long a dead letter is kept. Nothing reads it yet.
+    /// How long a dead letter is kept. Nothing reads this yet.
     pub dead_letter_ttl: Duration,
 }
 
@@ -45,26 +43,25 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Checks the two bounds that a `Config` can break. A `Duration` is never negative.
+    /// Checks the limits. The lengths of time keep their bounds, because a [`Duration`] has no sign.
     pub(crate) fn check(&self) -> Result<(), ConfigError> {
-        let bounds = [
-            (
-                ConfigBound::ExpiryLimitPositive,
-                self.max_consecutive_expiries,
-            ),
-            (ConfigBound::PullBatchPositive, self.max_pull_batch),
-        ];
-        let broken = bounds.into_iter().filter(|(_, limit)| *limit < 1);
-        let broken_bounds: Vec<_> = broken.map(|(bound, _)| bound).collect();
+        let expiries = self.max_consecutive_expiries < 1;
+        let batch = self.max_pull_batch < 1;
+        let broken_bounds: Vec<_> = [
+            expiries.then_some(ConfigBound::ExpiryLimitPositive),
+            batch.then_some(ConfigBound::PullBatchPositive),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         if broken_bounds.is_empty() {
-            Ok(())
-        } else {
-            Err(ConfigError::ConfigRefused { broken_bounds })
+            return Ok(());
         }
+        Err(ConfigError::ConfigRefused { broken_bounds })
     }
 }
 
-/// A bound that a [`Config`] has to keep.
+/// A bound that a [`Config`] can break.
 ///
 /// ```
 /// use libpachinko::ConfigBound;
@@ -89,15 +86,15 @@ pub enum ConfigBound {
 /// config.max_pull_batch = 0;
 /// let broken_bounds = match Board::start(config, FakeClock::new()) {
 ///     Err(ConfigError::ConfigRefused { broken_bounds }) => broken_bounds,
-///     _ => Vec::new(),
+///     _ => vec![],
 /// };
 /// assert_eq!(broken_bounds, [ConfigBound::PullBatchPositive]);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
-    /// The config breaks at least one bound.
-    #[error("the config breaks these bounds: {broken_bounds:?}")]
+    /// The config breaks a bound.
+    #[error("the config breaks {broken_bounds:?}")]
     ConfigRefused {
         /// Every bound that it breaks, in the order of [`ConfigBound`].
         broken_bounds: Vec<ConfigBound>,

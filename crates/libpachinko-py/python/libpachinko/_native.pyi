@@ -3,8 +3,10 @@
 An enum crosses as the value of its Python member.
 """
 
+from datetime import datetime, timedelta
+
 type _Trace = tuple[str, str | None]
-type _Discard = tuple[str, str, int, bytes, _Trace | None, str, int, int]
+type _Discard = tuple[str, str, int, bytes, _Trace | None, str, datetime, datetime]
 type _Record[T] = tuple[str, int, T]
 type _Held[T] = tuple[str, int, T, str]
 type _Shed[T] = tuple[str, int, T, str, object]
@@ -46,26 +48,26 @@ class _NativePocket[T]:
     def __len__(self) -> int: ...
     def __contains__(self, record_key: object) -> bool: ...
 
-class _NativeFakeClock:
-    """The clock behind `FakeClock`, in whole milliseconds since 1970-01-01 00:00 UTC."""
+class FakeClock:
+    """A clock that stands at 1970-01-01 00:00 UTC until you move it."""
 
-    def now(self) -> int: ...
-    def advance(self, millis: int) -> None: ...
-    def set(self, millis: int) -> None: ...
+    def now(self) -> datetime: ...
+    def advance(self, by: timedelta) -> None: ...
+    def set(self, moment: datetime) -> None: ...
 
 class _NativeBoard:
-    """The board behind `Board`, which documents the calls. Times are as in `_NativeFakeClock`."""
+    """The board behind `Board`, which documents the calls."""
 
     @staticmethod
     def start(
-        clock: _NativeFakeClock,
+        clock: FakeClock,
         limits: tuple[int | None, int | None],
-        ttls: list[int | None],
+        ttls: tuple[timedelta | None, timedelta | None, timedelta | None],
     ) -> _NativeBoard: ...
     def publish(
-        self, name: tuple[str, str], rank: int, payload: tuple[bytes, _Trace | None]
+        self, pocket_key: str, record_key: str, rank: int, payload: tuple[bytes, _Trace | None]
     ) -> str: ...
     @property
-    def latest(self) -> int: ...
+    def latest(self) -> datetime: ...
     @property
     def discards(self) -> list[_Discard]: ...

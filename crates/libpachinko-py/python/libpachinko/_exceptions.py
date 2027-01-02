@@ -1,4 +1,5 @@
-"""The exceptions of this package. The native module raises most refusals by their names."""
+"""The exceptions of this package. The native module raises the refusals by their names, all but
+`ConfigRefused`."""
 
 from libpachinko._types import ConfigBound
 
@@ -48,12 +49,10 @@ class InvalidRecordName(Refusal):
 class ConfigRefused(Refusal):
     """The settings of a board break a bound."""
 
-    broken_bounds: tuple[ConfigBound, ...]
-    """Every bound that they break, in the order of `ConfigBound`."""
-
     def __init__(self, broken_bounds: tuple[ConfigBound, ...]) -> None:
         super().__init__(broken_bounds)
         self.broken_bounds = broken_bounds
+        """Every bound that they break, in the order of `ConfigBound`."""
 
     def __str__(self) -> str:
         return f"the settings break {', '.join(bound.name for bound in self.broken_bounds)}"

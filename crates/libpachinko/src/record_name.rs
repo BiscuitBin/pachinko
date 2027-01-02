@@ -1,17 +1,17 @@
-//! Which pocket key and record key name a record (decision 0030).
+//! Which keys name a record (decision 0030).
 
 use std::fmt;
 
-/// The most bytes of a record name: both keys, and the `/` between them.
+/// The most bytes that both keys and the `/` between them have.
 const MAX_BYTES: usize = 1_024;
 
-/// Why a pocket key and a record key name no record. Its text names the first rule that they break.
+/// Why two keys name no record. Its text is about the first rule that they break.
 ///
 /// ```
 /// use libpachinko::{Board, Config, FakeClock, Payload, Refusal};
 ///
 /// let mut board = Board::start(Config::default(), FakeClock::new())?;
-/// let text = match board.publish("tenant//a", "k1", 1, Payload::new(Vec::new(), None)) {
+/// let text = match board.publish("tenant//a", "k1", 1, Payload::new(vec![], None)) {
 ///     Err(Refusal::InvalidRecordName(reason)) => reason.to_string(),
 ///     _ => String::new(),
 /// };
@@ -32,140 +32,109 @@ impl fmt::Display for InvalidRecordName {
 
 /// Returns whether a pocket key and a record key name a record.
 ///
-/// The pocket key has one or more segments with `/` between them, and the record key is one more.
-/// No segment is empty, `.` or `..`, or has a NUL, CR or LF in it. Both keys and the `/` between
-/// them are at most 1,024 bytes of UTF-8. Nothing is normalised.
+/// A pocket key has one or more segments with `/` between them, and a record key is one segment. No
+/// segment is empty, `.` or `..`, or has a NUL, CR or LF in it. Both keys and a `/` between them have
+/// at most 1,024 bytes of UTF-8. Nothing is normalised.
 ///
 /// ```
 /// use libpachinko::valid_record_name;
 ///
 /// assert!(valid_record_name("tenant/a", "k1"));
-/// assert!(!valid_record_name("tenant/a", "k/1"));
+/// assert!(!valid_record_name("tenant", "a/k1"));
 /// ```
 #[must_use]
 pub fn valid_record_name(pocket_key: &str, record_key: &str) -> bool {
-    check_record_name(pocket_key, record_key).is_ok()
+    check(pocket_key, record_key).is_ok()
 }
 
-/// Finds the first rule that the two keys break, in the order of decision 0030.
-pub(crate) fn check_record_name(
-    pocket_key: &str,
-    record_key: &str,
-) -> Result<(), InvalidRecordName> {
-    let invalid = |subject| move |fault| InvalidRecordName { subject, fault };
-    check_pocket_key(pocket_key).map_err(invalid("pocket key"))?;
-    check_record_key(record_key).map_err(invalid("record key"))?;
-    check_length(pocket_key, record_key).map_err(invalid("record name"))
+/// Checks the pocket key, then the record key, then the length of both.
+pub(crate) fn check(pocket_key: &str, record_key: &str) -> Result<(), InvalidRecordName> {
+    let has_slash = record_key.contains('/').then_some("has a '/'");
+    let too_long = pocket_key.len() + 1 + record_key.len() > MAX_BYTES;
+    let faults = [
+        ("pocket key", fault_of_key(pocket_key)),
+        ("record key", has_slash.or_else(|| fault_of_key(record_key))),
+        (
+            "record name",
+            too_long.then_some("is longer than 1,024 bytes"),
+        ),
+    ];
+    let first = faults
+        .into_iter()
+        .find_map(|(subject, fault)| Some((subject, fault?)));
+    first.map_or(Ok(()), |(subject, fault)| {
+        Err(InvalidRecordName { subject, fault })
+    })
 }
 
-fn check_pocket_key(key: &str) -> Result<(), &'static str> {
+/// Finds the first fault in the segments of a key, from left to right.
+fn fault_of_key(key: &str) -> Option<&'static str> {
     if key.is_empty() {
-        return Err("is empty");
+        return Some("is empty");
     }
-    key.split('/').try_for_each(check_segment)
-}
-
-fn check_record_key(key: &str) -> Result<(), &'static str> {
-    if key.is_empty() {
-        return Err("is empty");
-    }
-    if key.contains('/') {
-        return Err("has a '/'");
-    }
-    check_segment(key)
-}
-
-fn check_segment(segment: &str) -> Result<(), &'static str> {
-    if segment.is_empty() {
-        return Err("has an empty segment");
-    }
-    if segment.contains(['\0', '\r', '\n']) {
-        return Err("has a NUL, CR or LF");
-    }
-    if matches!(segment, "." | "..") {
-        return Err("has '.' or '..' as a segment");
-    }
-    Ok(())
-}
-
-const fn check_length(pocket_key: &str, record_key: &str) -> Result<(), &'static str> {
-    if pocket_key.len() + 1 + record_key.len() > MAX_BYTES {
-        return Err("is longer than 1,024 bytes");
-    }
-    Ok(())
+    key.split('/').find_map(|segment| {
+        if segment.is_empty() {
+            Some("has an empty segment")
+        } else if segment.contains(['\0', '\r', '\n']) {
+            Some("has a NUL, CR or LF")
+        } else if matches!(segment, "." | "..") {
+            Some("has '.' or '..' as a segment")
+        } else {
+            None
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{check_record_name, valid_record_name};
+    use super::{check, valid_record_name};
 
-    /// The text for two keys that name no record, or `None` for two that do.
-    fn fault(pocket_key: &str, record_key: &str) -> Option<String> {
-        let fault = check_record_name(pocket_key, record_key).err();
-        assert_eq!(fault.is_none(), valid_record_name(pocket_key, record_key));
-        fault.map(|fault| fault.to_string())
+    /// The text about two keys, or an empty one if they name a record.
+    fn text(pocket_key: &str, record_key: &str) -> String {
+        let checked = check(pocket_key, record_key);
+        assert_eq!(checked.is_ok(), valid_record_name(pocket_key, record_key));
+        checked.map_or_else(|invalid| invalid.to_string(), |()| String::new())
     }
 
     #[test]
-    fn each_rule_has_its_text() {
-        for (pocket_key, record_key, text) in [
-            ("", "k", "the pocket key is empty"),
-            ("/a", "k", "the pocket key has an empty segment"),
-            ("a/", "k", "the pocket key has an empty segment"),
-            ("a//b", "k", "the pocket key has an empty segment"),
-            ("a\0", "k", "the pocket key has a NUL, CR or LF"),
-            ("a/b\r", "k", "the pocket key has a NUL, CR or LF"),
-            ("\na", "k", "the pocket key has a NUL, CR or LF"),
-            (".", "k", "the pocket key has '.' or '..' as a segment"),
-            ("a/../b", "k", "the pocket key has '.' or '..' as a segment"),
-            ("p", "", "the record key is empty"),
-            ("p", "a/b", "the record key has a '/'"),
-            ("p", "a\0", "the record key has a NUL, CR or LF"),
-            ("p", "\r", "the record key has a NUL, CR or LF"),
-            ("p", "\n", "the record key has a NUL, CR or LF"),
-            ("p", ".", "the record key has '.' or '..' as a segment"),
-            ("p", "..", "the record key has '.' or '..' as a segment"),
-        ] {
-            let keys = (pocket_key, record_key);
-            assert_eq!(
-                fault(pocket_key, record_key).as_deref(),
-                Some(text),
-                "{keys:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_first_rule_broken_is_the_one_named() {
+    fn a_text_is_about_the_first_rule_broken() {
         let long = "k".repeat(1_024);
-        for (pocket_key, record_key, text) in [
-            // Segments are judged left to right, and each one whole.
+        for (pocket_key, record_key, expected) in [
+            // The pocket key, segment by segment.
+            ("", "", "the pocket key is empty"),
+            ("/a", "", "the pocket key has an empty segment"),
+            ("a/", "", "the pocket key has an empty segment"),
+            ("a//..", "", "the pocket key has an empty segment"),
             ("a\n//", "", "the pocket key has a NUL, CR or LF"),
-            ("//a\n", "", "the pocket key has an empty segment"),
-            ("../a\n", "", "the pocket key has '.' or '..' as a segment"),
-            // Then the record key, and then the length.
-            ("p", "\n/", "the record key has a '/'"),
-            (long.as_str(), "", "the record key is empty"),
-            (
-                long.as_str(),
-                "k",
-                "the record name is longer than 1,024 bytes",
-            ),
+            ("a\0/..", "", "the pocket key has a NUL, CR or LF"),
+            ("a/\r", "", "the pocket key has a NUL, CR or LF"),
+            (".", "", "the pocket key has '.' or '..' as a segment"),
+            ("a/../\n", "", "the pocket key has '.' or '..' as a segment"),
+            // Then the record key.
+            (&long, "", "the record key is empty"),
+            (&long, "/\n", "the record key has a '/'"),
+            (&long, "a\0", "the record key has a NUL, CR or LF"),
+            (&long, "\r", "the record key has a NUL, CR or LF"),
+            (&long, "\n", "the record key has a NUL, CR or LF"),
+            (&long, ".", "the record key has '.' or '..' as a segment"),
+            (&long, "..", "the record key has '.' or '..' as a segment"),
+            // Then the length.
+            (&long, "k", "the record name is longer than 1,024 bytes"),
         ] {
-            assert_eq!(fault(pocket_key, record_key).as_deref(), Some(text));
+            assert_eq!(text(pocket_key, record_key), expected, "{record_key:?}");
         }
     }
 
     #[test]
-    fn a_record_name_has_at_most_1024_bytes_of_utf_8() {
-        // "é" has two bytes, and the "/" one: 2 * 510 + 1 + 3 = 1,024.
-        let pocket_key = "é".repeat(510);
-        assert_eq!(fault(&pocket_key, "abc"), None);
-        let too_long = Some("the record name is longer than 1,024 bytes".to_owned());
-        assert_eq!(fault(&pocket_key, "abcd"), too_long);
-        assert_eq!(fault(&pocket_key, "éé"), too_long);
+    fn the_length_is_counted_in_bytes_of_utf_8() {
+        // 2 * 510 bytes, the "/", and the 3 that are left.
+        let pocket_key = "\u{e9}".repeat(510);
+        assert_eq!(text(&pocket_key, "abc"), "");
         // An "é" of three bytes, which is not made into one of two.
-        assert_eq!(fault(&pocket_key, "e\u{301}"), None);
-        assert_eq!(fault(&pocket_key, "ee\u{301}"), too_long);
+        assert_eq!(text(&pocket_key, "e\u{301}"), "");
+        for record_key in ["abcd", "\u{e9}\u{e9}", "ee\u{301}"] {
+            let too_long = "the record name is longer than 1,024 bytes";
+            assert_eq!(text(&pocket_key, record_key), too_long);
+        }
     }
 }

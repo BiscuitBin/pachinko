@@ -1,22 +1,30 @@
 """The board."""
 
 from datetime import datetime, timedelta
-from typing import NoReturn
+from typing import Any, NoReturn
 
-from libpachinko._clock import FakeClock, as_datetime, as_millis
 from libpachinko._exceptions import ConfigRefused
-from libpachinko._native import _NativeBoard
+from libpachinko._native import FakeClock, _NativeBoard
 from libpachinko._types import ConfigBound, Discard, Outcome, ShedReason, TraceContext
+
+# The least value of each setting, in the order of `ConfigBound`.
+_LEAST: dict[str, Any] = {
+    "max_consecutive_expiries": 1,
+    "max_pull_batch": 1,
+    "lease_ttl": timedelta(0),
+    "discard_ttl": timedelta(0),
+    "dead_letter_ttl": timedelta(0),
+}
 
 
 class Board:
-    """One deployment: pockets of records, and the versions that lost on rank.
+    """The board of one deployment: pockets of records, and the versions that lost on rank.
 
-    `Board.start` is the only way to make one, and it cannot be copied. A board makes a pocket when
-    it is first published to, and keeps count of the numbers itself.
+    `Board.start` is the only way to make one, and it cannot be copied or pickled. A publish makes
+    the pocket that it names if there is none.
 
     An exception such as `RecursionError` can interrupt a publish and take its outcome. The publish
-    has then happened as a whole or not at all, and a version that it shed is in `discards`.
+    has then happened as a whole or not at all. A version that it shed is in `discards`.
     """
 
     _native: _NativeBoard
@@ -36,31 +44,32 @@ class Board:
     ) -> Board:
         """Start a board that reads `clock`. `None` stands for the default of a setting.
 
-        `discard_ttl` sets when a discard expires, 12 hours after it was shed by default. Nothing
-        reads the other four yet. Both limits can be of any size.
+        A discard expires `discard_ttl` after it was shed, and the default is 12 hours. Nothing
+        reads the other four settings yet. A limit can be of any size.
 
-        Raises `ConfigRefused`, with every bound that is broken, if a limit is below 1 or a length
-        of time is negative.
+        Raises `ConfigRefused` if a limit is below 1 or a length of time is negative. It lists every
+        bound that is broken.
         """
-        if not isinstance(clock, FakeClock):
-            raise TypeError("clock must be a FakeClock")
         limits = max_consecutive_expiries, max_pull_batch
         ttls = lease_ttl, discard_ttl, dead_letter_ttl
-        if not all(isinstance(limit, int | None) for limit in limits):
-            raise TypeError("a limit must be an int or None")
-        if not all(isinstance(ttl, timedelta | None) for ttl in ttls):
-            raise TypeError("a length of time must be a timedelta or None")
-        # `int` itself compares, because a subclass can have a `<` of its own.
-        broken = [limit is not None and int.__lt__(limit, 1) for limit in limits]
-        broken += [ttl is not None and ttl < timedelta(0) for ttl in ttls]
-        # The bounds are declared in this order.
-        bounds = zip(ConfigBound, broken, strict=True)
-        broken_bounds = tuple(bound for bound, is_broken in bounds if is_broken)
+        if not isinstance(clock, FakeClock):
+            raise TypeError("clock must be a FakeClock")
+        broken_bounds = []
+        for bound, (name, least), value in zip(
+            ConfigBound, _LEAST.items(), limits + ttls, strict=True
+        ):
+            if value is None:
+                continue
+            kind = type(least)
+            if not isinstance(value, kind):
+                raise TypeError(f"{name} must be {kind.__name__} or None")
+            # The built-in type compares, because a subclass can have a `<` of its own.
+            if kind.__lt__(value, least):
+                broken_bounds.append(bound)
         if broken_bounds:
-            raise ConfigRefused(broken_bounds)
+            raise ConfigRefused(tuple(broken_bounds))
         board = Board.__new__(Board)
-        lengths = [None if ttl is None else as_millis(ttl) for ttl in ttls]
-        board._native = _NativeBoard.start(clock._native, limits, lengths)
+        board._native = _NativeBoard.start(clock, limits, ttls)
         return board
 
     def publish(
@@ -74,26 +83,26 @@ class Board:
     ) -> Outcome:
         """Publish a version of a record, and make its pocket if there is none.
 
-        The version replaces the record's if its rank is higher, and is shed as stale if it is
-        lower. The one that loses becomes a discard.
+        A higher rank takes the place of the record's version, and a lower one is stale. The version
+        that loses becomes a discard.
 
-        Raises, in this order: `RankOutOfRange`, `InvalidRecordName`, also if a key has a lone
-        surrogate, and `EqualRank`.
+        Raises, in this order: `RankOutOfRange`; `InvalidRecordName`, also if a key has a lone
+        surrogate; and `EqualRank`.
         """
         if not isinstance(trace_context, TraceContext | None):
             raise TypeError("trace_context must be a TraceContext or None")
         trace = None
         if trace_context is not None:
             trace = trace_context.traceparent, trace_context.tracestate
-        return Outcome(self._native.publish((pocket_key, record_key), rank, (payload, trace)))
+        return Outcome(self._native.publish(pocket_key, record_key, rank, (payload, trace)))
 
     @property
     def latest(self) -> datetime:
-        """The board's time in UTC, which never goes back.
+        """The board's time in UTC. It never goes back.
 
-        It is 1970-01-01 00:00 until a publish sheds a version, and only such a publish moves it.
+        It is 1970-01-01 00:00 until a publish sheds a version. Only such a publish moves it.
         """
-        return as_datetime(self._native.latest)
+        return self._native.latest
 
     @property
     def discards(self) -> tuple[Discard, ...]:
@@ -109,16 +118,9 @@ class Board:
 
 
 def _discard(
-    row: tuple[str, str, int, bytes, tuple[str, str | None] | None, str, int, int],
+    row: tuple[str, str, int, bytes, tuple[str, str | None] | None, str, datetime, datetime],
 ) -> Discard:
     pocket_key, record_key, rank, payload, trace, reason, shed_at, expires_at = row
-    return Discard(
-        pocket_key,
-        record_key,
-        rank,
-        payload,
-        None if trace is None else TraceContext(*trace),
-        ShedReason(reason),
-        as_datetime(shed_at),
-        as_datetime(expires_at),
-    )
+    trace_context = None if trace is None else TraceContext(*trace)
+    version = pocket_key, record_key, rank, payload, trace_context
+    return Discard(*version, ShedReason(reason), shed_at, expires_at)

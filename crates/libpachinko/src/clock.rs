@@ -1,7 +1,8 @@
-//! Times, and the clock that a board reads.
+//! Times, and the clock that a board reads them from.
 //!
-//! A time is a whole number of milliseconds since 1970-01-01 00:00 UTC, without a sign, as `UUIDv7`
-//! has it. A length of time loses its part of a millisecond when it is added to one.
+//! A time is a whole number of milliseconds, without a sign, since 1970-01-01 00:00 UTC. That is how
+//! a `UUIDv7` has it. A length of time is a [`Duration`], and loses its part of a millisecond when it
+//! is added to a time.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,7 +39,7 @@ impl Timestamp {
         self.0
     }
 
-    /// Returns the time that is `length` later, or the largest time if that one does not fit.
+    /// Returns the time `length` later, or the largest time if that one does not fit.
     ///
     /// ```
     /// use std::time::Duration;
@@ -54,7 +55,7 @@ impl Timestamp {
     }
 }
 
-/// Returns 1970-01-01 00:00 UTC, which no clock reads earlier than.
+/// Returns 1970-01-01 00:00 UTC. No clock reads an earlier time.
 ///
 /// ```
 /// assert_eq!(libpachinko::earliest_timestamp().as_unix_millis(), 0);
@@ -80,7 +81,7 @@ pub const fn earliest_timestamp() -> Timestamp {
 /// assert_eq!(Noon.now().as_unix_millis(), 43_200_000);
 /// ```
 pub trait Clock {
-    /// Returns the time. It may be earlier than the one before it, and it must not panic.
+    /// Returns the time. It can be earlier than the one before. A clock that panics is a defect.
     ///
     /// ```
     /// use libpachinko::{Clock, FakeClock, earliest_timestamp};
@@ -90,7 +91,7 @@ pub trait Clock {
     fn now(&self) -> Timestamp;
 }
 
-/// A clock that stands still until its holder moves it. Its clones are the same clock.
+/// A clock that stands still until someone moves it. A clone is the same clock.
 ///
 /// ```
 /// use std::time::Duration;
@@ -103,7 +104,9 @@ pub trait Clock {
 /// assert_eq!(same.now().as_unix_millis(), 1_000);
 /// ```
 #[derive(Clone, Debug, Default)]
-pub struct FakeClock(Arc<AtomicU64>);
+pub struct FakeClock {
+    millis: Arc<AtomicU64>,
+}
 
 impl FakeClock {
     /// Makes a clock that stands at [`earliest_timestamp`].
@@ -118,7 +121,7 @@ impl FakeClock {
         Self::default()
     }
 
-    /// Moves the clock forward, as far as the largest time.
+    /// Moves the clock forward by `length`, as far as the largest time.
     ///
     /// ```
     /// use std::time::Duration;
@@ -131,7 +134,8 @@ impl FakeClock {
     /// ```
     pub fn advance(&self, length: Duration) {
         let later = |millis| Timestamp(millis).saturating_add(length).0;
-        self.0.update(Ordering::Relaxed, Ordering::Relaxed, later);
+        self.millis
+            .update(Ordering::Relaxed, Ordering::Relaxed, later);
     }
 
     /// Moves the clock to `time`, forward or back.
@@ -144,12 +148,12 @@ impl FakeClock {
     /// assert_eq!(clock.now().as_unix_millis(), 7);
     /// ```
     pub fn set(&self, time: Timestamp) {
-        self.0.store(time.0, Ordering::Relaxed);
+        self.millis.store(time.0, Ordering::Relaxed);
     }
 }
 
 impl Clock for FakeClock {
     fn now(&self) -> Timestamp {
-        Timestamp(self.0.load(Ordering::Relaxed))
+        Timestamp(self.millis.load(Ordering::Relaxed))
     }
 }

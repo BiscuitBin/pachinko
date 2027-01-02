@@ -4,15 +4,15 @@ use std::time::{Instant, SystemTime};
 
 use libpachinko::{Clock, Timestamp, earliest_timestamp};
 
-/// The clock of the service: the wall time at its start, and the time that has passed since.
+/// The service's clock: the wall time when it started, and the time that has passed since.
 ///
-/// So it never goes back, and setting the machine's clock does not move it (decision 0026).
+/// It never goes back, and it does not follow the machine's clock when someone sets that
+/// (decision 0026).
 ///
 /// ```
 /// use libpachinko::Clock;
-/// use pachinko::SystemClock;
 ///
-/// let clock = SystemClock::start()?;
+/// let clock = pachinko::SystemClock::start()?;
 /// let first = clock.now();
 /// assert!(first <= clock.now());
 /// # Ok::<(), pachinko::ClockError>(())
@@ -24,11 +24,11 @@ pub struct SystemClock {
 }
 
 impl SystemClock {
-    /// Starts a clock. This is the only time that it reads the wall time.
+    /// Starts the clock. It reads the wall time only here.
     ///
     /// # Errors
     ///
-    /// [`ClockError::BeforeUnixEpoch`] if the machine's clock stands before 1970.
+    /// [`ClockError::BeforeUnixEpoch`] if the wall time is before 1970.
     ///
     /// ```
     /// assert!(pachinko::SystemClock::start().is_ok());
@@ -39,9 +39,9 @@ impl SystemClock {
 
     fn start_at(wall_time: SystemTime) -> Result<Self, ClockError> {
         let started = Instant::now();
-        let since_epoch = wall_time.duration_since(SystemTime::UNIX_EPOCH);
-        let since_epoch = since_epoch.map_err(|_| ClockError::BeforeUnixEpoch)?;
-        let wall_time = earliest_timestamp().saturating_add(since_epoch);
+        let since_1970 = wall_time.duration_since(SystemTime::UNIX_EPOCH);
+        let since_1970 = since_1970.map_err(|_| ClockError::BeforeUnixEpoch)?;
+        let wall_time = earliest_timestamp().saturating_add(since_1970);
         Ok(Self { wall_time, started })
     }
 }
@@ -56,13 +56,13 @@ impl Clock for SystemClock {
 ///
 /// ```
 /// let text = pachinko::ClockError::BeforeUnixEpoch.to_string();
-/// assert_eq!(text, "the machine's clock stands before 1970-01-01 00:00 UTC");
+/// assert_eq!(text, "the machine's clock is before 1970-01-01 00:00 UTC");
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ClockError {
-    /// The machine's clock stands before 1970.
-    #[error("the machine's clock stands before 1970-01-01 00:00 UTC")]
+    /// The machine's clock is before 1970.
+    #[error("the machine's clock is before 1970-01-01 00:00 UTC")]
     BeforeUnixEpoch,
 }
 
@@ -75,20 +75,18 @@ mod tests {
     use super::{ClockError, SystemClock};
 
     #[test]
-    fn it_goes_on_from_the_wall_time_at_its_start() -> Result<(), ClockError> {
-        let wall_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
-        let clock = SystemClock::start_at(wall_time)?;
+    fn it_adds_the_time_that_passes_to_the_wall_time_at_its_start() -> Result<(), ClockError> {
+        let clock = SystemClock::start_at(SystemTime::UNIX_EPOCH + Duration::from_hours(1))?;
         std::thread::sleep(Duration::from_millis(5));
         let now = clock.now().as_unix_millis();
-        // The upper limit is wide, because a busy machine can wake a test up late.
-        assert!((1_000_005..1_600_000).contains(&now), "{now}");
+        // A busy machine can wake the test up much later.
+        assert!((3_600_005..7_200_000).contains(&now), "{now}");
         Ok(())
     }
 
     #[test]
     fn it_does_not_start_before_1970() {
-        let wall_time = SystemTime::UNIX_EPOCH - Duration::from_millis(1);
-        let refused = SystemClock::start_at(wall_time).map(|_| ());
-        assert_eq!(refused, Err(ClockError::BeforeUnixEpoch));
+        let started = SystemClock::start_at(SystemTime::UNIX_EPOCH - Duration::from_millis(1));
+        assert_eq!(started.map(|_| ()), Err(ClockError::BeforeUnixEpoch));
     }
 }

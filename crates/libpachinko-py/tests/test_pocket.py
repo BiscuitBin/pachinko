@@ -171,8 +171,8 @@ def test_the_package_has_the_names_of_the_specification() -> None:
             ["rank", "payload", "trace_context"],
             {"trace_context": None},
         ),
-        lp.FakeClock.advance: (["self", "by"], [], {}),
-        lp.FakeClock.set: (["self", "moment"], [], {}),
+        lp.FakeClock().advance: (["by"], [], {}),
+        lp.FakeClock().set: (["moment"], [], {}),
     }
     for call, (positional, keywords, defaults) in signatures.items():
         parameters = inspect.signature(call).parameters.values()

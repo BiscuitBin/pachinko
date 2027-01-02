@@ -1,6 +1,7 @@
 //! Python bindings (`PyO3`) for [`libpachinko`] and for the pocket.
 
 mod board;
+mod clock;
 mod pocket;
 
 use pyo3::prelude::*;
@@ -15,8 +16,8 @@ const fn version() -> &'static str {
 #[pymodule(name = "_native")]
 fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_class::<clock::PyFakeClock>()?;
     module.add_class::<board::NativeBoard>()?;
-    module.add_class::<board::NativeFakeClock>()?;
     module.add_class::<pocket::NativePocket>()
 }
 

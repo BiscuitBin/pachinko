@@ -1,7 +1,6 @@
 """Python interface to the pachinko library."""
 
 from libpachinko._board import Board
-from libpachinko._clock import FakeClock
 from libpachinko._exceptions import (
     ConfigRefused,
     EqualRank,
@@ -15,7 +14,7 @@ from libpachinko._exceptions import (
     RecordNotHeld,
     Refusal,
 )
-from libpachinko._native import version
+from libpachinko._native import FakeClock, version
 from libpachinko._pocket import Pocket, PocketCreated
 from libpachinko._types import (
     ConfigBound,

@@ -14,7 +14,7 @@ class RankMemory(Enum):
 
 
 class Outcome(Enum):
-    """What an accepted publish did to the record, in a pocket or on a board."""
+    """What an accepted publish to a pocket or a board did."""
 
     CREATED = "created"
     """It made the pocket, with this record in it. Only a board answers this."""
@@ -116,7 +116,7 @@ class HoldEnded[T]:
 
 
 class ConfigBound(Enum):
-    """A bound that the settings of a board have to keep."""
+    """A bound that the settings of a board can break."""
 
     EXPIRY_LIMIT_POSITIVE = "expiry_limit_positive"
     """`max_consecutive_expiries` is at least 1."""
@@ -132,20 +132,22 @@ class ConfigBound(Enum):
 
 @dataclass(frozen=True)
 class TraceContext:
-    """A trace context to send with a payload. It is carried as it is, and nothing checks it.
+    """A trace context to send with a payload. Nothing reads it, and it comes back as it was.
 
-    A lone surrogate is a `UnicodeEncodeError`, because the text is carried as UTF-8.
+    It is carried as UTF-8, so a lone surrogate is a `UnicodeEncodeError`.
     """
 
     traceparent: str
     tracestate: str | None = None
 
     def __post_init__(self) -> None:
-        state = "" if self.tracestate is None else self.tracestate
-        if not (isinstance(self.traceparent, str) and isinstance(state, str)):
+        texts = [self.traceparent]
+        if self.tracestate is not None:
+            texts.append(self.tracestate)
+        if not all(isinstance(text, str) for text in texts):
             raise TypeError("traceparent must be a str, and tracestate a str or None")
-        str.encode(self.traceparent)
-        str.encode(state)
+        for text in texts:
+            str.encode(text)
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,6 @@ class Discard:
     trace_context: TraceContext | None
     reason: ShedReason
     shed_at: datetime
-    """When it was shed, by the board's time."""
+    """The board's time when it was shed."""
     expires_at: datetime
-    """`shed_at` and the board's `discard_ttl`. One after the year 9999 reads as `datetime.max`."""
+    """`discard_ttl` after that. A time after the year 9999 reads as `datetime.max`."""

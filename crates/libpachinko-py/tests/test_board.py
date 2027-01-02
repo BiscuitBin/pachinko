@@ -103,9 +103,9 @@ def test_a_time_after_the_year_9999_reads_as_the_last_datetime() -> None:
 def test_a_clock_drops_the_part_of_a_millisecond_at_each_call() -> None:
     clock = lp.FakeClock()
     clock.advance(500 * MICROSECOND)
-    clock.advance(500 * MICROSECOND)
+    clock.advance(by=500 * MICROSECOND)
     assert clock.now() == MIDNIGHT
-    clock.set(MIDNIGHT + 1999 * MICROSECOND)
+    clock.set(moment=MIDNIGHT + 1999 * MICROSECOND)
     assert clock.now() == MIDNIGHT + MILLISECOND
 
 

@@ -195,7 +195,7 @@ impl NativePocket {
     }
 }
 
-/// Stands for a value that a library may add one day. No Python enum has it, so it cannot pass
+/// Stands for a value that `pocket` may add one day. No Python enum has it, so it cannot pass
 /// unnoticed.
 pub(crate) const UNKNOWN: &str = "unknown";
 
@@ -216,7 +216,7 @@ pub(crate) fn signed_64_bit(int: &Bound<'_, PyInt>, exception: &str) -> PyResult
 }
 
 /// Reads a limit of any size as the nearest `i64` that means the same.
-pub(crate) fn nearest(limit: &Bound<'_, PyInt>) -> PyResult<i64> {
+fn nearest(limit: &Bound<'_, PyInt>) -> PyResult<i64> {
     if let Ok(limit) = limit.extract() {
         return Ok(limit);
     }
@@ -241,7 +241,7 @@ fn refused(reason: Refusal) -> PyErr {
 }
 
 /// Makes the exception of the Python package that has this name.
-// If Python fails on the way, this is that error, and nothing has changed. PyO3's
+// If Python fails on the way, this is that error, and the pocket is still unchanged. PyO3's
 // `import_exception!` would panic.
 pub(crate) fn refusal(exception: &str, text: &str) -> PyErr {
     Python::attach(|py| {
