@@ -515,8 +515,8 @@ check-agents: _env
 # rejects stale or malformed waivers and undefined config references, and checks
 # the names in the board's specification and in the layer map. Each run takes
 # every folder that its modules import from, because a `use` of a module
-# outside the run fails as unresolved. docs/specs/ runs alone, which shows that
-# the board's specification needs no other. Waiver terms:
+# outside the run fails as unresolved. docs/specs/ also runs alone, which shows
+# that the board's specification needs no other. Waiver terms:
 # docs/how-to/work-with-the-specs.md.
 [group('gate')]
 [doc('Verify Allium specs: diagnostics, findings, waivers, config refs, and the layer map')]
@@ -532,7 +532,7 @@ check-specs: _env
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
-        crates/record-queue/specs/ crates/pocket/specs/ crates/libpachinko-py/specs/
+        docs/specs/ crates/record-queue/specs/ crates/pocket/specs/ crates/libpachinko-py/specs/
     python -B scripts/check_specs.py
 
 # Resolves a specification module name under docs/specs/, crates/pocket/specs/,

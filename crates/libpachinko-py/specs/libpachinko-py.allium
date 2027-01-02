@@ -1,24 +1,30 @@
 -- allium: 3
 --
--- LibpachinkoPy — the Python interface to one pocket
+-- LibpachinkoPy — the Python interface to one pocket and to the board
 --
 -- Scope
 --   What the Python Pocket of libpachinko adds on top of pockets
---   (crates/pocket/specs/pocket.allium): signatures, checks that a Rust
---   caller does not need, answers as Python values, and exceptions.
+--   (crates/pocket/specs/pocket.allium), and its Board on top of boards
+--   (docs/specs/pachinko.allium): signatures, checks that a Rust caller
+--   does not need, answers as Python values, and exceptions. And the
+--   FakeClock that a Board reads.
 --
 -- Includes
 --   Pocket.create and the calls of a Pocket; argument types, UTF-8 keys
 --   and 64-bit ranges, with their order; the result values; container
---   inspection; the exception hierarchy.
+--   inspection; the exception hierarchy. Board.start, board.publish and
+--   the two views of a Board, with times and lengths of time as Python
+--   values; FakeClock and TraceContext.
 --
 -- Excludes
 --   - What a pocket and its records do: pockets and core.
---   - The board, its leases and clocks. Later versions of this package add
---     them (decision 0043).
+--   - What a board does: boards. Its leases, its tick and its dead letters
+--     have no Python call yet, and neither has a real clock. Later versions
+--     of this package add them (decision 0043).
 --   - An on_shed callback and with blocks, which record-queue-py has.
 --   - Seeing a parked pocket, and deleting a pocket: open questions of
 --     pockets. Nothing here answers them.
+--   - Bounds on a trace context, and its form on the wire.
 --   - Recovery from a crash, from an interrupt such as KeyboardInterrupt,
 --     and from running out of memory.
 --   - Thread safety: nothing is promised.
@@ -27,36 +33,41 @@
 -- Dependencies
 --   crates/pocket/specs/pocket.allium (imported as pockets).
 --   crates/record-queue/specs/record-queue.allium (imported as core).
+--   docs/specs/pachinko.allium (imported as boards).
 --
 -- Vocabulary
---   Domain words follow the Vocabulary of pockets and of core. The Python
---   caller stands where pockets says board, and keeps its BoardPromises.
+--   Domain words follow the Vocabulary of pockets and of core, and for a
+--   Board that of boards. The Python caller of a Pocket stands where
+--   pockets says board, and keeps its BoardPromises. A Board keeps them
+--   itself.
 --   Refusal: the base class in ExceptionHierarchy, and not the enums
---     core/Refusal and pockets/Refusal. A refusing rule here emits
+--     core/Refusal, pockets/Refusal and boards/Refusal. A refusing rule here emits
 --     Refused(pocket, record_key, reason) with a core/Refusal,
 --     PyRefused(pocket?, pocket_key?, record_key?, reason) with a
---     PyRefusal, or Raised(pocket?, pocket_key?, record_key?, error) with
---     a PyError, and only the arguments that identify the call.
+--     PyRefusal, or Raised(pocket?, pocket_key?, record_key?, clock?,
+--     error) with a PyError, and only the arguments that identify the
+--     call.
 
 use "../../pocket/specs/pocket.allium" as pockets
 use "../../record-queue/specs/record-queue.allium" as core
+use "../../../docs/specs/pachinko.allium" as boards
 
 ------------------------------------------------------------
 -- Enumerations
 ------------------------------------------------------------
 
--- Refusals that Python adds to those of pockets and core.
+-- Refusals that Python adds to those of pockets and core, for a Pocket.
 enum PyRefusal { rank_out_of_range | number_out_of_range }
 
 -- Built-in Python exceptions.
-enum PyError { type_error | unicode_encode_error }
+enum PyError { type_error | unicode_encode_error | value_error }
 
 ------------------------------------------------------------
 -- Value Types
 ------------------------------------------------------------
 
--- The results of the calls: frozen dataclasses, with the fields in this
--- order. A list in one is a tuple.
+-- Frozen dataclasses, with the fields in this order. A list in one is a
+-- tuple. The first three are what the calls of a Pocket answer.
 
 value PocketCreated {
     pocket: pockets/Pocket
@@ -75,6 +86,37 @@ value HoldEnded {
     shed: List<core/ShedVersion>
 }
 
+-- The trace context that a caller sends with a payload. Nothing reads it.
+value TraceContext {
+    traceparent: String
+    tracestate: String?
+}
+
+-- A boards/Discard as Python shows it, with the payload in its two parts.
+-- payload is a bytes. Not a core/ShedVersion, which a Pocket hands over and
+-- does not keep.
+value Discard {
+    pocket_key: String
+    record_key: String
+    rank: Integer
+    payload: String
+    trace_context: TraceContext?
+    reason: boards/ShedReason
+    shed_at: Timestamp
+    expires_at: Timestamp
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- The clock that a Python caller holds. It stands still until the caller
+-- moves it, and reading is what boards calls now, for every Board started
+-- with it. Decided by the maintainer on 2027-01-01.
+entity FakeClock {
+    reading: Timestamp
+}
+
 ------------------------------------------------------------
 -- Rules
 ------------------------------------------------------------
@@ -85,6 +127,10 @@ value HoldEnded {
 -- ExceptionHierarchy). Any exception but the one in LostAnswer changes
 -- nothing.
 --
+-- No rule here is about a Board: boards already has every check of a start
+-- and of a publish, in its order, and PyBoardCreation and PyBoardAccess say
+-- how Python makes the two calls.
+--
 -- The checks of a call run in the order of the rules, and the first that
 -- fails answers. A wrong argument type comes before all of them
 -- (ArgumentTypes).
@@ -94,6 +140,12 @@ value HoldEnded {
 --   with a lone surrogate such as "\ud800" has none.
 -- - is_signed_64_bit(number): whether a number is at least -2^63 and at
 --   most 2^63 - 1.
+-- - first_time(): 1970-01-01 00:00 UTC.
+-- - last_time(): the largest time that a clock can show. It is far beyond
+--   the year 9999.
+-- - whole_milliseconds(value): a time or a length of time that is not
+--   negative, without its part of a millisecond.
+-- - min(a, b): the smaller of two times.
 
 -- Create ---------------------------------------------------
 -- After these checks pockets refuses the last number, 2^63 - 1, because
@@ -273,6 +325,40 @@ rule PyContains {
     ensures: ContainsAnswer(pocket: pocket, key: key, present: present)
 }
 
+-- Clock ----------------------------------------------------
+-- A part of a millisecond is dropped at each call, so two steps of 500
+-- microseconds move nothing. Chosen by the team.
+
+rule CreateFakeClock {
+    when: CreateClock()
+    ensures: FakeClock.created(reading: first_time())
+}
+
+rule AdvanceFakeClock {
+    when: AdvanceClock(clock, by)
+    requires: by >= 0.seconds
+    ensures: clock.reading = min(clock.reading + whole_milliseconds(by), last_time())
+}
+
+rule RefuseAdvanceBackwards {
+    when: AdvanceClock(clock, by)
+    requires: by < 0.seconds
+    ensures: Raised(clock: clock, error: PyError.value_error)
+}
+
+-- Forward or back: a Board never goes back with its clock.
+rule SetFakeClock {
+    when: SetClock(clock, moment)
+    requires: moment >= first_time()
+    ensures: clock.reading = whole_milliseconds(moment)
+}
+
+rule RefuseSetBeforeFirstTime {
+    when: SetClock(clock, moment)
+    requires: moment < first_time()
+    ensures: Raised(clock: clock, error: PyError.value_error)
+}
+
 ------------------------------------------------------------
 -- Surfaces
 ------------------------------------------------------------
@@ -289,13 +375,21 @@ surface PyPocketCreation {
 
     @guarantee PythonNames
         -- The package exports version() -> str, the version of libpachinko;
-        -- Pocket[T], where T is the type of the payloads; and:
+        -- Pocket[T], where T is the type of the payloads; Board; and:
         --   PocketCreated[T], PocketPublished[T], HoldEnded[T]: the values
         --     above
         --   core/ShedVersion     -> Shed[T](key, rank, payload, reason, note)
         --   core/HeldView        -> HeldView[T](key, rank, payload, mark)
-        --   core/PublishOutcome  -> Outcome (NEW_KEY, SUPERSEDED, STALE)
-        --   core/ShedReason      -> ShedReason (SUPERSEDED, STALE, NACKED)
+        --   core/PublishOutcome and boards/PublishOutcome -> Outcome
+        --     (CREATED, NEW_KEY, SUPERSEDED, STALE). Only a Board answers
+        --     CREATED. One enum, because members of two are never equal
+        --   core/ShedReason and boards/ShedReason -> ShedReason
+        --     (SUPERSEDED, STALE, NACKED). A Discard never has NACKED
+        --   boards/ConfigBound   -> ConfigBound (EXPIRY_LIMIT_POSITIVE,
+        --     PULL_BATCH_POSITIVE, LEASE_TTL_NON_NEGATIVE,
+        --     DISCARD_TTL_NON_NEGATIVE, DEAD_LETTER_TTL_NON_NEGATIVE)
+        --   FakeClock, TraceContext, Discard: the entity and the values
+        --     above
         --   core/Mark            -> Mark (UNSETTLED, ACKED, NACKED)
         --   core/RankMemoryKind  -> RankMemory (EVERY_KEY)
         --   pockets/Place        -> Place (KEEP, MOVE, PARK)
@@ -356,9 +450,19 @@ surface PyPocketCreation {
         --         already_held, wrong_queue and held_set_ended have no
         --         class: a pocket adds to its open hold, and always passes
         --         its own queue and open held set, so no caller meets them.
+        --       boards/Refusal (via boards/Refused):
+        --         config_refused       -> ConfigRefused, with broken_bounds:
+        --           tuple[ConfigBound, ...]. Its text names them
+        --         rank_out_of_range    -> RankOutOfRange
+        --         invalid_record_name  -> InvalidRecordName
+        --         equal_rank           -> EqualRank
+        --         lease_not_active, lease_not_yours, record_not_held and
+        --         mark_conflict belong to calls that a Board does not have
+        --         yet.
         -- Outside LibpachinkoError (via Raised, PyError):
         --   type_error           -> TypeError (built-in)
         --   unicode_encode_error -> UnicodeEncodeError (built-in)
+        --   value_error          -> ValueError (built-in)
 }
 
 surface PyPocketAccess {
@@ -433,4 +537,117 @@ surface PyPocketAccess {
         -- same record_key, rank and payload again at once from that number.
         -- While the number is in range, this raises EqualRank if the first
         -- publish added or raised the record. Chosen by the team.
+}
+
+-- Each Board.start is a start of its own deployment, which boards describes
+-- alone.
+surface PyBoardCreation {
+    provides:
+        CreateClock()
+        boards/Start()
+
+    @guarantee StartSignature
+        -- Board.start(*, clock: FakeClock, lease_ttl: timedelta | None =
+        --     None, max_consecutive_expiries: int | None = None,
+        --     max_pull_batch: int | None = None, discard_ttl: timedelta |
+        --     None = None, dead_letter_ttl: timedelta | None = None)
+        --     -> Board
+        -- FakeClock() -> FakeClock
+        -- TraceContext(traceparent: str, tracestate: str | None = None)
+        -- The five values are the config that boards reads. None is the same
+        -- as leaving one out: it gives the default of boards.
+
+    @guarantee StartArguments
+        -- A wrong type raises TypeError before any bound is looked at. The
+        -- rules on int in ArgumentTypes hold. A limit can be of any size:
+        -- one above 2^63 - 1 is the largest limit that there is, and one
+        -- below -2^63 breaks its bound. A TTL is judged before its part of a
+        -- millisecond is dropped, so -1 microsecond breaks its bound.
+        -- Python can break all five bounds, because a timedelta can be
+        -- negative.
+
+    @guarantee TraceContextText
+        -- A wrong type raises TypeError. A str with a lone surrogate raises
+        -- UnicodeEncodeError, because a trace context is carried as UTF-8.
+        -- Nothing else about it is checked.
+
+    @guarantee OneObjectPerBoard
+        -- Board.start is the only way to make a Board: calling Board(...)
+        -- raises TypeError. Copying or pickling a Board or a FakeClock
+        -- raises TypeError too. Two Boards may share one clock. Only the
+        -- built-in clock is read: a now that a subclass of FakeClock
+        -- defines never runs. Chosen by the team.
+}
+
+surface PyClock {
+    context clock: FakeClock
+
+    exposes:
+        clock.reading
+
+    provides:
+        AdvanceClock(clock, by)
+        SetClock(clock, moment)
+
+    @guarantee ClockSignatures
+        -- clock.now() -> datetime, which is reading
+        -- clock.advance(by: timedelta) -> None
+        -- clock.set(moment: datetime) -> None
+        -- A wrong type raises TypeError, and so does a datetime without a
+        -- time zone. Any time zone is accepted, and the moment is judged as
+        -- an instant, whatever its offset.
+
+    @guarantee TimesInPython
+        -- Every time that Python shows, on a clock and on a Board, is a
+        -- datetime in UTC. One after the year 9999 reads as datetime.max in
+        -- UTC. That bounds the reading alone: the clock and the Board keep
+        -- the true time. Chosen by the team.
+}
+
+surface PyBoardAccess {
+    context board: boards/Board
+
+    -- payload in boards/Publish is the bytes and the trace context together.
+    exposes:
+        board.latest
+        Discard
+
+    provides:
+        boards/Publish(board, pocket_key, record_key, rank, payload)
+
+    @guarantee BoardSignatures
+        -- board.publish(pocket_key: str, record_key: str, *, rank: int,
+        --     payload: bytes, trace_context: TraceContext | None = None)
+        --     -> Outcome, which is the outcome of boards/Published
+        -- Read-only properties: latest: datetime; discards:
+        -- tuple[Discard, ...], in the order of
+        -- boards/Inspecting.DiscardsInCreationOrder. Each read makes a new
+        -- copy of all of them.
+
+    @guarantee PublishArguments
+        -- A wrong type raises TypeError before any other check, and the
+        -- rules on int in ArgumentTypes hold. payload is a bytes and no
+        -- other object, where a Pocket takes any. After the types the order
+        -- is that of boards: RankOutOfRange, InvalidRecordName, EqualRank.
+        --
+        -- A key with a lone surrogate has no UTF-8 form, so it makes no
+        -- valid record name (boards, Vocabulary) and a Board answers
+        -- InvalidRecordName. A Pocket judges no names, so there the same
+        -- key raises UnicodeEncodeError, before the range of the rank is
+        -- checked.
+        --
+        -- The text of InvalidRecordName names the first rule broken, in the
+        -- order of decision 0030. If a key has no UTF-8 form, it says that
+        -- instead, and a fault in the other key may stay unnamed. Chosen by
+        -- the team.
+
+    @guarantee BoardPayloads
+        -- The bytes and the trace context of a discard are equal to those
+        -- that were published. They need not be the same objects.
+
+    @guarantee BoardLostAnswer
+        -- If an ordinary exception such as RecursionError interrupts a
+        -- publish, its outcome is lost. The board is as it was before the
+        -- call, or as the completed call leaves it. No version is lost: one
+        -- that the publish shed is in discards. Chosen by the team.
 }

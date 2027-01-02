@@ -10,8 +10,9 @@ requires: []
 
 ## Status
 
-Accepted. Not in the specification yet; open questions 2 and 6 stay there until the work
-lands after the MVP.
+Accepted. The specification lets the code that holds the board read its discards. The rest
+is not in the specification yet; open questions 2 and 6 stay there until the work lands
+after the MVP.
 
 ## Context
 
@@ -51,6 +52,11 @@ is judged against the stored rank like any other.
 > it back, publish it at a higher rank than that one. A nacked version is never accepted again
 > at its own rank. At the highest rank, `2^63 - 1`, there is no higher one, so that key accepts
 > no new version in that pocket.
+>
+> **Also changed on 2027-01-01.** The maintainer decided that the library and its Python package
+> show the discards now, before the MVP. `discards` is read-only, covers the whole board, gives
+> the discards in the order they were created, and changes no state. Listing dead letters, the
+> HTTP routes and their security, capacity eviction and `new_pocket_first` still wait.
 
 **Suggested, confirm first.** Add a Boolean on `Pocket` for first-service standing,
 preferred by `PullClaimsFrontPocket` in [the board specification](../specs/pachinko.allium)
@@ -61,13 +67,13 @@ on 2027-01-01 only that the design leaves room for it.
 
 | Area | Open question |
 | --- | --- |
-| Listing order | Entry order, plus ties at equal `shed_at` when capacity eviction arrives |
-| Listing scope | Whole deployment or one pocket |
+| Listing order | Discards are settled: creation order. Open: dead letters, and ties at equal `shed_at` when capacity eviction arrives |
+| Listing scope | Discards in the library and in Python are settled: the whole board. Open: dead letters and the HTTP routes, whole deployment or one pocket |
 | Operator kind | Specification `actor` or entity |
 | Route security | Transport and authentication |
 | Priority model | Whether the suggested `Pocket` Boolean stands, what clears it, and its name |
 | Switch-on transition | Effect on pockets already existing when `new_pocket_first` turns on |
-| Public names | Names of the flag, HTTP route, and library call |
+| Public names | The library and Python call is settled: `discards`. Open: the flag, the HTTP routes and the call for dead letters |
 
 ## Consequences
 

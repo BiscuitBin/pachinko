@@ -581,6 +581,7 @@ SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
         Path("crates") / "record-queue-py" / "specs",
     ),
     (
+        Path("docs") / "specs",
         Path("crates") / "record-queue" / "specs",
         Path("crates") / "pocket" / "specs",
         Path("crates") / "libpachinko-py" / "specs",
