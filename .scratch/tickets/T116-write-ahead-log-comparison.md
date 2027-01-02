@@ -1,0 +1,107 @@
+---
+id: T116
+title: "Write-ahead log spike: comparison, report, and proposed decision"
+status: todo
+depends_on: [T113, T115]
+parallel_with: []
+branch: ticket/t116-write-ahead-log-comparison
+estimated_size: M
+---
+
+# T116: Write-ahead log spike: comparison, report, and proposed decision
+
+## Context
+
+`T112` (bench and B), `T113` (A), `T114` (C), and `T115` (SlateDB with B and C) ran on unmerged
+prototype branches; `T112` holds the full table of forms A, B, and C. This ticket merges
+`T113`'s and `T115`'s prototype commits onto `prototype/write-ahead-log` (which then holds A,
+B, C, both yardsticks, and SlateDB), reruns all checks on one commit and one machine, writes
+the comparison report, and drafts proposed decision text. Follow
+`.scratch/tickets/CONVENTIONS.md`.
+
+### Ruled by the maintainer on 2027-01-02
+
+Deliver measured evidence on one commit and one machine, a short report, and a proposed
+decision text; no prototype code merges to `main`. Throughput comes first after correctness and
+durability; waiting time above 200 ms alone does not rule a form out, and the maintainer sets
+any waiting-time limit from real figures. The spike kept the whole board in memory; the report
+must explain for each form how hard it is to move old records out later. The maintainer decides
+from this report, and the real log is built clean afterwards.
+
+## Goal and non-goals
+
+**Goal:** Run the unified suite on one commit and machine, and write
+`.scratch/research/write-ahead-log/README.md` (path proposed by the team).
+**Non-goals:** No edits under `crates/`, `docs/`, `Justfile`, or `scripts/` on the ticket
+branch; no Google runs; do not decide for the maintainer.
+
+## What the report must contain (proposed by the team)
+
+1. **Run metadata:** unified prototype commit SHA, merged `T113`/`T115` SHAs, machine specs
+   (OS, CPU, RAM, disk, `rustc --version`), Docker image digest, `just` commands, and caveats.
+2. **Side-by-side figures on one commit and one machine:**
+   - Throughput (**requests/s and records/s first**) and wait (p50, p99 ms) for A, B, C, and
+     grouped on-thread save across 0, 5, 50, and 150 ms delays, with **no log** in its own row
+     and what stopped each figure named. Sweep loads and group limits once, then repeat the
+     best point of each form and delay three times; show both single runs and medians/ranges.
+   - Cold restart time (2 board sizes x 2 history lengths, median and range of 3 runs) plus
+     snapshot cost across A, B, and C, and C's draft code and peak memory overhead.
+   - Single-run summary on the final merged commit for the whole crash/leak suite (A, B, C),
+     the long-stall trial from `T112` (full inbox for waiting renewals; free places, a
+     deliverable record, and one lapse below parking for the two-pull case — taking the form's
+     name, run once each for A, B, and C, and only then compared), handover, and SlateDB B/C
+     checks (disk, Docker GCS, failure/reopen, clock, `prototype-wal-deps`).
+3. **SlateDB scope and open speed question:** state what the spike proved about SlateDB
+   (interface, failure, clock, dependencies), state plainly that **speed on Google Cloud stays
+   open**, and name the trial that closes it (a timed run on Google).
+4. **Moving old records out of memory later:** for each of A, B, and C, assess how hard it is
+   to spill cold records, payloads, and shed queues (retained 12 hours by default,
+   `docs/specs/pachinko.allium`) beyond RAM later, and note how never-dropped remembered ranks
+   affect stored size and restart time (team analysis).
+5. **What each result speaks for (fixed before figures exist):**
+
+   | Observed pattern (uncapped by group limit or driver) | What it speaks for |
+   | --- | --- |
+   | A form fails the crash or leak test, and it cannot be mended in the spike | Speaks against that form, whatever its throughput |
+   | The ranges overlap at a delay | Throughput does not separate the forms at that delay |
+   | One form leads cleanly, stopped by board CPU or bytes written | Speaks for that form on throughput |
+   | One form stands out badly on lost leases, restart time, failed saves, memory, or code | Speaks against that form, to be weighed against its throughput |
+
+6. **Proposed decision text and questions for the maintainer:** draft decision text inside the
+   report (never written into `docs/decisions/` here), listing any changes needed to decisions
+   `0019`, `0020`, `0025`, or `0026` and suggested clean build tickets. End with three explicit
+   questions for the maintainer: **(1) which form**, **(2) which limit for waiting time**, and
+   **(3) what stays open**.
+
+## Files touched
+
+- `ticket/t116-write-ahead-log-comparison`: `.scratch/research/write-ahead-log/README.md` and
+  `.scratch/tickets/T116-write-ahead-log-comparison.md` (`status:` and hand-back notes).
+- `prototype/write-ahead-log` (unmerged): merged `prototype/wal/` and `Justfile` adding
+  `prototype-wal-all`. No new crates or Docker images fetched (reuses `T115`'s image digest).
+
+## Steps
+
+1. Pick up after `T113` and `T115` merge to `main` with both named prototype commits at hand
+   (`CONVENTIONS.md` §11: `just initialize`, baseline `just check`). On
+   `prototype/write-ahead-log` in a second worktree, merge `T113` and `T115`, add
+   `just prototype-wal-all`, and run the full crash test, the long-stall trial (both cases,
+   taking the form's name, once each for A, B, and C), and SlateDB B/C checks **once**. Sweep
+   loads and group limits once, then repeat the best point of each form and delay **three
+   times**, and repeat restart/snapshot times **three times** (rerun after any merge fix).
+2. Write `.scratch/research/write-ahead-log/README.md` in plain language (ISO 24495-1:2023),
+   separating rulings, measured figures, team analysis, proposed decision text, and the three
+   questions for the maintainer.
+3. Run `just check` on both branches and one §14 review (same commit pair and both diffs).
+   Record commit pair, outputs, and verdicts in hand-back notes, commit `status: done`, and ask
+   before pushing.
+
+## Acceptance criteria
+
+- On one merged commit of `prototype/write-ahead-log` and one machine, the whole crash suite,
+  long-stall trial (A, B, C), and SlateDB B/C checks ran once; loads/limits were swept once,
+  the best point of each form and delay ran three times, and restart/snapshot times ran three
+  times through `just prototype-wal-all`.
+- `.scratch/research/write-ahead-log/README.md` covers all six required items without deciding.
+- Only the two listed files change on the ticket branch, one §14 review ran on the commit pair,
+  `just check` passes, and `git status --short` is empty.
