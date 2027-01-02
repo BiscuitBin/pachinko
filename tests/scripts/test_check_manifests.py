@@ -69,6 +69,13 @@ class CheckManifestsTests(unittest.TestCase):
             ("pocket-depends-on-libpachinko", "crates/pocket/Cargo.toml", '[dependencies]\nlibpachinko = { path = "../libpachinko", version = "0.1.0" }\n', "must not depend on libpachinko"),
             ("pocket-depends-on-pachinko", "crates/pocket/Cargo.toml", '[dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
             ("pocket-depends-on-record-queue-py", "crates/pocket/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
+            ("libpachinko-depends-on-libpachinko-py", "crates/libpachinko/Cargo.toml", '[dependencies]\nlibpachinko-py = { path = "../libpachinko-py", version = "0.1.0" }\n', "must not depend on libpachinko-py"),
+            ("pachinko-depends-on-libpachinko-py", "crates/pachinko/Cargo.toml", '[dependencies]\nlibpachinko-py = { path = "../libpachinko-py", version = "0.1.0" }\n', "must not depend on libpachinko-py"),
+            ("pocket-depends-on-libpachinko-py", "crates/pocket/Cargo.toml", '[dependencies]\nlibpachinko-py = { path = "../libpachinko-py", version = "0.1.0" }\n', "must not depend on libpachinko-py"),
+            ("record-queue-depends-on-libpachinko-py", "crates/record-queue/Cargo.toml", '[dependencies]\nlibpachinko-py = { path = "../libpachinko-py", version = "0.1.0" }\n', "must not depend on libpachinko-py"),
+            ("record-queue-py-depends-on-libpachinko-py", "crates/record-queue-py/Cargo.toml", '[dependencies]\nlibpachinko-py = { path = "../libpachinko-py", version = "0.1.0" }\n', "must not depend on libpachinko-py"),
+            ("libpachinko-py-depends-on-pachinko", "crates/libpachinko-py/Cargo.toml", '[dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("libpachinko-py-depends-on-record-queue-py", "crates/libpachinko-py/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
             ("note-on-another-target", "crates/pachinko/Cargo.toml", '[target.\'cfg(unix)\'.dependencies]\n# Note.\nnix = "1.0.0"\n\n[target.\'cfg(windows)\'.dependencies]\nnix = "1.0.0"\n', "rationale comment"),
         ]
         for label, rel, content, expected in cases:
@@ -89,22 +96,20 @@ class CheckManifestsTests(unittest.TestCase):
             root = Path(td)
             write(root, "Cargo.toml", ws_lints)
             write(root, "crates/record-queue/Cargo.toml", '[package]\nname = "record-queue"\nversion = "0.1.0"\n\n[lints]\nworkspace = true\n')
-            write(
-                root,
-                "crates/record-queue-py/Cargo.toml",
-                '[package]\nname = "record-queue-py"\nversion = "0.1.0"\n\n'
-                '[lints.rust]\nunsafe_code = "deny"\nmissing_docs = "warn"\n',
-            )
+            bindings = ("libpachinko-py", "record-queue-py")
+            mirrored = '[lints.rust]\nunsafe_code = "deny"\nmissing_docs = "warn"\n'
+            for crate in bindings:
+                write(root, f"crates/{crate}/Cargo.toml", mirrored)
             self.assertEqual(check_manifests.check_repository(root), [])
 
-            write(
-                root,
-                "crates/record-queue-py/Cargo.toml",
-                '[package]\nname = "record-queue-py"\nversion = "0.1.0"\n\n'
-                '[lints.rust]\nunsafe_code = "deny"\n',
-            )
-            errors = check_manifests.check_repository(root)
-            self.assertTrue(any("[lints.rust].missing_docs" in e for e in errors), errors)
+            for crate in bindings:
+                with self.subTest(crate):
+                    manifest = f"crates/{crate}/Cargo.toml"
+                    write(root, manifest, '[lints.rust]\nunsafe_code = "deny"\n')
+                    errors = check_manifests.check_repository(root)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn(f"{manifest}: [lints.rust].missing_docs", errors[0])
+                    write(root, manifest, mirrored)
 
             write(
                 root,

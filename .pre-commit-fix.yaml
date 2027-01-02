@@ -37,18 +37,32 @@ repos:
         pass_filenames: false
 
       - id: ruff-fix
-        name: ruff lint fix
+        name: ruff lint fix (record-queue-py)
         entry: ruff check --fix --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
         language: system
         pass_filenames: false
         files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
 
+      - id: ruff-fix-libpachinko-py
+        name: ruff lint fix (libpachinko-py)
+        entry: ruff check --fix --cache-dir target/ruff-cache --config crates/libpachinko-py/pyproject.toml crates/libpachinko-py/python crates/libpachinko-py/tests
+        language: system
+        pass_filenames: false
+        files: ^crates/libpachinko-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+
       - id: ruff-format
-        name: ruff format
+        name: ruff format (record-queue-py)
         entry: ruff format --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
         language: system
         pass_filenames: false
         files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+
+      - id: ruff-format-libpachinko-py
+        name: ruff format (libpachinko-py)
+        entry: ruff format --cache-dir target/ruff-cache --config crates/libpachinko-py/pyproject.toml crates/libpachinko-py/python crates/libpachinko-py/tests
+        language: system
+        pass_filenames: false
+        files: ^crates/libpachinko-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
 
   - repo: builtin
     hooks:
