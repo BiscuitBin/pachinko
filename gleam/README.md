@@ -19,8 +19,17 @@ just gleam-serve --listen 127.0.0.1:4000
 It prints `listening on 127.0.0.1:4000`, and logs to standard error. Without `--listen` it
 takes `127.0.0.1:8080`. Ctrl-C stops it. Everything that it held is then gone.
 
-**If another program starts it,** that program must read both outputs or redirect them. The
-service waits when one of them is full and nobody reads it (O71).
+**If another program starts it,** such as a service manager, let it start the script and not
+`just`, which ends with a status of its own after a signal. The script ends with the status
+of the service, 0 or 1. The first line builds the program, prints the flags and ends:
+
+```sh
+just gleam-serve --help
+scripts/run_gleam_serve.sh serve --listen 127.0.0.1:4000
+```
+
+That other program must also read both outputs or redirect them. The service waits when one
+of them is full and nobody reads it (O71).
 
 ## Try it
 

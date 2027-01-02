@@ -256,12 +256,31 @@ class SlowTicks(LapseCase):
     flags = ("--lease-ttl-ms", "300", "--sweep-ms", "3000")
 
     def test_one_tick_lapses_every_lease_that_is_due(self) -> None:
-        for pocket, consumer in (("first", "c"), ("second", "d")):
-            self.api.put(pocket, "k", 1)
-            self.pull(consumer)
-        gone = poll(lambda: self.api.lease("c").status == 204, LAPSE_S)
-        self.assertTrue(gone, "the lease did not lapse")
-        self.assert_empty(self.api.lease("d"), 204)
+        """A tick can fall between the ends of the two leases, and then ends one rightly.
+        Such a round does not count. The next one begins just after a tick, so it does."""
+        self.assertTrue(any(self._both_lapse(number) for number in range(3)), "no round counted")
+
+    def _both_lapse(self, number: int) -> bool:
+        """Whether the tick came when both were due. Fails if it then ended only one."""
+        consumers = (f"first-{number}", f"second-{number}")
+        for consumer in consumers:
+            self.api.put(f"pocket-{consumer}", "k", 1)
+        both_due_ms = max(self.pull(consumer)["expires_at"] for consumer in consumers)
+        seen_ms = [0.0]  # when the first lease was last seen to be held
+
+        def first_has_lapsed() -> bool:
+            now_ms = time.time() * 1000
+            if self.api.lease(consumers[0]).status == 204:
+                return True
+            seen_ms[0] = now_ms
+            return False
+
+        self.assertTrue(poll(first_has_lapsed, LAPSE_S), "the lease did not lapse")
+        second = self.api.lease(consumers[1])
+        if seen_ms[0] < both_due_ms + CLOCK_SLACK_MS:
+            return False
+        self.assert_empty(second, 204)
+        return True
 
 
 class LeaseExtensions(LapseCase):
