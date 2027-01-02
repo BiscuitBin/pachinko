@@ -42,6 +42,10 @@ pytest = "==9.2.0"
 hypothesis = "==6.177.4"
 ruff = "==0.17.8"
 ty = "==1.5.0"
+# The Gleam service in gleam/ (decision 0044); verified 2027-01-02 on linux-64
+# and osx-arm64 with no conda-forge rust dependency.
+gleam = "==1.19.1"
+erlang = "==29.2.1"
 
 [tool.pixi.pypi-dependencies]
 alliumpy = "==3.6.1.post1"
@@ -74,5 +78,10 @@ recipes = [
   "py-lint",
   "py-typecheck",
   "py-test",
+  "gleam-fmt-check",
+  "gleam-manifest-check",
+  "gleam-build",
+  "gleam-lint",
+  "gleam-test",
 ]
 predicates = {}

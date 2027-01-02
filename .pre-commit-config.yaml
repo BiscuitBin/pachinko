@@ -6,6 +6,7 @@ exclude: >-
     \.pixi/|
     ai_tmp/|
     target/|
+    gleam/build/|
     \.tools/|
     allium-skill-reference/|
     Cargo\.lock$|
@@ -148,6 +149,20 @@ repos:
         language: system
         pass_filenames: false
         files: ^crates/(record-queue|libpachinko)-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+
+      - id: gleam-fmt-check
+        name: Gleam format check
+        entry: just gleam-fmt-check
+        language: system
+        pass_filenames: false
+        files: ^gleam/(src|test)/.*\.gleam$
+
+      - id: gleam-manifest-check
+        name: Gleam manifest
+        entry: just gleam-manifest-check
+        language: system
+        pass_filenames: false
+        files: ^gleam/(gleam|manifest)\.toml$
 
   - repo: builtin
     hooks:

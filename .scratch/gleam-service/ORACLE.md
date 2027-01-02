@@ -11,6 +11,8 @@ The ticket that uses it proves it first. What a ticket found to be different sta
 
 ## O1. A full inbox
 
+> Replaced by O28.
+
 **Ruling:** Use option (b): place a FIFO command gate in front of the board that allows at most **64** commands in flight in the board's mailbox at once (an internal constant, not a CLI flag). A handler over that limit waits its turn in FIFO order within its `--request-timeout-ms` budget; if the timeout expires before a slot opens, the handler leaves the gate without sending the command and answers `408` `request_timeout`. A slot is released only when the board finishes the command, and the ticker sends ticks directly to the board (bypassing the gate), where the board checks for a pending tick with a zero-timeout selective receive before reading any command. `GET /healthz` and `GET /readyz` bypass both the gate and the board, so heavy load never makes `/readyz` answer `503`.
 
 **Reason:** Option (c) (refusing with `503` when full) contradicts `http-api.md` ("No code means full. The service never refuses a publish for capacity, and under load requests wait") and `NeverRefusedForCapacity` in `pachinko.allium`. Option (a) (an unlimited board mailbox) breaks tick priority on the BEAM: a selective receive for ticks scans the mailbox from the head, turning an unbounded mailbox into quadratic work or starving ticks behind batches, which contradicts `0019-service-runtime-tokio-and-http.md`. Capping the board's own mailbox at 64 commands keeps selective-receive tick checks bounded and fast, stops timed-out requests from piling into the board, and avoids sending cancelled commands. Keeping 64 as a constant preserves the exact flag table in `configuration.md`.
@@ -141,6 +143,8 @@ The ticket that uses it proves it first. What a ticket found to be different sta
 
 ## O14. Does the new research change O1?
 
+> Replaced by O28.
+
 **Ruling:** Amend O1 while keeping A1 (wait, never refuse for fullness), no new CLI flags, ticks strictly first, and `GET /healthz` and `GET /readyz` bypassing both the gate and the board. Split the permit gate in front of the board into two FIFO wait lines with separate in-flight budgets (64 commands in the board's mailbox in total):
 
 - **Lease-action line** (`ack`, `nack`, `renew`, and `release`): **16** kept in-flight permits and its own FIFO wait queue. These four commands do **not** wait in the same line as publishes.
@@ -196,6 +200,307 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 **What speaks against it:** A timed-out `publish`, `ack`, `nack`, `renew`, or `release` that already entered the board's mailbox still uses board CPU even though the caller received `408` and may retry. Checking cancellation only on `pull` means a timed-out `GET /consumers/{consumer_id}/lease` already in the mailbox still builds a reply that is then discarded, though it changes no state.
 
 **Source:** `docs/reference/http-api.md` ("Error codes", "Timeout and lost pull replies"), `.scratch/gleam-service/ORACLE.md` (`O1`), `.scratch/research/state-owner-failure/README.md` (section 6).
+
+## O19. `simplifile` dependency
+
+**Ruling:** Omit `simplifile` from `gleam/gleam.toml` in both `[dependencies]` and `[dev-dependencies]`. Add it only if a later ticket proves a real file-I/O need and obtains a new ruling.
+
+**Reason:** `docs/reference/configuration.md` ("Service flags") states that `pachinko serve` reads no file, and no ticket in GS01–GS08 builds a write-ahead log or requires Gleam file I/O. Leaving an unused package out matches `docs/decisions/0007-dependency-policy.md`, which requires every dependency to earn its place, and keeps `gleam/manifest.toml` minimal.
+
+**What speaks against it:** If GS08 later wants Gleam helpers to read test fixtures from disk, it will need a fresh ruling and a manifest update.
+
+**Source:** `docs/reference/configuration.md` ("Service flags"), `docs/decisions/0007-dependency-policy.md`, `.scratch/gleam-service/README.md`, `.scratch/gleam-service/GS01.md`.
+
+## O20. Gleam hooks in `.pre-commit-config.yaml`
+
+**Ruling:** Add `gleam-fmt-check` (on `^gleam/(src|test)/.*\.gleam$`) and `gleam-manifest-check` (on `^gleam/(gleam|manifest)\.toml$`) as local hooks in `.pre-commit-config.yaml` calling `just`. Keep all five Gleam gates in `pyproject.toml` `recipes`. Per `docs/decisions/0042-plain-ci-jobs.md` ("Decision": `"A gate that just lint already runs as a hook has no step of its own"`), omit those two steps from the `gleam` CI job and run `gleam-build`, `gleam-lint`, `gleam-test`, and `check-clean` there.
+
+**Reason:** Every fast style and manifest gate (`fmt-check`, `dependency-policy`, `py-lint`, `py-typecheck`) runs as a pre-commit hook, while slow builds stay out. Because `.github/actions/setup/action.yml` installs the default pixi environment in `lint`, both hooks work there with no extra setup, obeying decision 0042 without duplicate CI runs.
+
+**What speaks against it:** Gleam formatting and manifest errors report under `lint` rather than under `gleam`.
+
+**Source:** `docs/decisions/0042-plain-ci-jobs.md`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `.github/actions/setup/action.yml`.
+
+## O21. `Content-Type` on `GET /healthz` and JSON replies
+
+**Ruling:** `GET /healthz` must return exact `content-type: text/plain; charset=utf-8` with body `ok`. Every JSON reply (all `200` JSON replies and all JSON error bodies) must return exact `content-type: application/json` with no `charset` parameter. Empty-body responses (`204`, router `404`, router `405`) must omit `content-type`.
+
+**Reason:** `docs/reference/http-api.md` ("Routes", "Error codes") leaves exact header parameters open. RFC 9110 and RFC 6657 recommend explicit `charset=utf-8` on `text/plain` to avoid legacy encoding ambiguity, whereas RFC 8259 fixes `application/json` as UTF-8 with no `charset` parameter. Exact values give GS01, GS03, and GS06 one testable standard.
+
+**What speaks against it:** Clients that expect bare `text/plain` or `application/json; charset=utf-8` will see the opposite form.
+
+**Source:** `docs/reference/http-api.md` ("Routes", "Error codes"), `.scratch/gleam-service/GS01.md`.
+
+## O22. Integer bounds in the pocket
+
+**Ruling:** Settled by `crates/pocket/specs/pocket.allium` ("Rules", lines 139–142: `"What accepts wider integers refuses them before the call, a rank first and then a number"`). Because Gleam `Int` is wider than 64 bits, add `RankOutOfRange` to `pachinko/pocket`'s `Refusal` and reject values outside `[-2^63, 2^63 - 1]` first: `rank` (`RankOutOfRange`), then `next_number` or `Move(position)` (`NumberOutOfRange`), then `next_number == 2^63 - 1` on `create` or idle/parked `publish` (`NumberOutOfRange`), then `EqualRank`. Do not reject `pull`'s `limit`.
+
+**Reason:** Checking only `== 2^63 - 1` would accept `2^63`, and unchecked ranks break `RecordRankInRange`. Guarding `pachinko/pocket` keeps it sound for any caller while GS04 still checks `valid_rank` first.
+
+**What speaks against it:** Adds `RankOutOfRange`, which the board never triggers.
+
+**Source:** `crates/pocket/specs/pocket.allium` ("Rules", "Publish"), `crates/record-queue/specs/record-queue.allium`, `docs/specs/pachinko.allium` (`PocketWork`).
+
+## O23. Request `Content-Type` at check 2
+
+**Ruling:** Require exactly one `Content-Type` header. After trimming space and tab around `;`, accept only `application/json` (ASCII case-insensitive) with either no parameters or one `charset` parameter (ASCII case-insensitive) whose value is `utf-8` or `"utf-8"` (ASCII case-insensitive). Refuse missing or duplicate headers, other media types, non-UTF-8 charsets, extra or malformed parameters, and trailing `;` with `400` `bad_request`.
+
+**Reason:** RFC 9110 makes media types and parameter names case-insensitive, and common HTTP clients send `; charset=utf-8`. RFC 8259 mandates UTF-8 and defines no other parameters for `application/json`, so rejecting other charsets or parameters avoids silent misdecoding and fits `docs/reference/http-api.md`'s strictness.
+
+**What speaks against it:** A client adding an extra harmless parameter gets `400` `bad_request`.
+
+**Source:** `docs/reference/http-api.md` ("Order of checks"), `.scratch/gleam-service/GS03.md`.
+
+## O24. Non-RFC-9562 variant bits in `lease_id`
+
+**Ruling:** At check 4, validate only the 36-character hyphenated lower-case hex form (`8-4-4-4-12` using `[0-9a-f]` and `-`); refuse other text with `400` `bad_request`. Let any valid 36-character lower-case UUID with non-`10xx` variant bits (including Nil and Max UUIDs) or a version other than `7` reach check 8 and answer `409` `lease_not_active`.
+
+**Reason:** `docs/reference/http-api.md` ("Field encodings") separates text form (`400`) from unissued UUIDs (`409` `lease_not_active`). RFC 9562's text grammar permits any 128-bit UUID, and version bits are defined only for variant `10xx`. Because Pachinko issues only UUIDv7 with variant `10xx`, no other 128-bit UUID is ever active.
+
+**What speaks against it:** A corrupted version-7 UUID with wrong variant bits gets `409` instead of `400`.
+
+**Source:** `docs/reference/http-api.md` ("Field encodings"), `docs/decisions/0025-caller-contract.md`, `docs/specs/pachinko.allium`.
+
+## O25. CLI integer overflow bound on the BEAM
+
+**Ruling:** Bound all 11 numeric `serve` flags to signed 64-bit `[-2^63, 2^63 - 1]` and `--listen`'s port to `0..=65535`. Reject values outside those ranges as overflow with `pachinko: usage:` naming the flag and exit `1`. Parsed values below minimum produce `pachinko: invalid configuration:` for the five specification flags and `pachinko: usage:` for the six service flags.
+
+**Reason:** `docs/reference/configuration.md` routes negative specification values to `pachinko: invalid configuration:`, which already requires a signed domain. One signed 64-bit bound across all 11 flags matches `rank` and `limit` and avoids split signed/unsigned overflow rules.
+
+**What speaks against it:** Service limits between `2^63` and `2^64 - 1` fail as overflow, though no real limit approaches `2^63 - 1`.
+
+**Source:** `docs/reference/configuration.md` ("Service flags"), `docs/specs/pachinko.allium`, `.scratch/gleam-service/GS03.md`.
+
+## O26. CLI syntax, subcommands, help, and precedence
+
+**Ruling:** Accept `--flag value` (consuming the next token even starting with `-`, so `-1` parses) and `--flag=value` (rejecting `--flag=`). `--help`/`-h` at top level or on `serve` prints usage to stdout and exits `0`; missing/unknown subcommands or extra positionals print `pachinko: usage:` to stderr and exit `1`. Run three phases (last repeated flag wins): (1) syntax, parse, overflow (`pachinko: usage:`); (2) service limits and `--max-body-bytes` formula (`pachinko: usage:`); (3) `ConfigBound` checks (`pachinko: invalid configuration:`, specification order). `pachinko: usage:` takes precedence.
+
+**Reason:** Supporting both flag forms and `--help` follows CLI practice while keeping negative spec values parseable. Validating CLI and service limits before `RefuseStartInvalidConfig` matches `docs/decisions/0025-caller-contract.md`'s layer split.
+
+**What speaks against it:** `--lease-ttl-ms --sweep-ms` reports a bad value instead of a missing value.
+
+**Source:** `docs/reference/configuration.md`, `docs/specs/pachinko.allium`, `docs/decisions/0025-caller-contract.md`.
+
+## O27. Strict base64 at check 5
+
+**Ruling:** Reject both non-zero trailing pad bits (such as `"AB=="` or `"AAB="`) and all whitespace (leading, trailing, or embedded) with `400` `bad_request`. Accept only canonical RFC 4648 §4 standard base64 with required `=` padding: empty string or a multiple of 4 characters in `[A-Za-z0-9+/]`, up to two trailing `=`, and zero unused pad bits.
+
+**Reason:** RFC 4648 §3.3 forbids non-alphabet characters including whitespace, and §3.5 supports rejecting non-zero pad bits for canonical encoding. Requiring one canonical encoding per byte sequence fits `docs/reference/http-api.md`'s strict wire rules (no `-0`, no uppercase UUIDs).
+
+**What speaks against it:** Lenient clients that wrap lines with `\n` or emit dirty pad bits get `400` `bad_request`.
+
+**Source:** `docs/reference/http-api.md` ("Field encodings"), `.scratch/gleam-service/GS03.md`.
+
+## O28. O14 reconsidered
+
+**Ruling:** Adopt the adviser's simpler design; **this ruling replaces O1 and O14**. Keep no capacity refusals (`NeverRefusedForCapacity`), no new CLI flags, ticks strictly before commands, and `GET /healthz` and `GET /readyz` bypassing both the gate and the board. Build the inbox as follows:
+
+- **One FIFO gate, one command in flight:** Place a single `gate` process in front of `board` holding one FIFO queue and allowing at most **1** command in flight in `board` at a time. Because at most one valid request body is ever in flight, keep no byte budget and no empty-lane exception.
+- **Single-place timeout and cancel settlement:** A handler reads `{board_pid, gate_pid}` once (O5), monitors both, and submits its command to `gate` with its monotonic `--request-timeout-ms` deadline and (for `pull`) its per-request cancel flag (O17). When `board` is idle, `gate` pops the front waiter; if that waiter is dead, cancelled, or past its deadline, `gate` drops it (replying `TimedOut` if still waiting) and never sends it to `board`. Otherwise `gate` marks the command in flight, notifies the handler of dispatch, sends the command to `board`, and waits for `board` to finish before dispatching the next waiter.
+- **Pre- vs post-dispatch crash (O5):** `DOWN` before the dispatch notice answers `503` `not_ready` `"restarting"`. `DOWN` after the dispatch notice answers `503` `not_ready` `"board failed before replying; outcome unknown"` and logs `error`.
+- **Ticks first:** `ticker` sends ticks directly to `board` (bypassing `gate`). Before reading each command, `board` checks for a pending tick with a zero-timeout selective receive.
+- **In-flight cancel (O17, O18):** Just before applying a `pull`, `board` still checks its cancel flag and skips it (granting no lease) if the caller timed out, disconnected, or died; an already-dispatched non-pull command still finishes.
+
+**Deferred, and what measurement brings each back:**
+
+- **Pipelining (`N > 1` commands in flight) plus a mailbox byte budget with empty-lane exception:** bring back only if `just gleam-load` or T110 shows the per-command `gate`-to-`board` hand-over itself limits single-owner throughput; pair any `N > 1` cap with a byte cap so large batches cannot pile up.
+- **Separate lease-action lane (reserved permits) and board priority with a consecutive-action cap (rule of four):** bring back only if load trials or T110 show publish bursts delaying `ack`, `nack`, `renew`, or `release` enough to cause avoidable lease lapses.
+
+**Reason:** No promise in `docs/specs/pachinko.allium`, `docs/reference/http-api.md`, or `docs/decisions/0019-service-runtime-tokio-and-http.md` requires two lanes, 16/48 permits, a 16 MiB byte cap, or a 4-in-a-row rule; those numbers are unmeasured guesses. One command in flight keeps every real promise—no capacity refusal, tick priority (`board`'s mailbox holds at most one command and one tick, so selective receive is $O(1)$ and ticks wait at most one command), responsive probes, and clean timeout/disconnect cancellation—while cutting out a large state machine and its tests. Because the service is pure in-memory Gleam with no users yet, there is no I/O inside `board` to pipeline, and because admission lives entirely behind GS05's internal `gate` and `board_owner` modules, adding measured pipelining or priority later changes no specification, wire rule, or pure board code.
+
+**What speaks against it:** One `gate`-to-`board` hand-over per command adds a small local message round-trip under load, and an `ack`, `nack`, `renew`, or `release` waits in the same FIFO line behind queued publishes, which can risk a lapse if a lease is already near expiry.
+
+**Source:** `docs/specs/pachinko.allium` (`NeverRefusedForCapacity`, `Publishing`, `Lease expiry`), `docs/reference/http-api.md` (`Error codes`, `Readiness`, `Timeout and lost pull replies`), `docs/reference/configuration.md`, `docs/decisions/0019-service-runtime-tokio-and-http.md`, `.scratch/research/state-owner-failure/README.md` (sections 6 and 7), `.scratch/gleam-service/ORACLE.md` (`O1`, `O5`, `O14`, `O17`, `O18`).
+
+## O29. Lease-id generator failure at the pure board boundary (GS04 Q1)
+
+**Ruling:** Return a dedicated defect error variant from `board.apply` (separate from `Refusal`) and leave `Board` unchanged (`board.latest`, pockets, leases, and `last_lease_id` untouched). Do not panic.
+
+**Reason:** `docs/decisions/0025-caller-contract.md` calls a broken lease-id source "a defect rather than a refusal", `docs/reference/http-api.md` (`Error codes`) says it is not a refusal, and `docs/reference/testing.md` (`Lease ids`) requires a failing source to make the claim fail and change nothing. A typed defect keeps `board.apply` pure, directly testable, and lets GS05 stop cleanly without restarting (O32).
+
+**What speaks against it:** Every caller of `board.apply` must handle a defect variant only `Pull` produces.
+
+**Source:** `docs/decisions/0025-caller-contract.md`, `docs/reference/http-api.md` (`Error codes`), `docs/reference/testing.md` (`Lease ids`).
+
+## O30. Invalid row input on `PublishBatch` (GS04 Q2)
+
+**Ruling:** Accept raw `(String, String, Int, Payload)` rows on `PublishBatch`. Check `valid_rank` across all rows, then `valid_record_name` across all rows, before applying any row; if any row fails, refuse the whole batch leaving `Board` and `board.latest` unchanged.
+
+**Reason:** `docs/specs/pachinko.allium` (`RefusePublishRankOutOfRange`, `RefusePublishInvalidRecordName`, `PocketWork.PerPocketNamesAndRanks`) makes the board own both checks. Enforcing them inside `board.apply` keeps the pure board sound for tests and non-HTTP callers, matching `docs/reference/testing.md` (`Wire`: "One bad rank or record name refuses the whole batch") and `docs/reference/http-api.md` (`Order of checks`).
+
+**What speaks against it:** Valid HTTP batches check ranks and names twice.
+
+**Source:** `docs/specs/pachinko.allium`, `docs/reference/http-api.md` (`Order of checks`), `docs/reference/testing.md` (`Wire`).
+
+## O31. Lapsed-lease item shape in `TickReport` (GS04 Q3)
+
+**Ruling:** Settled by `docs/specs/pachinko.allium` (`TickReportsLeasesAndCounts`: "A tick reports the leases it lapsed, in the order it lapsed them, the number of Discards it removed and the number of DeadLetters it removed, and nothing else"). Each item in the lapsed-leases list carries only `LeaseId`.
+
+**Reason:** Adding `pocket_key`, `consumer_id`, or `PocketFate` reports state the specification explicitly excludes and no logging rule requires. Tests verify pocket fate and shed entries through `inspect.gleam`.
+
+**What speaks against it:** Future tick logs naming parked pockets would need an extra field or inspection read.
+
+**Source:** `docs/specs/pachinko.allium` (`Clock`, `TickReportsLeasesAndCounts`), `docs/explanation/tick-order.md`.
+
+## O32. Fatal lease-id source failure on `pull` (GS05 Q1 and GS06 Q5)
+
+**Ruling:** Settled by `docs/reference/http-api.md` (`Error codes`: "A failed lease-id source is not a refusal: the service stops at the first pull that needs a new id, and that pull gets no reply"). On a lease-id defect from `board.apply` (O29), leave state unchanged, flip readiness to `Stopping` bypassing `board_sup` restarts, log `error`, close that `pull`'s socket with no HTTP reply (never `503`), stop the service, and exit `1`.
+
+**Reason:** Restarting `board` (O6) or answering `503` (O5) contradicts `http-api.md` and cannot fix a 48-bit timestamp overflow.
+
+**What speaks against it:** Closing one socket without replying inside `mist` needs an explicit socket close or handler abort.
+
+**Source:** `docs/reference/http-api.md` (`Error codes`), `docs/decisions/0025-caller-contract.md`, `.scratch/gleam-service/ORACLE.md` (`O5`, `O6`).
+
+## O33. Enforcing `multi_time_warp` at runtime (GS05 Q2)
+
+**Ruling:** Yes. `effects.gleam`'s real clock constructor must check `erlang:system_info(time_warp_mode) == multi_time_warp` and refuse startup (`pachinko:` plus cause on stderr, exit `1`) in any other mode. GS07's launcher passes `+C multi_time_warp` at VM boot.
+
+**Reason:** BEAM time-warp mode is fixed at boot and cannot change at runtime. Checking it in `effects.gleam` enforces `.scratch/gleam-service/ORACLE.md` (`O8`, `Corrections`) and `docs/decisions/0026-clock-model.md`, preventing silent monotonic skew under `no_time_warp`. Injected fake clocks bypass this check.
+
+**What speaks against it:** Manual BEAM starts outside GS07's launcher must pass `+C multi_time_warp` if their OTP default differs.
+
+**Source:** `.scratch/gleam-service/ORACLE.md` (`O8`, `Corrections`), `docs/decisions/0026-clock-model.md`, `docs/reference/configuration.md`.
+
+## O34. `gate`-only crash under `rest_for_one` (GS05 Q3)
+
+**Ruling:** Keep `rest_for_one` over `[board, gate, ticker]` (O5) so a `gate`-only crash restarts `[gate, ticker]` and leaves `board` alive.
+
+**Reason:** Keeping `board` alive preserves in-memory pockets, leases, and remembered ranks instead of wiping the queue for a gate fault. Under O28, at most one already-dispatched command drains in `board` while old completion notices to the dead `gate` PID are discarded; `board` still serializes it ahead of the new `gate`'s first command. Pre-crash waiters monitor the dead `gate` PID and get `503` `"restarting"`.
+
+**What speaks against it:** One draining command briefly overlaps the new `gate`'s first slot.
+
+**Source:** `.scratch/gleam-service/ORACLE.md` (`O5`, `O28`).
+
+## O35. Error log text for O5 and O6 (GS05 Q4)
+
+**Ruling:** No exact wording or structured schema is required. Log both events at `error` level through GS01's `logging` package with a plain-language message naming the event (post-dispatch board failure, or board restart limit exhausted) and the Erlang exit reason, omitting payloads and `trace_context` (O40).
+
+**Reason:** Neither `docs/reference/configuration.md`, `docs/reference/http-api.md`, nor O5/O6 sets log wording or structured fields; `"board failed before replying; outcome unknown"` belongs to the HTTP error body.
+
+**What speaks against it:** Log parsers cannot rely on fixed machine-readable field names without a later logging decision.
+
+**Source:** `docs/reference/configuration.md` (`Service flags`), `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O5`, `O6`).
+
+## O36. `HEAD` on `GET` routes and `Allow` on `405` (GS06 Q1)
+
+**Ruling:** Answer `405` with an empty body (no `content-type`, O21) for `HEAD` on every route. Include an RFC 9110 `allow` header on every `405` naming the route's allowed method (`GET`, `POST`, or `PUT`).
+
+**Reason:** `docs/reference/http-api.md` (`Routes`) defines only `GET`, `POST`, and `PUT`; mirroring `GET` on `/consumers/{consumer_id}/lease` adds undocumented board-read and `content-length` work. Sending `allow` on `405` obeys HTTP/1.1's MUST rule (RFC 9110 §15.5.6) at minimal cost while keeping the body empty.
+
+**What speaks against it:** Health probes sending `HEAD /healthz` or `HEAD /readyz` get `405`.
+
+**Source:** `docs/reference/http-api.md` (`Routes`, `Error codes`), `.scratch/gleam-service/ORACLE.md` (`O21`).
+
+## O37. Empty `{lease_id}` path segment (`/leases//ack`) (GS06 Q2)
+
+**Ruling:** Match `POST /leases/{lease_id}/{action}` by splitting the raw path on literal `/` into `["", "leases", raw_id, action]` for `ack`, `nack`, `renew`, and `release`. Thus `/leases//ack` (and siblings) matches the route with `raw_id = ""` and answers `400` `bad_request` at check 4 (after readiness and checks 1 and 2).
+
+**Reason:** This matches O2 (`/consumers//pull`), `PUT /records/` (`400` after checks 1 and 2 in `docs/reference/http-api.md`), and `Order of checks` (check 4 owns `lease_id` form), keeping routing uniform.
+
+**What speaks against it:** Oversized or bad-JSON bodies on `/leases//ack` fail at check 1 or 2 first, and proxies may collapse `//`.
+
+**Source:** `docs/reference/http-api.md` (`Names in the PUT path`, `Order of checks`), `.scratch/gleam-service/ORACLE.md` (`O2`).
+
+## O38. Slow request body under `--request-timeout-ms` (GS06 Q3)
+
+**Ruling:** Start the `--request-timeout-ms` deadline at handler entry (once headers arrive). If reading the request body exceeds that deadline, stop reading, answer `408` `request_timeout`, and close the connection. If `mist` cannot interrupt a stalled single chunk read, enforce the deadline between chunks and record that limit as not covered.
+
+**Reason:** `docs/reference/configuration.md` (`Service flags`) defines `--request-timeout-ms` as "Handler run time before 408", and `docs/explanation/security-model.md` (`Request-shape limits`) leaves only silent connections and slow request heads uncapped.
+
+**What speaks against it:** Slow uploads time out during check 1 and lose keep-alive.
+
+**Source:** `docs/reference/configuration.md` (`Service flags`), `docs/reference/http-api.md` (`Error codes`), `docs/explanation/security-model.md` (`Request-shape limits`).
+
+## O39. Duplicate `Content-Type` headers (GS06 Q4)
+
+**Ruling:** Already settled by `.scratch/gleam-service/ORACLE.md` (`O23`: "Require exactly one `Content-Type` header. ... Refuse missing or duplicate headers ... with `400` `bad_request`"). Two `Content-Type` headers — even both `application/json` — must fail check 2 with `400` `bad_request`.
+
+**Reason:** `O23` explicitly settled duplicate `Content-Type` headers. GS06 must pass `mist`'s raw header list to GS03 without collapsing duplicates.
+
+**What speaks against it:** Clients or proxies that accidentally emit duplicate `Content-Type` headers receive `400`.
+
+**Source:** `.scratch/gleam-service/ORACLE.md` (`O23`), `docs/reference/http-api.md` (`Order of checks`).
+
+## O40. Payloads, `trace_context`, and `consumer_id` in logs (GS07 Q1)
+
+**Ruling:** Never log payloads or `trace_context` at any level. `lease_id`, `consumer_id`, `pocket_key`, and `record_key` may appear in `debug`/`trace` request logs and `warn`/`error` diagnostics, provided `consumer_id`, `pocket_key`, and `record_key` are truncated (at most 128 UTF-8 bytes) and control characters (including CR/LF) are escaped. Log only lifecycle events at `info`.
+
+**Reason:** `docs/explanation/security-model.md` marks payloads and `trace_context` as untrusted caller claims that can hold sensitive or 1 MiB data. `docs/decisions/0025-caller-contract.md` states lease ids are not secrets. Escaping and bounding identifiers prevents log injection and stderr bloat.
+
+**What speaks against it:** Truncated identifiers omit long key suffixes in debug logs.
+
+**Source:** `docs/explanation/security-model.md`, `docs/decisions/0025-caller-contract.md`, `docs/reference/configuration.md` (`Service flags`).
+
+## O41. Second `SIGTERM` or `SIGINT` during shutdown (GS07 Q2)
+
+**Ruling:** Ignore any further `SIGTERM` or `SIGINT` once shutdown has started, and finish both shutdown windows normally (exit `0` if internal tasks stop cleanly, else `1`, per O4).
+
+**Reason:** Neither `docs/reference/http-api.md` (`Shutdown`) nor `docs/reference/http-api/shutdown.svg` defines a fast-abort signal path. Ignoring repeats makes shutdown idempotent under shell or process-group delivery and prevents a duplicate `SIGTERM` from causing a false exit `1`; `SIGKILL` remains available for immediate termination.
+
+**What speaks against it:** Pressing `Ctrl-C` twice in a terminal still waits out `--shutdown-grace-ms` when a request stays open.
+
+**Source:** `docs/reference/http-api.md` (`Shutdown`), `docs/reference/http-api/shutdown.svg`, `.scratch/gleam-service/ORACLE.md` (`O4`).
+
+## O42. When `listening on <address>` prints (GS07 Q3)
+
+**Ruling:** Settled by `docs/reference/configuration.md` (`Service flags`: "`serve` prints `listening on <address>` to standard output once bound") and `docs/reference/http-api.md` (`Readiness`: `starting` is "port bound, queue not accepting commands"). Print and flush `listening on <address>` immediately on bind, even while `/readyz` still answers `503` `"starting"`.
+
+**Reason:** Printing on bind matches `configuration.md` literally, keeps `starting` observable on port `0` (and useful when a future WAL adds recovery time), and separates address discovery from `/readyz` readiness.
+
+**What speaks against it:** Callers sending queue requests on seeing `listening on` without polling `/readyz` can hit `503` `"starting"`.
+
+**Source:** `docs/reference/configuration.md` (`Service flags`), `docs/reference/http-api.md` (`Readiness`), `.scratch/gleam-service/ORACLE.md` (`O3`).
+
+## O43. Log line format and `trace` level (GS07 Q4)
+
+**Ruling:** Write plain-text, single-line logs to standard error (not JSON lines) through GS01's `logging` package and OTP's logger. Accept `--log-level trace` above `debug`; log each completed tick's summary (lapsed count, decayed discard count, decayed dead-letter count) at `trace`, never logging payloads or `trace_context` (O40).
+
+**Reason:** `docs/reference/configuration.md` specifies no JSON log format, and GS01's `logging` package already emits plain text. Logging tick summaries at `trace` gives low-level visibility and lets GS07 test `trace` separately from `debug`.
+
+**What speaks against it:** Log collectors must parse plain text until a later decision adds structured JSON logs.
+
+**Source:** `docs/reference/configuration.md` (`Service flags`), `.scratch/gleam-service/GS01.md`.
+
+## O44. Black-box suite runner and gate (GS08 Q1)
+
+**Ruling:** Write the black-box HTTP suite in Python stdlib `unittest` under `gleam/blackbox/` and run it through a separate `just gleam-blackbox` gate recipe (`[group('gate')]`), added to `Justfile`, `pyproject.toml` `recipes`, the `gleam` job in `.github/workflows/ci.yml`, and `docs/reference/quality-gates.md`.
+
+**Reason:** Spawning OS processes with split stdout/stderr, POSIX signals, and raw broken HTTP/1.1 sockets is clean and reliable in pinned Python 3.14 stdlib with zero new dependencies, while testing the real BEAM service from outside. A separate gate keeps `just gleam-test` fast and names failures in CI (`docs/decisions/0042-plain-ci-jobs.md`).
+
+**What speaks against it:** Splits Gleam tests across Gleam (`gleeunit`) and Python (`unittest`) and adds one gate recipe.
+
+**Source:** `pyproject.toml`, `.github/workflows/ci.yml`, `docs/decisions/0042-plain-ci-jobs.md`, `docs/reference/quality-gates.md`.
+
+## O45. Test-only board crash mechanism (GS08 Q2)
+
+**Ruling:** Run crash-restart black-box tests through a test-only launcher under `gleam/test/` (absent from `gleam/src/`) that boots the unmodified `pachinko/serve` supervision tree and kills the live `board` PID (via `supervisor:which_children`) on a test-only control trigger (such as `SIGUSR1` or a line on stdin). Run all non-restart black-box tests against the unmodified GS07 `serve` launcher.
+
+**Reason:** Loopback Erlang distribution needs `epmd` (port 4369), distribution flags, and host-name resolution, which are fragile in CI and already change VM flags. A test-only launcher avoids `epmd` and keeps `gleam/src/` free of fault injection.
+
+**What speaks against it:** Crash-restart tests wrap startup rather than invoking GS07's exact launcher script.
+
+**Source:** `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O5`, `O6`, `O7`, `O15`, `O16`).
+
+## O46. Contract `@invariant`s in `gleam/SPEC_COVERAGE.md` (GS08 Q3)
+
+**Ruling:** Include all contract `@invariant`s (`PocketWork.*` and `BoardPromises.NumbersRise`) in `gleam/SPEC_COVERAGE.md` and `scripts/check_gleam_spec_coverage.py` alongside rules, surface `@guarantee`s, and entity/top-level `invariant`s.
+
+**Reason:** `docs/reference/spec-layer-map.md` maps specifications to each other, not to Gleam tests, and its section 3 notes that proof across separate Allium modules rests on tests across `Board` and `Pocket`. Checking contract `@invariant`s follows `docs/decisions/0039-rules-live-in-checks.md` and leaves no unmapped requirement in `docs/specs/pachinko.allium`.
+
+**What speaks against it:** Adds 12 rows whose test links overlap existing GS02 and GS04 rule rows.
+
+**Source:** `docs/specs/pachinko.allium`, `docs/reference/spec-layer-map.md`, `docs/decisions/0039-rules-live-in-checks.md`.
+
+## O47. Checking `just` recipes in `gleam/README.md` (GS08 Q4)
+
+**Ruling:** Add `gleam/README.md` to `is_recipe_doc` in `scripts/check_agents.py` (with a unit test in `tests/scripts/`) and note it in `docs/reference/agent-contract.md`.
+
+**Reason:** `gleam/` mirrors `crates/` (O11), and `gleam/README.md` is the operator start page naming `just` recipes. Checking it enforces `docs/decisions/0039-rules-live-in-checks.md` so recipe commands cannot drift silently, and extends `just check` without weakening anything.
+
+**What speaks against it:** Touches `scripts/check_agents.py` and `docs/reference/agent-contract.md` on the `feature/gleam-service` branch.
+
+**Source:** `scripts/check_agents.py` (`is_recipe_doc`), `docs/reference/agent-contract.md`, `docs/decisions/0039-rules-live-in-checks.md`, `.scratch/gleam-service/ORACLE.md` (`O11`).
 
 ## Corrections
 

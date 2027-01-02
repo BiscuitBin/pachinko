@@ -155,6 +155,24 @@ jobs:
       - run: just py-test
       - run: just check-clean
 
+  gleam:
+    name: gleam
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: gleam
+          hooks: 'false'
+      # `gleam-fmt-check` and `gleam-manifest-check` are hooks that `lint` runs.
+      - run: just gleam-build
+      - run: just gleam-lint
+      - run: just gleam-test
+      - run: just check-clean
+
   # Advisory before 1.0; independent of the required check aggregate.
   semver:
     name: semver
@@ -173,7 +191,7 @@ jobs:
 
   # The one required check (decision 0028). It needs every
   # gate job and fails if a pull request's base branch changed or if any gate
-  # job (`rust`, `coverage`, `lint`, `image`, `python`) did not succeed.
+  # job (`rust`, `coverage`, `lint`, `image`, `python`, `gleam`) did not succeed.
   # Branch protection names `check` alone and never changes when a job is added,
   # renamed or moved into a reusable workflow: a new gate job both joins `needs`
   # here and adds its own `!= 'success'` line below. `if: always()` makes it
@@ -182,7 +200,7 @@ jobs:
   # shell line.
   check:
     name: check
-    needs: [rust, coverage, lint, image, python]
+    needs: [rust, coverage, lint, image, python, gleam]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -201,6 +219,7 @@ jobs:
           needs.coverage.result != 'success' ||
           needs.lint.result != 'success' ||
           needs.image.result != 'success' ||
-          needs.python.result != 'success'
+          needs.python.result != 'success' ||
+          needs.gleam.result != 'success'
           }}
         run: exit 1

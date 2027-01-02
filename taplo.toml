@@ -1,8 +1,15 @@
 # Every TOML file in the repository, `.config/nextest.toml` included. The excludes are
 # load-bearing: the pixi environment's site-packages and the installed tools hold
-# TOML that is not this repository's to format.
+# TOML that is not this repository's to format. Gleam writes gleam/manifest.toml.
 include = ["**/*.toml"]
-exclude = ["target/**", ".tools/**", ".pixi/**", "ai_tmp/**"]
+exclude = [
+  "target/**",
+  ".tools/**",
+  ".pixi/**",
+  "ai_tmp/**",
+  "gleam/build/**",
+  "gleam/manifest.toml",
+]
 
 [formatting]
 # The same width rustfmt.toml gives Rust.

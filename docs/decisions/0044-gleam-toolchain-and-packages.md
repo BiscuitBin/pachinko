@@ -1,0 +1,86 @@
+---
+title: "Decision 0044: The Gleam toolchain, packages and gates"
+kind: "decision"
+audience: [contributor, maintainer, agent]
+canonical_for: [decision_gleam_toolchain_and_packages]
+requires: []
+---
+
+# Decision 0044: The Gleam toolchain, packages and gates
+
+## Status
+
+Accepted on the branch `feature/gleam-service`, which does not go into `main`. The
+maintainer asked for the Gleam service on 2027-01-02. The Oracle decided what is marked
+with a ruling below ([rulings](../../.scratch/gleam-service/ORACLE.md)), and the maintainer
+can overturn it.
+
+## Context
+
+A second implementation of the service runs on the BEAM. It follows the same
+specifications and the same [HTTP API](../reference/http-api.md), and stands beside the
+Rust workspace. It needs a compiler, Erlang/OTP and Hex packages, as strictly pinned as the
+rest ([decision 0011](0011-tool-manager.md)). Gleam 1.19 has no locked mode: it rewrites a
+stale `manifest.toml` and fetches a missing package, and exits 0.
+
+## Decision
+
+We will build the Gleam service in `gleam/`, as the package and OTP application `pachinko`
+(ruling O11), with tools from the default `pixi` environment.
+
+| Part | Choice |
+| --- | --- |
+| Tools | `gleam` and `erlang`, exact pins in `pyproject.toml`. Neither brings a Rust compiler on either platform, so they need no environment of their own |
+| Packages | A range and a reason in `gleam/gleam.toml`; the exact version and checksum in `gleam/manifest.toml` |
+| Gates | Format, manifest, build, lint and test, in `just check`. Format and manifest are also hooks, so CI runs them in `lint` (ruling O20) |
+| Coverage | `just gleam-coverage` reports it. It has no floor and stands outside the gate (ruling O10) |
+
+| Package | Licence | Why |
+| --- | --- | --- |
+| `gleam_stdlib` | Apache-2.0 | Core types, collections, base64, UTF-8 |
+| `gleam_erlang` | Apache-2.0 | Processes, monitors, timers, selective receive |
+| `gleam_otp` | Apache-2.0 | Supervisors and actors |
+| `gleam_http` | Apache-2.0 | Types for a request, a reply and a header |
+| `mist` | Apache-2.0 | The HTTP/1.1 server, used directly and without a framework (ruling O13) |
+| `gleam_json` | Apache-2.0 | Encodes JSON. OTP's `json` module decodes the strict requests (ruling O13) |
+| `argv` | Apache-2.0 | Command-line arguments |
+| `gleeunit` (development) | Apache-2.0 | Runs the tests |
+| `qcheck` (development) | Apache-2.0 and MIT | Property tests |
+| `glinter` (development) | MIT | The linter |
+
+**No locked mode.** `scripts/check_gleam_manifest.py` compares `gleam.toml`,
+`manifest.toml` and the fetched packages before each recipe that needs them. A difference
+fails and names `just sync` or the relock. Each recipe also fails if the file changed.
+
+**A stand-in for `rebar3`.** `mist` needs `hpack_erl` (MIT), which has no `gleam.toml`, so
+Gleam calls a program named `rebar3` to build it. conda-forge has no `rebar3`.
+`scripts/gleam-tools/rebar3` is not `rebar3`. It compiles `hpack_erl` 0.3.0 with the pinned
+Erlang and refuses any other package, version or option. The real `rebar3`, downloaded with
+a pinned checksum as `BiscuitBin/knarr` does, would replace it.
+
+**Logs.** The service will log through OTP's `logger` and a small Erlang module. The
+package `logging`, which `mist` brings along, was tried and not chosen: it writes to
+standard output and has no `trace` level, and the
+[configuration](../reference/configuration.md) asks for standard error and `trace`.
+
+**Start.** The OTP application has no start module, so it takes no port by itself when a
+test or `glinter` loads it. `pachinko.main` starts the top-level supervisor with a host and
+a port, and so does a test, with port `0`.
+
+**Effects.** The Gleam code keeps the purpose of
+[decision 0003](0003-effects-behind-traits.md) without traits. The clock, randomness and
+timers are passed in as functions, and a test passes a fake. The socket is real in tests, on
+port `0` of the loopback address.
+
+## Consequences
+
+| Consequence | Kind |
+| --- | --- |
+| One environment and one `just check` cover Rust, Python and Gleam | Good |
+| A gate neither fetches a package nor rewrites `manifest.toml` | Good |
+| Every contributor downloads Erlang, also for work on the Rust crates | Bad |
+| A new version of `hpack_erl`, or a second package without a `gleam.toml`, stops the build until the stand-in changes or goes | Bad |
+| Without a floor, no gate notices Gleam code that no test runs | Bad |
+
+Revisit the guards if Gleam gains a locked mode, and the stand-in if conda-forge gains
+`rebar3` or the maintainer allows its download.

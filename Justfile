@@ -7,8 +7,9 @@ set shell := ["sh", "-eu", "-c"]
 # .tools/bin. Every recipe, and every hook that runs through a recipe, sees both
 # first; cargo finds cargo-nextest and friends on PATH by name. Neither
 # directory holds a cargo, so rustup's proxy stays first for the compiler
-# (check-toolchain proves it).
-export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
+# (check-toolchain proves it). scripts/gleam-tools holds the stand-in for rebar3
+# that Gleam calls by that name (decision 0044).
+export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + justfile_directory() / "scripts" / "gleam-tools" + ":" + env("PATH")
 # PyO3 build scripts and Python recipes resolve the interpreter from the
 # worktree's pixi environment so builds never pick up a stray system Python.
 export PYO3_PYTHON := justfile_directory() / ".pixi" / "envs" / "default" / "bin" / "python"
@@ -91,13 +92,18 @@ install-tools: _env
     pins=$(sed -e '/^#/d' -e '/^$/d' tools.txt); [ -z "$pins" ] || cargo binstall --root .tools --no-confirm --locked --disable-strategies compile $pins
     pins=$(sed -e '/^#/d' -e '/^$/d' tools-source.txt); [ -z "$pins" ] || env -u GITHUB_TOKEN -u GH_TOKEN cargo binstall --root .tools --no-confirm --locked --disable-strategies crate-meta-data --only-signed --no-discover-github-token $pins
 
-# Both Cargo.lock and pixi.lock, exactly as committed. Never rewrites either.
+# Cargo.lock, pixi.lock and gleam/manifest.toml, exactly as committed. Never
+# rewrites any of them. Gleam takes its own list of fetched packages at its word,
+# so the list goes first, or a deleted package folder would never come back.
 [group('setup')]
 [group('network')]
-[doc('Install Cargo.lock and pixi.lock as committed; run after pulling')]
+[doc('Install what the three lockfiles name, as committed; run after pulling')]
 sync:
     cargo fetch --locked
     pixi install --frozen
+    python -B scripts/check_gleam_manifest.py gleam --before-fetch
+    rm -f gleam/build/packages/packages.toml
+    just _in-gleam gleam deps download
 
 [group('setup')]
 [group('network')]
@@ -696,6 +702,90 @@ py-test *args: lock-check py-build
         esac
     done
     exit "$status"
+
+# ------------------------------------------------------------------- gleam ---
+
+# An environment from before a pull can hold another Gleam or Erlang than
+# pyproject.toml pins, and a copy elsewhere on PATH cannot pass for it. Erlang
+# itself reports only its major release; the patch level is in OTP_VERSION.
+[private]
+_gleam-env: _env
+    #!/bin/sh
+    set -eu
+    env="{{justfile_directory()}}/.pixi/envs/default"
+    for tool in gleam erl; do
+        if [ "$(command -v "$tool")" != "$env/bin/$tool" ]; then
+            printf '%s is not in the pixi environment; run just sync\n' "$tool" >&2
+            exit 1
+        fi
+    done
+    require() {
+        pin=$(sed -n "s/^$1 = \"==\\(.*\\)\"\$/\\1/p" pyproject.toml)
+        if [ -z "$pin" ] || [ "$2" != "$pin" ]; then
+            printf '%s %s is installed, pyproject.toml pins %s; run just sync\n' "$1" "${2:-missing}" "${pin:-nothing}" >&2
+            exit 1
+        fi
+    }
+    require gleam "$(gleam --version | sed -n 's/^gleam //p')"
+    require erlang "$(cat "$env"/lib/erlang/releases/*/OTP_VERSION 2>/dev/null || :)"
+
+# Runs a command in gleam/ and fails if it rewrote manifest.toml, which Gleam
+# does without a word where the check before it missed a difference.
+[private]
+_in-gleam +command:
+    #!/bin/sh
+    set -eu
+    cd gleam
+    before=$(cksum < manifest.toml)
+    status=0
+    "$@" || status=$?
+    if [ "$(cksum < manifest.toml)" != "$before" ]; then
+        printf '%s\n' 'the command rewrote gleam/manifest.toml; read the diff' >&2
+        exit 1
+    fi
+    exit "$status"
+
+[group('develop')]
+[doc('Format the Gleam code (writes tracked files)')]
+gleam-format: _gleam-env
+    gleam format gleam/src gleam/test
+
+[group('gate')]
+[doc('Check the formatting of the Gleam code')]
+gleam-fmt-check: _gleam-env
+    gleam format --check gleam/src gleam/test
+
+# Gleam has no locked mode: it rewrites a stale manifest.toml and fetches a
+# missing package, and exits 0. Each recipe that needs packages depends on this,
+# so that none of them does either.
+[group('gate')]
+[doc('Verify that gleam.toml, manifest.toml and the fetched packages agree')]
+gleam-manifest-check: _gleam-env
+    python -B scripts/check_gleam_manifest.py gleam
+
+# The package's own output goes first: Gleam 1.19.1 repeats most warnings of a
+# module that is already compiled, but not that of a detached doc comment.
+[group('gate')]
+[doc('Build the Gleam code offline with warnings as errors')]
+gleam-build: gleam-manifest-check
+    rm -rf gleam/build/dev/erlang/pachinko
+    just _in-gleam gleam build --warnings-as-errors
+
+[group('gate')]
+[doc('Lint the Gleam code with glinter, warnings as errors')]
+gleam-lint: gleam-manifest-check
+    just _in-gleam sh ../scripts/run_glinter.sh
+
+[group('gate')]
+[doc('Run the Gleam tests')]
+gleam-test: gleam-manifest-check
+    just _in-gleam gleam test
+
+# A report with no floor, so outside the gate (Oracle ruling O10, decision 0044).
+[group('report')]
+[doc('Report the lines that the Gleam tests run, into gleam/build/coverage')]
+gleam-coverage: gleam-build
+    python -B scripts/gleam_coverage.py
 
 # --------------------------------------------------------------- aggregate ---
 

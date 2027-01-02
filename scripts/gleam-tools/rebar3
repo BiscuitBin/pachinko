@@ -1,0 +1,39 @@
+#!/usr/bin/env escript
+%% -*- erlang -*-
+%% A stand-in for rebar3, not rebar3. Gleam builds a Hex package that has no
+%% gleam.toml by calling a program named `rebar3`, and conda-forge has none. This
+%% builds the one such package in gleam/manifest.toml, hpack_erl (mist needs it),
+%% with the pinned Erlang, and refuses anything else. The real rebar3, pinned by
+%% checksum, would replace it (docs/decisions/0044-gleam-toolchain-and-packages.md).
+-mode(compile).
+
+main(["bare", "compile", "--paths", "../*/ebin"]) ->
+    Source = "src/hpack.app.src",
+    filelib:is_regular(Source) orelse refuse("the package is not hpack_erl"),
+    {ok, [{application, hpack, Properties}]} = file:consult(Source),
+    proplists:get_value(vsn, Properties) =:= "0.3.0" orelse refuse("hpack_erl is not version 0.3.0"),
+    {ok, Config} = file:consult("rebar.config"),
+    Options = [warnings_as_errors, debug_info],
+    %% cover_enabled, ct_opts and profiles configure rebar3's tests only.
+    case [Entry || {Key, _} = Entry <- Config, not lists:member(Key, [cover_enabled, ct_opts, profiles])] of
+        [{erl_opts, Options}, {deps, []}] -> ok;
+        Other -> refuse(io_lib:format("unknown options in rebar.config: ~tp", [Other]))
+    end,
+    Ebin = filename:join(os:getenv("REBAR_BARE_COMPILER_OUTPUT_DIR"), "ebin"),
+    ok = filelib:ensure_path(Ebin),
+    Files = lists:sort(filelib:wildcard("src/*.erl")),
+    Modules = [compile(File, [report, {outdir, Ebin} | Options]) || File <- Files],
+    Application = {application, hpack, [{modules, Modules} | Properties]},
+    ok = file:write_file(filename:join(Ebin, "hpack.app"), io_lib:format("~tp.~n", [Application]));
+main(Arguments) ->
+    refuse(io_lib:format("unknown arguments: ~tp", [Arguments])).
+
+compile(File, Options) ->
+    case compile:file(File, Options) of
+        {ok, Module} -> Module;
+        error -> refuse("cannot compile " ++ File)
+    end.
+
+refuse(Reason) ->
+    io:format(standard_error, "rebar3 stand-in: ~ts~n", [Reason]),
+    halt(1).
