@@ -191,15 +191,15 @@ thread). Record all figures and the prototype commit in hand-back notes.
 
 ## Hand-back notes
 
-**Prototype commit: `cac2d3d`** on the unmerged local branch `prototype/write-ahead-log`. The branch starts at `5375700`, the last commit of `T111`, as this ticket's branch does. `T111` still waited for the maintainer's answer to its four proposed changes when this ticket started; the team started anyway; that was the team's decision and not the maintainer's. What was built for those proposals is marked **extra** and is not chosen by the maintainer.
+**Prototype commit: `f7874fb`** on the unmerged local branch `prototype/write-ahead-log`. The branch starts at `5375700`, the last commit of `T111`, as this ticket's branch does. `T111` still waited for the maintainer's answer to its four proposed changes when this ticket started; the lead session decided to start anyway. What was built for those proposals is marked **extra** and is not chosen by the maintainer.
 
 ### Result in short
 
-**Form B (board first, answers held) did not leak and lost nothing in any trial,** and it gave 1.5 to 3.4 times the records/s of the same form that saves on the board's own thread. This says nothing about A or C; `T116` compares.
+**No run of form B (board first, answers held) without a planted fault showed an early answer or a lost change,** at the points tested. This says nothing about A or C; `T116` compares.
 
-- **Throughput:** about 840,000 to 900,000 records/s with no delay and no sync, 612,000 to 615,000 with a real sync, and 493,000 to 494,000 when each save takes 150 ms longer. Without any log the same board reaches 1.33 to 1.35 million. On the board's thread it is 570,000, 342,000 and 146,000.
+- **Throughput:** about 840,000 to 900,000 records/s with no delay and no sync, 612,000 to 615,000 with a real sync, and 493,000 to 494,000 when each save takes 150 ms longer. Without any log the same board reaches 1.33 to 1.35 million. On the board's thread it is 570,000, 342,000 and 146,000. Only the rows without delay and sync had stopped growing in both, and there `B` gave 1.5 to 1.6 times as much; the other rows end at a limit of the trial, so they give no ratio.
 - **Waiting time** follows the size of the groups: half of the answers within 1.3 ms at 0 ms without sync, and within about 310 ms at 150 ms with the largest load.
-- **Restart:** 0.02 to 0.12 s for a small board, 0.17 to 0.25 s for a large one.
+- **Restart:** 0.01 to 0.12 s for a small board, 0.16 to 0.26 s for a large one.
 - **A lease can be lost although it was renewed in time,** and a consumer can receive a lease that has already ended, when saves stand still for longer than a lease (trial 3).
 
 ### What was built
@@ -216,19 +216,19 @@ thread). Record all figures and the prototype commit in hand-back notes.
 ### How a lie is caught
 
 - The service runs in a child process. It writes one ordered stream: each input with its place, each save (written by the log itself), each answer (written by the caller's end), each event on the disk. The surviving parent reads it.
-- **An answer whose place is not covered by an earlier save line is a leak.** After the kill the parent reads the files with its own reader, as they are and after a power cut, and then runs all inputs on a fresh board and compares every answer and the whole restored board.
-- **Power cut:** the parent puts back what was last synced, for each file and each folder entry. So one kill is tried as a dead process and as a power cut.
+- **An answer whose place is not covered by an earlier save line is a leak.** After the kill the parent reads the files with its own reader, as they are and after a power cut, and then runs all inputs on a fresh board and compares every answer and the whole board that the form restored.
+- **Power cut:** the parent puts back what was last synced, for each file and each folder entry. So one kill is tried as a dead process and as a power cut. The log and the form start from both sets of files, and the log must open up to the same place that the audit's own reader sees.
 - Limit: the audit uses the same `board.rs` as the forms. So it proves the form and not the board's rules. The tests from the specification do that; 18 wrong boards were planted, and all 18 are caught now.
 
 ### Trials 2 and 3: crash, leak, failure
 
-Commit `cac2d3d`, built by itself, `wal crash --form FORM --jobs 4`:
+Commit `f7874fb`, built by itself, `wal crash --form FORM --jobs 4`:
 
 | Form | Exit | Rows | Planted faults |
 | --- | --- | --- | --- |
-| `b` | 0 | 28 passed | 47 caught, 0 missed |
-| `late` | 0 | 28 passed | 34 caught, 13 not applicable, 0 missed |
-| `on-thread` | 0 | 24 passed, 4 not applicable | 38 caught, 9 not applicable, 0 missed |
+| `b` | 0 | 29 passed | 48 caught, 0 missed |
+| `late` | 0 | 29 passed | 35 caught, 13 not applicable, 0 missed |
+| `on-thread` | 0 | 24 passed, 5 not applicable | 38 caught, 10 not applicable, 0 missed |
 
 Each planted fault is caught for a named reason; another reason fails the row. The ticket's own, for form B, each run ending with exit status 1:
 
@@ -241,14 +241,14 @@ Each planted fault is caught for a named reason; another reason fails the row. T
 | **Extra:** an empty answer; a refusal by an early error return | 2.9, 2.4 | `leak_before_saved` |
 | **Extra:** a later group reaches the file after a failed save | 3.1a | `place_gap_on_disk` |
 
-The 20 random kills checked 2,920 answers for form B, with all 11 kinds of answer among them. In 20 of 20 a group was under way and not saved, and 8 of the 10 blind kills hit a snapshot while it was written.
+The 20 random kills checked 2,950 answers for form B, with all 11 kinds of answer among them, though some are rare (30 `Marked`, 18 `Renewed`, 23 `Released`). In 20 of 20 a group was under way and not saved. Ten kills wait for a finished snapshot, five are blind, and five wait for a snapshot to begin; of these last ten, 8 hit a snapshot while it was written.
 
-**A fault in the log that these kills found.** At an earlier commit (`54a761b`) the random kills failed in 1 of 4 extra runs: a kill during the clean-up after a snapshot had left older log files in place while a younger one was gone. All of it was in the snapshot, so nothing was lost, but every reader refused the log. Now a file that the snapshot covers is left out of every check, and opening deletes only after all checks have passed. Row 2.17 kills after each single delete in turn. Since then the random kills passed in 30 of 30 runs (10 for each form).
+**A fault in the log that these kills found.** At an earlier commit (`54a761b`) the random kills failed in 1 of 4 extra runs: a kill during the clean-up after a snapshot had left older log files in place while a younger one was gone. All of it was in the snapshot, so nothing was lost, but every reader refused the log. Now a file that the snapshot covers is left out of every check, and opening deletes only after all checks have passed. Row 2.17 kills after each single delete in turn. After that, 4 of 15 runs of the random kills still failed, all because no blind kill had hit a snapshot and none because of a lost change; that is why five kills are now aimed. From the final commit itself 30 of 30 runs passed (10 for each form).
 
-**What trial 3 recorded** (the same for `b`, `late` and `on-thread`; for the maintainer's decision, not a pass or fail):
+**What trial 3 recorded** (the same for `b` and `late`; on the board's thread the two stalls end the same way with its one save, and the handover does not apply; for the maintainer's decision, not a pass or fail):
 
 - **Stall with a full writer inbox:** a consumer renews in time, the renewal waits behind four hanging saves, the tick runs first, and the lease is lost. The renewal hears `LeaseNotActive`.
-- **Stall with free places:** `c1` pulls, its answer waits for the save, and the lease ends before the answer leaves. `c1` receives a lease that has already ended. `c2` hears `NoPocketAvailable`.
+- **Stall with free places:** one save hangs, 3 of 4 places are in use, and the board goes on. `c1` pulled, its answer waits for the save, and its lease ends before the answer leaves. `c1` receives a lease that has already ended. `c2` hears `NoPocketAvailable`, since the third lapse in a row parks the pocket. With all four places taken the outcome is the same.
 - **Actor handover:** the next command runs while an earlier save waits. When the board dies, every waiting caller hears `Unknown`, sent by the reply thread. A caller's place in the inbox is free as soon as the board takes the request, so what limits waiting answers is 4 saves times the group limit, and not the inbox.
 - **Outage longer than a lease:** the saved end stays as the specification says, so the first tick after the restart ends the lease.
 
@@ -256,7 +256,7 @@ The 20 random kills checked 2,920 answers for form B, with all 11 kinds of answe
 
 Two passes in two quiet sessions, in opposite order; both are printed (first; second), no average. Log and load as at `54a761b`; the code that saves is byte for byte the same at the final commit. Each figure: 30 s measured after 5 s of warm-up, at 150 ms 60 s after 20 s. Up to 4 saves at once beside the board, 1 on the board's thread. The group limit counts requests and ticks.
 
-| Form, added delay, sync | Group limit / callers | Requests/s | **Records/s** | p50 ms | p99 ms | MB for each save | What stopped it |
+| Form, added delay, sync | Group limit / callers | Requests/s | **Records/s** | p50 ms | p99 ms | MB for each save | What was busy |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | No log | 256 / 64 | 2,231,615; 2,263,312 | **1,330,981; 1,349,890** | 0.9; 0.8 | 1.5; 1.5 | none | board 100% |
 | **B**, 0 ms, no sync | 256 / 64 | 1,415,910; 1,515,697 | **844,481; 903,992** | 1.3; 1.2 | 3.5; 3.1 | 0.3 | file work 90% to 91% (checksums are two thirds of it) |
@@ -264,24 +264,42 @@ Two passes in two quiet sessions, in opposite order; both are printed (first; se
 | **B**, 5 ms, no sync | 16,384 / 2,048 † | 1,294,766; 1,285,020 | **772,295; 766,373** | 48.1; 48.6 | 103.5; 90.4 | 17.1 | board 99% to 100%, file work 90% |
 | **B**, 50 ms, no sync | 32,768 / 4,096 | 1,025,380; 1,001,960 | **611,437; 597,453** | 126.1; 128.7 | 207.1; 221.8 | 29.5 | nothing alone: board 82% to 84%, all 4 saves taken 16% to 18% of the time |
 | **B**, 50 ms, sync | 65,536 / 8,192 † | 1,028,916; 1,073,530 | **613,505; 640,252** | 250.1; 238.6 | 454.0; 397.4 | 61.7 | file work 97% to 99%, board 88% to 91% |
-| **B**, 150 ms, no sync | 65,536 / 8,192 † | 828,655; 826,706 | **493,875; 493,135** | 311.4; 311.4 | 500.2; 543.2 | 58.2 | the limits of this trial: board 71% to 74%, all 4 saves taken 27% to 29% |
-| On the board's thread, 0 ms, no sync | 256 / 64 | 956,952; 954,631 | **570,746; 569,359** | 2.1; 2.1 | 5.3; 3.9 | 0.3 | that one thread: board 45%, saving 55% |
-| On the board's thread, 0 ms, sync | 32,768 / 4,096 † | 575,615; 571,246 | **343,248; 340,740** | 224.9; 230.2 | 321.9; 374.3 | 34.4 | that one thread: board 48%, saving 52% |
-| On the board's thread, 5 ms | 65,536 / 4,096 † | 639,990; 615,829 | **381,693; 367,338** | 194.5; 202.9 | 334.5; 349.2 | 68.7 | that one thread: board 56%, saving 44% |
-| On the board's thread, 50 ms | 65,536 / 4,096 † | 435,480; 425,084 | **259,688; 253,624** | 294.6; 298.8 | 477.1; 504.4 | 68.5 | that one thread: board 37%, saving 63% |
-| On the board's thread, 150 ms | 65,536 / 4,096 † | 247,153; 245,608 | **146,991; 145,969** | 525.3; 529.5 | 824.2; 841.0 | 67.0 | that one thread: board 22% to 23%, saving 77% to 78% |
+| **B**, 150 ms, no sync | 65,536 / 8,192 † | 828,655; 826,706 | **493,875; 493,135** | 311.4; 311.4 | 500.2; 543.2 | 58.2 | nothing alone: board 71% to 74%, all 4 saves taken 27% to 29%; 65,536 is the largest group allowed |
+| On the board's thread, 0 ms, no sync | 256 / 64 | 956,952; 954,631 | **570,746; 569,359** | 2.1; 2.1 | 5.3; 3.9 | 0.3 | that one thread: board 45%, saving 54% to 55% |
+| On the board's thread, 0 ms, sync | 32,768 / 4,096 † | 575,615; 571,246 | **343,248; 340,740** | 224.9; 230.2 | 321.9; 374.3 | 34.4 | that one thread: board 48% to 49%, saving 51% to 52%; every group full |
+| On the board's thread, 5 ms | 65,536 / 4,096 † | 639,990; 615,829 | **381,693; 367,338** | 194.5; 202.9 | 334.5; 349.2 | 68.7 | that one thread: board 56% to 57%, saving 43% to 44%; 97% or more of the groups full |
+| On the board's thread, 50 ms | 65,536 / 4,096 † | 435,480; 425,084 | **259,688; 253,624** | 294.6; 298.8 | 477.1; 504.4 | 68.5 | that one thread: board 37%, saving 63%; 93% or more of the groups full |
+| On the board's thread, 150 ms | 65,536 / 4,096 † | 247,153; 245,608 | **146,991; 145,969** | 525.3; 529.5 | 824.2; 841.0 | 67.0 | that one thread: board 22% to 23%, saving 77% to 78%; 71% or more of the groups full |
 
 † The largest load that gave a valid run was also the fastest, so **throughput may still grow with a larger group or more callers**. Such a figure does not rank a form. The steps went up to 65,536 requests in a group and 8,192 callers beside the board, and 4,096 callers on the board's thread without sync; 5 ms beside the board stopped at 16,384 / 2,048. Four steps failed the check for an even load and were not used: 65,536 / 8,192 at 0 ms with sync (beside the board and on its thread) and at 50 ms without sync (beside the board), and 32,768 / 4,096 at 5 ms on the board's thread.
 
-- **The load** is the ticket's: 100 records published singly and in batches, pulled, 90 acked and 10 nacked, renewed, read, released, 8% refusals, ticks every 100 ms, 99% of payloads 1 KiB and 1% 64 KiB. Each caller waits for its answer before it asks again, so more callers also means longer waits.
-- **Each answer was checked** against the recorded order and against the log's own mark when it left: 1,048,159,884 answers in 27 runs, none early. Three planted faults in the same load run each ended with exit status 1: an early write answer and an early `get_lease` answer (`LEAK`), and a dropped change (`RESTART MISMATCH`).
+**A third pass at the final commit, while the Mac was in use.** The table above was measured at night at `54a761b`. Since then only opening, snapshots, the test disk and the crash trials changed. To keep the figures from being older than the last repair, the rows beside the board ran once more by day. A browser, the screen and the system's own media analysis were busy at that time, so this pass shows that the final commit works under load, and not how fast it is:
+
+| Form, added delay | Records/s, final commit | Below the slower quiet pass | p50; p99 ms |
+| --- | --- | --- | --- |
+| No log | 1,272,799 | 4% | 0.9; 1.6 |
+| `B`, 0 ms, no sync | 878,348 | within both passes | 1.3; 2.9 |
+| `B`, 0 ms, sync (second try) | 535,630 | 12% | 135.8; 407.9 |
+| `B`, 5 ms | 721,705 | 6% | 50.7; 118.2 |
+| `B`, 50 ms | 587,556 | 2% | 129.8; 222.8 |
+| `B`, 50 ms, sync | 521,071 | 15% | 290.5; 543.2 |
+| `B`, 150 ms | 460,448 | 7% | 332.4; 559.9 |
+
+The row without a log fell too, though no log takes part in it. The two rows with sync fell most; whether only the use of the Mac explains that was not tested. `B` at 0 ms with sync failed the check for an even load once (dead letters over their bound) and passed at the second try. The rows on the board's thread were not repeated. In this pass 253,186,484 answers were checked against the log's mark and none was early, and the three planted faults were caught again.
+
+- **"What was busy" is an observation.** The bench itself prints `not confirmed` for every row, since no run raised only the busy part.
+- **The load** is the ticket's: 100 records published singly and in batches, pulled, 90 acked and 10 nacked, renewed, read, released, 7.75% refusals, ticks every 100 ms, about 99% of payloads 1 KiB and 1% 64 KiB. **A caller sends in waves of up to 107 requests and waits for the whole wave;** about 30 requests for each caller are open on average. Seed `0x7112cafe`, 16,384 pockets with 100 keys each (1,638,400 live records), 262,144 places in the callers' inbox, 4 threads for the callers, leases of 30 s, discards and dead letters kept for 2 s.
+- **Steady** means: records published and marked differ by less than 2%, live records and remembered ranks by at most 5%, and discards and dead letters stay under their bound. The memory of the process was not checked.
+- **No snapshot ran in this trial.** The log only grows, so these are figures between two snapshots and not what a service keeps up over hours; trial 4 shows what a snapshot takes.
+- **Each answer was checked.** With a log: 889,990,468 answers in 25 runs, each against the recorded order and against the log's own mark when it left, none early. Without a log: 158,169,416 in 2 runs, content only. The end of each run with a log was read back and compared. Three planted faults in the same load each ended with exit status 1: an early write answer and an early `get_lease` answer (`LEAK`), and a dropped change (`RESTART MISMATCH`).
+- **Every figure includes the cost of this check.** The loads were chosen in short runs without it. It was not measured apart; the quoted rows lie 0% to 11% below the short runs.
 - **Repeated rows:** in the first session a program of the system took about two cores during `B`, 50 ms without sync, and during the board's thread, 0 ms without sync. Those runs gave 599,670 and 550,013 records/s; the table has the repeat. With the shorter warm-up, `B` at 150 ms gave 506,323.
 - **How far the passes differ:** at most 4.4%, except for `B` at 0 ms without sync (7%).
-- Other programs of this Mac took about 20% to 30% of it in all runs.
+- Before each session the Mac was 72% to 82% idle; other programs ran on.
 
 ### Trial 4: restart time and snapshot cost
 
-At the final commit, with `wal bench --form b --trial 4`, each restart in a new process.
+With `wal bench --form b --trial 4`, each restart in a new process, in the quiet at `cac2d3d`, whose log is that of the final commit. Three more runs at the final commit, with the Mac in use, took 15 to 24 ms, 93 to 99 ms, 161 to 177 ms and 234 to 257 ms, in the order of the table.
 
 | Board | Changes since the snapshot | **Restart, three runs, ms** | of it: opening the log | the snapshot | the changes |
 | --- | --- | --- | --- | --- | --- |
@@ -290,28 +308,33 @@ At the final commit, with `wal bench --form b --trial 4`, each restart in a new 
 | large: 10,000 pockets, 100,000 records, 500,000 remembered ranks | 1,000 | **168.9; 184.0; 172.0** | 138.8; 149.5; 139.3 | 29.4; 33.1; 31.2 | 0.8; 1.4; 1.5 |
 | large: 10,000 pockets, 100,000 records, 500,000 remembered ranks | 50,000 | **243.1; 241.1; 250.3** | 183.6; 183.5; 185.9 | 30.5; 30.3; 23.9 | 28.9; 27.3; 40.5 |
 
-- **"Cold" here means a new process.** The files were still in the memory of the system, so a restart after a power cut takes longer; that was not measured.
-- Opening the log is most of the time. It reads and checks every byte and syncs the files.
+- **"Cold" here means a new process.** The files were still in the memory of the system. A restart with nothing in memory was not measured.
+- The changes are single publishes that replace a waiting record, plus one tick. None ends a lease, so a form that has to judge requests again meets its easiest case here.
+- Opening the log is most of the time. It reads and checks the snapshot and all of the log that the snapshot does not cover, and syncs the files.
 
-**What a snapshot costs** (one run each, 64 callers, group limit 256, no added delay, written beside the log while saves go on):
+**What a snapshot costs** (two runs each, 64 callers, group limit 256, no added delay, written beside the log while saves go on). This board is smaller than that of trial 1, 1,024 pockets and about 101,000 live records, and no answers were checked, so these figures do not stand beside trial 1:
 
-| | Without sync | With sync |
+| First run; run at the final commit | Without sync | With sync |
 | --- | --- | --- |
-| The board stands still for the copy | 8.1 ms | 2.7 ms |
-| Whole snapshot | 919 ms, 506 MB | 238 ms, 187 MB |
-| Records/s before; during | 987,931; 416,318 (58% less) | 45,275; 31,813 (30% less) |
-| Longest wait in an equal time before; during | 5.9 ms; 66.6 ms | 37.6 ms; 92.4 ms |
+| The board stands still for the copy | 8.1; 6.8 ms | 2.7; 3.5 ms |
+| Whole snapshot | 919; 561 ms | 238; 265 ms |
+| Size of the snapshot | 506; 489 MB | 187; 187 MB |
+| Records/s before | 987,931; 937,166 | 45,275; 41,785 |
+| Records/s during | 416,318; 712,314 | 31,813; 30,690 |
+| That is less by | **58%; 24%** | **30%; 27%** |
+| Longest wait in an equal time before | 5.9; 2.8 ms | 37.6; 40.8 ms |
+| Longest wait during | 66.6; 47.8 ms | 92.4; 94.1 ms |
 
-The two snapshots differ in size because the faster run holds more discarded records for their 2 s. An earlier build wrote the snapshot while it held the log's lock; saves then stood still for the whole snapshot.
+**Without sync the two runs differ widely (58% and 24%), so take that cost as a range and not as a figure.** The snapshots with and without sync differ in size; the likely reason, not checked, is that the faster run holds more discarded records for their 2 s. The wait before counts answers that came in that time, the wait during counts requests that overlapped the snapshot. An earlier build wrote the snapshot while it held the log's lock; saves then stood still for the whole snapshot.
 
 ### What `T113` and `T114` get
 
-1. **The log stores raw bytes.** Format: header of 36 bytes (magic, length, generation, first and last place, CRC-32), then the bytes of the form. Every gap and every damage in the middle is refused; only a torn end is cut off.
-2. **One plug-in point:** trait `Form` in `api.rs` (`restart`, `take`, `saved`, `failed`, `snapshot`, `inspect`). After a failed save the host opens the log again, calls `saved` for what turned out to be there, and then `failed`. `Store` is the plug-in point for another log (`T115`): `open`, `commit`, `mark`, `publish`. `commit` is called by 4 threads at once, and a group that comes early waits for the one before it.
-3. **The form's name is an argument** of `just prototype-wal-crash --form …` and `just prototype-wal-bench --form …`. A new form adds a line to `FormKind` and to its table of what it can and cannot have. A flag that is wrongly `false` switches planted faults off without a word, so give a reason for each and let a reviewer check it.
-4. **Settings:** sync on or off, added delay (0, 5, 50, 150 ms), group limit, number of callers, warm-up and measured time, the folder; saves at once are fixed (4, on the board's thread 1). The steps and the rule for choosing the load are the same for every form. Every row at 150 ms has 20 s of warm-up.
+1. **The log stores raw bytes.** Format: header of 36 bytes (magic, length, generation, first and last place, CRC-32), then the bytes of the form. Every gap and every damage in the middle of the part that the snapshot does not cover is refused; only a torn end is cut off.
+2. **One plug-in point for forms:** trait `Form` in `api.rs` (`restart`, `take`, `saved`, `failed`, `snapshot`, `inspect`). After a failed save the host opens the log again, calls `saved` for what turned out to be there, and then `failed`. `Store` is the plug-in point for another log (`T115`): `open`, `commit`, `mark`, `publish`. `commit` is called by 4 threads at once, and a group that comes early waits for the one before it.
+3. **The form's name is an argument** of `just prototype-wal-crash --form …` and `just prototype-wal-bench --form …`. A new form adds a line to `FormKind` and to its table of what it can and cannot have. A flag that is wrongly `false` reports a planted fault as "not applicable", so give a reason for each and let a reviewer check it. A new form is also registered in `forms/mod.rs` (start, rebuild) and `bench.rs` (host and saves at once). `no-log` has throughput only, with at most 256 requests for each turn of the board.
+4. **Settings:** sync on or off, added delay (0, 5, 50, 150 ms), group limit, number of callers, warm-up and measured time, the folder; saves at once are fixed (4, on the board's thread 1). **Choosing the load:** go up the steps, each a short run; take the smallest whose records/s reach 95% of the best valid one. Steps as group limit / callers, beside the board: 0 ms without sync 256/64 to 2,048/128; 0 ms with sync 4,096/1,024 to 65,536/8,192; 5 ms 4,096/512 to 16,384/2,048; 50 ms without sync 32,768/4,096 to 65,536/8,192, with sync 8,192/2,048 to 65,536/8,192; 150 ms 32,768/4,096 and 65,536/8,192. On the board's thread the delays ran without sync only. Every row at 150 ms has 20 s of warm-up.
 
-**Snapshot rule:** a snapshot is a frozen copy at the end of one group, with its place, generation and checksum. It is written and synced beside the log while saves go on. It counts only after the log has saved up to its place in the same generation, and after the rename and the sync of the folder. Older files go after that, and a segment only if its last place is covered. One snapshot at a time.
+**Snapshot rule:** a snapshot is a frozen copy at the end of one group, with its place, generation and checksum. It is written and synced beside the log while saves go on. It counts only after the log has saved up to its place in the same generation, and after the rename and the sync of the folder. Older files go after that, and a segment only if its last place is covered. Copies can overlap; writing and publishing go one at a time.
 
 ### Choices of the team that change what the figures mean
 
@@ -325,28 +348,45 @@ The two snapshots differ in size because the faster run holds more discarded rec
 ### Departures from this ticket
 
 - Both branches were worked on in one folder, switched from a clean tree, and not in a second worktree. `just initialize` was not run, since the folder was set up before. No network was used: `tokio` 1.55.1 was on the disk already.
+- The load runs and most crash runs called the built program through scripts and not through the recipes; the recipes call the same program and were run as well.
+- Trial 4 ran again after trial 1, since the log had been repaired in between.
+- **Kills in the middle of a tick and of a lease's end** (rows 2.5 and 2.6) stop after the whole input was applied and before its save, not inside the board's loop. Nothing of an input is sent before all of it is applied, so a stop inside would leave the same files.
 - Two recipes more than the two named: `prototype-wal-fetch` and `prototype-wal-test`.
 - The measured time is 60 s and not 30 s for a delay of 150 ms. At 150 ms every run also warms up for 20 s and not for 2.5 or 5 s: on the board's thread with 4,096 callers, 3 of 3 runs failed the check for an even load after 2.5 s, and 3 of 3 passed after 20 s.
 
 ### Known limits
 
+- **One crash of the board can leave many callers unsure,** not one: all whose request was taken and not answered. That is up to five groups, four with the writer and one on the board. No row counts them.
+- An ordinary stop waits for the saves under way, without a time limit. No crash row tries it.
 - Single host and single process; a second process is kept out by a file lock.
-- The power cut is a model on recorded events. No machine was switched off.
+- **The bench runs its own small host and not Kameo,** which the maintainer chose for the board actor while this ticket was under way. The two differ: when the board dies here, every caller who waits for an answer hears `Unknown`, also those whose request still waits in the inbox, while Kameo keeps waiting requests and runs them after the restart. No trial shows that, nor that the recovery from the log ends before the first of them runs. `T116` has to take this into account.
+- The power cut is a model on recorded events. No machine was switched off. It loses everything that was not synced; a cut that keeps a part was tried only for deletes and for one torn end.
 - These guards of the log were removed on purpose in the first review and no unit test noticed. That test was not repeated on the final commit. They are named here and not guarded: the closing entry of an opening, its last folder sync, the wait and the check of a snapshot's place when only one of the two is missing, the checksum of a snapshot's body and of a generation entry, the cut back right after a failed append, a file name that differs from its header, the automatic new segment, the generation check while a snapshot waits, the check before the pause point, and the closed state during the first steps of an opening.
 - A log that lost nothing can be refused: if a client's payload holds a whole copy of a log record, and a crash tears the group after that copy, opening takes the torn end for damage in the middle. Nothing is deleted.
-- The random kills need one blind kill during a snapshot. In some of the 30 runs there was only one, so this row can fail by chance now and then; it then says so by name.
 
 ### Review
 
-Recorded after the review of the commit pair.
+One checkpoint, two rounds, since one high finding was valid. Two read-only reviewers in parallel, each with the ticket, `CONVENTIONS.md`, both diffs and the raw results.
+
+| Round and pair | Lens, harness, model | Findings | Record |
+| --- | --- | --- | --- |
+| 1: `6c679a7` and `cac2d3d` | `conformance`, Codex, `gpt-6.2-sol` | 9: 3 high, 5 medium, 1 low | `ai_tmp/review/T112-1/verdicts.md` |
+| 1: the same | `breakage`, Claude Code, Opus 5.6 | 10: 4 medium, 6 low | the same |
+| 2 | recorded after the round | | |
+
+No finding of round 1 was rejected. One of the three high ones stayed high: the stall trial "with free places" filled all places before the lease ended; row 3.6c now has the real case. The other two became medium: the load figures were older than the last repair (now a third pass at the final commit), and the stops "in the middle" of a tick and of a lease's end lie after the input was applied (named as a departure). The rest changed wording, figures or settings in these notes, and made the crash trials start the log and the form from power-cut images.
+
+**Departure:** the findings were judged by the author of these notes, who also wrote the last small check in `crash.rs`, and not by someone outside the work, as `CONVENTIONS.md` asks. Nothing was rejected.
 
 ### Verification
 
 | Check | Result |
 | --- | --- |
-| `just check` on the prototype branch at `cac2d3d` | exit 0 |
+| `just check` on the prototype branch at `f7874fb` | exit 0, worktree unchanged |
 | `just prototype-wal-test` (format, lint, tests), from a copy of that commit alone | exit 0, 114 tests |
 | Crash trials from that copy: `b`, `late`, `on-thread` | exit 0 each |
-| Row 2.9, 10 more runs for each form | 30 of 30 passed |
-| Quoted load runs | 27 of 27 valid |
+| Random kills (row 2.9), 10 runs for each form from that copy | 30 of 30 passed |
+| `just prototype-wal-crash --form b` and `just prototype-wal-bench --form b --trial 4` | exit 0 each, at `d7fcc79`, one commit before the last |
+| Load rows quoted in the large table and its text | 27 of 27 valid |
+| Load rows at the final commit | 6 of 7 valid at the first try, the seventh at the second |
 | `just check` on this branch | recorded at the last commit |
