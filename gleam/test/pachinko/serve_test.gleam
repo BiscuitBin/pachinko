@@ -458,6 +458,8 @@ pub fn a_request_that_takes_too_long_is_cut_test() -> Nil {
   assert cut("300", "error") == ""
   let log = cut("0", "debug")
   assert string.contains(log, warning)
+  // This request never had an answer, and has a line all the same.
+  assert string.contains(log, " debug: PUT /records/p/k: begins\n")
   assert string.contains(log, " debug: PUT /records/p/k: cut\n")
 }
 
@@ -805,6 +807,25 @@ pub fn a_reply_that_arrived_is_not_called_cut_test() -> Nil {
   close(socket)
 }
 
+/// The request waits in the inbox of its connection, which is held still. So the
+/// connection looks idle, and is not.
+pub fn a_request_that_just_arrived_is_not_cut_test() -> Nil {
+  let running =
+    start_here(flags: ["--shutdown-grace-ms", "10000"], change: unchanged)
+  let socket = connect(running.port)
+  assert get(socket, "/healthz").0 == 200
+  let go_on = hold_connection(socket)
+  send(socket, "GET /healthz HTTP/1.1\r\nhost: localhost\r\n\r\n")
+  wait_for_inbox(go_on)
+  running.signal()
+  wait_until_false(fn() { can_connect(running.port) })
+  // Long enough for the service to look at its connections.
+  process.sleep(100)
+  let_connection_go_on(go_on)
+  assert receive_reply(socket).0 == 200
+  assert end_of(running) == Stopped(status: 0)
+}
+
 /// Pulls 10 records with the payload that it returns, and reads only the first line.
 fn begin_large_reply(port: Int) -> #(Socket, String) {
   let payload = string.repeat("AAAA", times: 349_000)
@@ -1023,6 +1044,21 @@ fn vm_is_alive(process_id: Int) -> Bool
 
 @external(erlang, "pachinko_serve_test_ffi", "wait")
 fn wait(program: Program, within_ms within_ms: Int) -> Ended
+
+/// Stops the process that serves this connection, and returns it.
+@external(erlang, "pachinko_serve_test_ffi", "hold_connection")
+fn hold_connection(socket: Socket) -> process.Pid
+
+@external(erlang, "pachinko_serve_test_ffi", "wait_for_inbox")
+fn wait_for_inbox(connection: process.Pid) -> Nil
+
+@external(erlang, "erlang", "resume_process")
+fn resume(connection: process.Pid) -> Bool
+
+fn let_connection_go_on(connection: process.Pid) -> Nil {
+  let _true = resume(connection)
+  Nil
+}
 
 @external(erlang, "pachinko_serve_test_ffi", "can_connect")
 fn can_connect(port: Int) -> Bool

@@ -63,7 +63,7 @@ the maintainer's.
 | `LeaseExpiryParksPocket` | `board_test.lease_expiry_parks_pocket_test`, `board_test.lease_expiry_parks_an_empty_pocket_test`, `Parking.test_a_parked_pocket_waits_for_a_publish_that_adds_or_raises` | |
 | `LeaseExpiryKeepsPlace` | `board_test.lease_expiry_keeps_place_test`, `Lapses.test_an_unsettled_record_comes_back_at_once_and_at_the_front` | |
 | `KeepShedVersions` | `board_test.every_drop_is_visible_test`, `board_test.a_dead_letter_keeps_its_consumer_and_trace_test` | |
-| `TickMovesTimeOn` | `board_test.tick_moves_time_on_test` | |
+| `TickMovesTimeOn` | `board_test.tick_moves_time_on_test`, `board_test.time_never_decreases_test` | |
 | `DiscardDecays` | `board_test.discard_decays_test` | |
 | `DeadLetterDecays` | `board_test.dead_letter_decays_test` | |
 

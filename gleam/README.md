@@ -126,6 +126,8 @@ and invariant.
 | Noticing that a client has gone after it sent another request on the same connection. Its waiting pull may then still take a lease, which ends after `--lease-ttl-ms` | A known limit of `cowboy`. A client that only leaves is noticed (O17) |
 | A client that closes only its sending half and still waits for the answer | It counts as gone, and its waiting pull is left out |
 | A request line of more than 8,000 bytes, as with a very long consumer id | It can get `414` without a body, which is a limit of `cowboy`. The HTTP API names no limit. The longest record names fit |
+| Waiting for a client that stops reading its reply | It is cut after 30 seconds. Its lease stays, and `GET /consumers/{consumer_id}/lease` shows it |
+| `--sweep-ms` and `--request-timeout-ms` above 49 days | They act like 49 days, the longest time of an Erlang timer |
 | A log without a reader. When standard error is closed, the service goes on, and logs nothing more | O70 |
 | The exit status when nobody reads the output at the end | After 5 seconds the service gives up writing, and ends with 255 and not with 0 or 1 (O73) |
 | Any system but macOS and Linux | The tests, those of the started program included, run on both: on macOS by hand, on Linux in CI |

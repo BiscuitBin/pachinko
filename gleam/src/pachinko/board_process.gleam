@@ -27,6 +27,8 @@ pub type Setup {
     save_last_lease_id: fn(Int) -> Nil,
     /// Runs before the one who sent the pull gets its answer.
     on_no_lease_id: fn(lease_id.SourceFailure) -> Nil,
+    /// Runs after each tick, when its change holds.
+    on_tick: fn(board.TickReport) -> Nil,
   )
 }
 
@@ -155,7 +157,11 @@ fn take_waiting_tick(state: State) -> State {
 }
 
 fn tick(state: State, done: Subject(Nil)) -> State {
-  let #(state, _answer) = apply(state, board.Tick)
+  let #(state, answer) = apply(state, board.Tick)
+  case answer {
+    board.Ticked(report:) -> state.setup.on_tick(report)
+    _ -> Nil
+  }
   process.send(done, Nil)
   state
 }
