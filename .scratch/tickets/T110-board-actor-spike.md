@@ -179,10 +179,37 @@ Build one stand-in three times without `axum` or `libpachinko`: tiny state plus 
 
 ## Done when
 
-- [ ] Trials 1 to 3 have results for each candidate (without and with additions), and every
+- [x] Trials 1 to 3 have results for each candidate (without and with additions), and every
       broken run was caught.
-- [ ] The report holds trial 4's four cells plus workers-equal-cores, trial 5's table, and the
+- [x] The report holds trial 4's four cells plus workers-equal-cores, trial 5's table, and the
       proposed decision 0019 text.
 - [ ] The maintainer's choice is recorded. Decision 0019 is unchanged.
 - [ ] The ticket branch changes only the report and this ticket, `just check` passes, and
       `git status --short` is empty.
+
+## Hand-back notes
+
+**Not done yet.** All trials have run and the report is written. The choices wait for the
+maintainer, so the status stays `todo` and trial 1 keeps its `[OPEN]` mark.
+
+| Waits for the maintainer | Where it stands |
+| --- | --- |
+| The candidate | Report, sections 1 and 2. Team proposal, not chosen: plain Tokio |
+| The board's own thread | Report, section 6. Team proposal, not chosen: keep it |
+| The full inbox | Report, sections 4 and 9. Team proposal, not chosen: wait for two thirds of the deadline |
+
+- **Outcome:** `.scratch/research/board-actor-spike/README.md`. Each candidate passes trials 1 to 3
+  with our additions, and each of the 24 faults was caught on each of them.
+- **Found on the way:** `ractor-supervisor` 0.2.0 does not compile with `ractor` 0.16.7, so the
+  spike has a supervisor of its own, as the ticket allows. `enqueue` and `try_enqueue` of Kameo
+  0.22.2 panic in the caller when the mailbox is full, closed or timed out.
+- **The code** is on the local branch `spike/t110-board-actor`, commit `f0de0e8`, not pushed.
+
+Where this ticket's text was not followed:
+
+| Asked | Done | Decided by |
+| --- | --- | --- |
+| Trial 1 runs the rule that the maintainer chose | No rule was chosen yet, so all four rules and kept places were run as team proposals | The team |
+| Nothing more | Extra runs: the race at the end of the wait, a workload under each rule, a lease id from before a restart, a middle load and calls from inside the service in trial 4 | The team |
+| Start after `T109` has merged, with its choice filled in | The work began on the branch of `T109`, which merged during it. The choice is still open | The team |
+| `cargo deny` with advisories | Not run: it needs the network | |
