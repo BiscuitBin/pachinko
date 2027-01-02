@@ -20,25 +20,41 @@ fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use pyo3::prelude::*;
+    use pyo3::types::IntoPyDict;
+    use pyo3::wrap_pymodule;
 
     #[test]
     fn version_matches_library_crate() {
         assert_eq!(super::version(), libpachinko::version());
     }
 
+    /// The coverage floor counts only what a Rust test runs. So this one runs the Python tests, on
+    /// the module of this build, and the bridge needs no second set of tests. The smoke test stays
+    /// out, because it asks for the installed package.
     #[test]
-    fn native_module_registers_version() {
+    fn the_python_tests_pass() {
         Python::attach(|py| {
-            let module = PyModule::new(py, "_native").expect("create test module");
-            super::native(&module).expect("register native module");
-            let ver: String = module
-                .getattr("version")
-                .expect("lookup version")
-                .call0()
-                .expect("call version")
-                .extract()
-                .expect("extract string");
-            assert_eq!(ver, libpachinko::version());
+            let native = wrap_pymodule!(super::native)(py);
+            let names = [("native", native)].into_py_dict(py).expect("a dict");
+            // Cargo runs a test in the folder of its package.
+            let code = c"
+import os
+import sys
+
+sys.dont_write_bytecode = True
+os.environ['HYPOTHESIS_STORAGE_DIRECTORY'] = '../../target/hypothesis'
+sys.path.insert(0, 'python')
+sys.modules['libpachinko._native'] = native
+
+import pytest
+
+result = pytest.main(['-q', '-p', 'no:cacheprovider', '--ignore=tests/test_smoke.py'])
+# Nothing else writes out the report, because this Python is never shut down.
+sys.stdout.flush()
+assert result == pytest.ExitCode.OK, result
+";
+            py.run(code, Some(&names), None)
+                .expect("every Python test passes");
         });
     }
 }

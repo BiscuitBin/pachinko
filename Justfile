@@ -220,10 +220,9 @@ test-doc-default:
     testing_is_off libpachinko libpachinko pachinko libpachinko-py
     testing_is_off record-queue record-queue record-queue-py pocket libpachinko-py
     testing_is_off pocket pocket libpachinko-py
-    cargo test --doc --package libpachinko --locked
-    cargo test --doc --package pachinko --locked
-    cargo test --doc --package record-queue --locked
-    cargo test --doc --package pocket --locked
+    for package in libpachinko pachinko record-queue pocket; do
+        cargo test --doc --package "$package" --locked
+    done
 
 # Optional baseline overrides discovery. Before any library release, compare this
 # branch with main's merge base; afterwards use the latest reachable library tag.
