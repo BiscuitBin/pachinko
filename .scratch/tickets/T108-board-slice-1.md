@@ -464,14 +464,14 @@ then `just check`.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `4a9fb37`, unless a line names another commit. The commits after it
+Quoted outputs are from commit `42548ce`, unless a line names another commit. The commits after it
 change only this ticket.
 
 - **Baseline:** `just check` at `f9ae408`, before any edit, was green: 77 Rust tests, and 242 and 115
   Python tests.
 - **Commits**, from `f9ae408`: `00ef0fb` (specifications, layer map, decision `0038`, spec gate),
-  `1d0cd3c` (Rust board, real clock, boundary rule), `82dabad` (Python), `f289bda` (handbook) and
-  `4a9fb37` (two gaps in the tests).
+  `1d0cd3c` (Rust board, real clock, boundary rule), `82dabad` (Python), `f289bda` (handbook),
+  `4a9fb37` (two gaps in the tests) and `42548ce` (the rebuild).
 
 ### Allowed by the maintainer on 2027-01-02, by question dialog
 
@@ -480,6 +480,30 @@ change only this ticket.
 - One sentence in decision `0012`, which is outside "Files touched". It said that module boundary rules
   "will return".
 - Three review rounds, in place of the one checkpoint that this ticket names.
+
+### Two builds
+
+The maintainer asked for a rebuild after the first complete build, as in `T106`. The code of the first
+build was deleted, and the second was written from empty files. It keeps the specifications, the public
+interface and the tests. The first build ends at `f326079`, and both are in this branch.
+
+| | First | Second |
+| --- | --- | --- |
+| An accepted publish | changes the board in one way if it makes the pocket, and in another if not | ends in one step, for both |
+| Judging a record name | a function for each key, one for a segment and one for the length | one function judges the segments of both keys |
+| Modules of `libpachinko` | seven | five: what a publisher gives and gets back is one module |
+| `FakeClock` in Python | a Python class around a native one. Both halves turned milliseconds into Python times | the native class. Times cross as `datetime` and `timedelta`, and only the bridge converts them |
+| The five settings in Python | limits and lengths each checked in their own way | one pass over one table |
+| A `TypeError` for a key | names an argument of the bridge, `name` | names `pocket_key` or `record_key` |
+| Lines of code added, without tests and comments | 697 | 661 |
+
+Tests that changed for the second build, in `crates/libpachinko-py/tests`:
+
+- The object that is not a clock has a `now` of its own. It used a private attribute that is gone.
+- The signatures of `advance` and `set` are read from a clock, because Python calls `self`
+  positional-only for a native method. Both are also called by keyword once.
+- The text of a `TypeError` for a setting names the setting.
+- New: an object that only behaves like a `datetime` is no moment.
 
 ### Differences from this ticket
 
@@ -504,6 +528,8 @@ change only this ticket.
   through the crate root. It also covers `crates/libpachinko-py`, on purpose. `just metrics` compares
   the findings on the fixture with the tags in it, line by line.
 - **The `testing` seam** is two methods: `next_position` and `pocket_positions`.
+- **Limits of any size.** The Python half checks that a limit is at least 1. After that, one that does
+  not fit in 64 bits is too big, and the bridge takes the largest.
 - **Exceptions.** The bridge raises every refusal but `ConfigRefused`, which the Python half raises
   because it carries `broken_bounds`.
 
@@ -513,8 +539,10 @@ change only this ticket.
   up `lease_ttl` and `dead_letter_ttl`, or the two limits, would pass every test today.
 - A clock that panics during a publish that sheds a version loses that version. The specification calls
   such a clock a defect. No clock in this repository panics.
-- A `TypeError` for a key or a payload in `board.publish` names the parameter of the bridge, `name` or
-  `payload`, and not always the Python one.
+- A negative step of a `FakeClock` raises the `ValueError` of PyO3, whose text speaks of a "Rust
+  Duration".
+- A subclass of `FakeClock` whose `__init__` takes arguments needs a `__new__` that takes them too, as
+  for any native class. The specification promises nothing about it.
 
 ### Obligations
 
@@ -554,8 +582,8 @@ The planner lists nothing for a guarantee or a black box. These have tests of th
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.27%, and 94.12% for the new bridge file |
-| `just test`, in it | 0 | "104 tests run: 104 passed, 0 skipped"; one of them runs the Python tests |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.25%, and 93.83% and 96.77% for the two new bridge files |
+| `just test`, in it | 0 | "103 tests run: 103 passed, 0 skipped"; one of them runs the Python tests |
 | `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "183 passed" (`libpachinko-py`) |
 | `just metrics`, in it | 0 | "metrics: each boundary rule fires on tests/fixtures/metrics-violation" |
 | `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
@@ -565,16 +593,12 @@ The planner lists nothing for a guarantee or a black box. These have tests of th
 
 **Faults were planted in scratch copies** to see the tests fail:
 
-- `just mutants --package libpachinko --package pachinko`, on the content of `1d0cd3c`: "58 mutants
-  tested in 48s: 43 caught, 15 unviable".
-- 12 faults by hand in `libpachinko`, on the content of `1d0cd3c`: 12 caught. A thirteenth, which
-  normalises a record key, is caught by the test that `4a9fb37` adds.
-- 12 faults by hand in the bridge, with the tests of `82dabad`: 12 caught. One was missed at first, and
-  a test row was added for it.
-- 29 faults by hand in the Python half: 27 caught. One of the other two mixes up two settings that
-  nothing reads yet (see "Limits"). The other changes only the `args` of a `ConfigRefused`, which the
-  specification does not promise. Four more passed at first, and have a test now.
-- `just metrics` with a prefix dropped, a prefix misspelt, the rule renamed, a second rule that nothing
+- `just mutants --package libpachinko --package pachinko`: "57 mutants tested in 50s: 44 caught, 13
+  unviable".
+- 12 faults by hand in `libpachinko` and 18 in the bridge: all caught.
+- 17 faults by hand in the Python half: 16 caught. The other one mixes up two settings that nothing
+  reads yet (see "Limits").
+- At `1d0cd3c`, `just metrics` with a prefix dropped, a prefix misspelt, the rule renamed, a second rule that nothing
   breaks, another finding in the fixture, and `clock.rs` using the board: exit 1 each time.
 - Without `--features testing`, `the_tests_of_the_inspection_seam_are_compiled` fails.
 
