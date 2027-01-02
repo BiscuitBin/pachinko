@@ -55,9 +55,10 @@ pub type NotReadyReason {
 
 // ------------------------------------------------------------- requests ---
 
-/// The header fields as they came, so that a second Content-Type shows.
+/// The header fields as pachinko/listener passes them on: names in lower case,
+/// and values that may be no UTF-8.
 pub type Headers =
-  List(#(String, String))
+  List(#(String, BitArray))
 
 /// One publish, with a valid name and a valid rank.
 pub type Publish {
@@ -222,14 +223,14 @@ fn read_body(
 
 /// Ruling O23: one header, `application/json`, and at most `charset=utf-8`.
 fn check_content_type(headers: Headers) -> Result(Nil, Refusal) {
-  let values =
-    list.filter(headers, fn(header) {
-      string.lowercase(header.0) == "content-type"
-    })
-  let parts = case values {
-    [#(_name, value)] ->
+  let value = case list.key_filter(headers, "content-type") {
+    [value] -> bit_array.to_string(value)
+    _ -> Error(Nil)
+  }
+  let parts = case value {
+    Ok(value) ->
       string.lowercase(value) |> string.split(on: ";") |> list.map(trim_blanks)
-    _ -> []
+    Error(Nil) -> []
   }
   case parts {
     ["application/json"]

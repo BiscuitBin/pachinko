@@ -17,7 +17,7 @@ import pachinko/wire.{
 
 // Requests and replies: docs/reference/http-api.md.
 
-const json = [#("content-type", "application/json")]
+const json = [#("content-type", <<"application/json">>)]
 
 const id_text = "019a5d3b-6c40-74c3-98c4-dc0c0c073800"
 
@@ -146,27 +146,29 @@ pub fn a_payload_may_be_as_large_as_its_limit_test() -> Nil {
 // ----------------------------------------------------------- content type ---
 
 pub fn a_json_content_type_is_accepted_test() -> Nil {
-  let accepted: List(Headers) = [
-    [#("content-type", "application/json")],
-    [#("Content-Type", "Application/JSON")],
-    [#("content-type", "application/json;charset=utf-8")],
-    [#("content-type", "application/json \t;\t Charset=UTF-8")],
-    [#("content-type", "application/json; charset=\"UTF-8\"")],
-    [#("accept", "text/plain"), #("content-type", "application/json")],
+  let accepted = [
+    "application/json", "Application/JSON", "application/json;charset=utf-8",
+    "application/json \t;\t Charset=UTF-8",
+    "application/json; charset=\"UTF-8\"",
   ]
-  assert list.filter(accepted, fn(headers) {
+  assert list.filter(accepted, fn(value) {
+      let headers = [
+        #("accept", <<"text/plain">>),
+        #("content-type", <<value:utf8>>),
+      ]
       answer(put_with(headers:)).0 != "accepted"
     })
     == []
 }
 
 pub fn any_other_content_type_is_refused_test() -> Nil {
-  let one = #("content-type", "application/json")
+  let one = #("content-type", <<"application/json">>)
   let refused: List(Headers) = [
     [],
-    [#("accept", "application/json")],
+    [#("accept", <<"application/json">>)],
     [one, one],
-    [one, #("Content-Type", "text/plain")],
+    [one, #("content-type", <<"text/plain">>)],
+    [#("content-type", <<"application/json", 0xff>>)],
     ..list.map(
       [
         "", "text/plain", "application/json5", "application/problem+json",
@@ -174,10 +176,12 @@ pub fn any_other_content_type_is_refused_test() -> Nil {
         "application/json; charset=latin1", "application/json; charset=",
         "application/json; charset = utf-8", "application/json; charset='utf-8'",
         "application/json; charset=utf-8; charset=utf-8",
-        "application/json; version=1", "application/json, application/json",
-        "application/json\u{a0}", "application/json\n",
+        "application/json; version=1",
+        // How cowboy joins two headers.
+        "application/json, application/json", "application/json\u{a0}",
+        "application/json\n",
       ],
-      fn(value) { [#("content-type", value)] },
+      fn(value) { [#("content-type", <<value:utf8>>)] },
     )
   ]
   assert list.filter(refused, fn(headers) {
@@ -185,6 +189,19 @@ pub fn any_other_content_type_is_refused_test() -> Nil {
     })
     == []
 }
+
+// The listener passes the bytes of a path on as a `String` that nobody checked.
+pub fn a_path_that_is_no_utf8_is_refused_test() -> Nil {
+  let slash_name = unchecked(<<"a/", 0xff>>)
+  assert answer(put(path: slash_name, body: good_body)).0 == "400 bad_request"
+  let id = unchecked(<<0xff>>)
+  assert answer(wire.decode_consumer_id(id)).0 == "400 bad_request"
+  assert answer(act(id:, body: "{\"consumer_id\":\"c\"}")).0
+    == "400 bad_request"
+}
+
+@external(erlang, "gleam_stdlib", "identity")
+fn unchecked(bytes: BitArray) -> String
 
 // ---------------------------------------------------------- POST /records ---
 

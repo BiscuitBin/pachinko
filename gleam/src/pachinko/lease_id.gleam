@@ -4,7 +4,6 @@
 import gleam/bit_array
 import gleam/bool
 import gleam/int
-import gleam/list
 import gleam/result
 import gleam/string
 
@@ -116,14 +115,25 @@ pub fn to_string(id: LeaseId) -> String {
 
 /// Reads the form that `to_string` prints, and no other.
 pub fn parse(text: String) -> Result(LeaseId, Nil) {
-  let groups = string.split(text, on: "-") |> list.map(bit_array.from_string)
-  let has_form =
-    list.map(groups, bit_array.byte_size) == [8, 4, 4, 4, 12]
-    && list.all(groups, lower_hex)
-  use <- bool.guard(when: !has_form, return: Error(Nil))
-  string.replace(in: text, each: "-", with: "")
-  |> int.base_parse(16)
-  |> result.map(LeaseId)
+  case <<text:utf8>> {
+    <<
+      a:bytes-size(8),
+      "-",
+      b:bytes-size(4),
+      "-",
+      c:bytes-size(4),
+      "-",
+      d:bytes-size(4),
+      "-",
+      e:bytes-size(12),
+    >> -> {
+      let digits = <<a:bits, b:bits, c:bits, d:bits, e:bits>>
+      use <- bool.guard(when: !lower_hex(digits), return: Error(Nil))
+      use digits <- result.try(bit_array.to_string(digits))
+      int.base_parse(digits, 16) |> result.map(LeaseId)
+    }
+    _ -> Error(Nil)
+  }
 }
 
 fn lower_hex(digits: BitArray) -> Bool {
