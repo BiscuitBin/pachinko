@@ -325,8 +325,10 @@ surface PyPocketCreation {
 
     @guarantee OneObjectPerPocket
         -- Pocket.create answers with the only Python object for its pocket.
-        -- copy.copy, copy.deepcopy and pickling a Pocket raise TypeError,
-        -- because a copy would be a second one. Chosen by the team.
+        -- It is the only way to make a Pocket: calling Pocket(...) raises
+        -- TypeError. copy.copy, copy.deepcopy and pickling a Pocket raise
+        -- TypeError too, because a copy would be a second one. Chosen by
+        -- the team.
 
     @guarantee ExceptionHierarchy
         -- Package exception tree (no built-in parents beyond Exception):
