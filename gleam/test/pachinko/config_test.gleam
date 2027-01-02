@@ -1,3 +1,4 @@
+import gleam/int
 import gleam/list
 import gleam/string
 import pachinko/config.{
@@ -143,7 +144,8 @@ pub fn a_body_must_have_room_for_the_largest_payload_test() -> Nil {
   let limits = fn(body: String) -> List(String) {
     ["--max-payload-bytes", payload, "--max-body-bytes", body]
   }
-  let _config = served(limits(enough))
+  let config = served(limits(enough))
+  assert int.to_string(config.max_body_bytes) == enough
   assert_usage(arguments: limits(too_few), naming: "--max-body-bytes")
 }
 
@@ -179,12 +181,50 @@ pub fn a_value_that_is_no_whole_number_is_refused_test() -> Nil {
 
 pub fn a_repeated_flag_takes_its_last_value_test() -> Nil {
   assert served(["--sweep-ms", "5", "--sweep-ms=6"]).sweep_ms == 6
-  // The earlier value does not count, so it may even be a bad one.
-  assert served(["--sweep-ms", "x", "--sweep-ms", "6"]).sweep_ms == 6
+  // Only the last value has to keep the bounds (O52).
+  assert served(["--sweep-ms", "0", "--sweep-ms", "6"]).sweep_ms == 6
+  assert served(["--lease-ttl-ms=-1", "--lease-ttl-ms=6"]).lease_ttl_ms == 6
   assert_usage(
-    arguments: ["--sweep-ms", "6", "--sweep-ms", "x"],
+    arguments: ["--sweep-ms", "6", "--sweep-ms", "0"],
     naming: "--sweep-ms",
   )
+}
+
+pub fn every_value_of_a_repeated_flag_must_parse_test() -> Nil {
+  // O52, for a bad value, an overflow and a missing value before a good one.
+  use bad <- list.each(["x", "9223372036854775808", "--bogus", ""])
+  assert_usage(
+    arguments: ["--sweep-ms=" <> bad, "--sweep-ms", "6"],
+    naming: "--sweep-ms",
+  )
+  assert_usage(
+    arguments: ["--sweep-ms", "6", "--sweep-ms=" <> bad],
+    naming: "--sweep-ms",
+  )
+}
+
+pub fn each_kind_of_flag_may_be_repeated_test() -> Nil {
+  let config =
+    served([
+      "--listen=1.2.3.4:1", "--log-level=debug", "--listen=[::1]:2",
+      "--log-level=warn",
+    ])
+  assert config.listen == Ipv6Address("::1", 2)
+  assert config.log_level == config.LogWarn
+  assert_usage(
+    arguments: ["--listen=x", "--listen=1.2.3.4:1"],
+    naming: "--listen",
+  )
+  assert_usage(
+    arguments: ["--log-level=x", "--log-level=warn"],
+    naming: "--log-level",
+  )
+}
+
+pub fn a_flag_number_has_ascii_digits_and_maybe_a_minus_test() -> Nil {
+  // O53.
+  assert served(["--sweep-ms", "007"]).sweep_ms == 7
+  assert served(["--lease-ttl-ms", "-0"]).lease_ttl_ms == 0
 }
 
 pub fn a_flag_needs_a_value_test() -> Nil {
@@ -238,6 +278,20 @@ pub fn help_is_no_failure_test() -> Nil {
   assert config.parse(arguments) == Ok(Help)
 }
 
+pub fn help_with_a_bad_argument_is_a_usage_error_test() -> Nil {
+  use arguments <- list.each([
+    ["--help", "extra"],
+    ["-h", "extra"],
+    ["serve", "--help", "extra"],
+    ["serve", "-h", "--sweep-ms", "extra"],
+    ["serve", "extra", "--help"],
+  ])
+  let assert Error(failure) = config.parse(arguments)
+  let message = config.failure_message(failure)
+  assert string.starts_with(message, "pachinko: usage: ")
+  assert string.contains(message, "extra")
+}
+
 pub fn the_usage_names_each_flag_test() -> Nil {
   let usage = config.usage()
   let flags = [
@@ -267,7 +321,12 @@ pub fn any_other_address_is_refused_test() -> Nil {
     "127.0.0.1:-1", "127.0.0.1:+1", "127.0.0.1:http", "127.0.0.1:80:80",
     "localhost:8080", "example.com:80", "127.1:80", "256.0.0.1:80",
     "1.2.3.4.5:80", "0177.0.0.1:80", "::1:8080", "[::1]", "[::1]:", "[::1:80",
-    "[::1]80", "[127.0.0.1]:80", "[fe80::1%en0]:80", "[:::]:80", "[]:80",
+    "[::1]80", "[127.0.0.1]:80", "[fe80::1%en0]:80",
+    // A combining mark must not hide the zone.
+    "[fe80::1%\u{301}]:80", "[fe80::1%]:80",
+    // Octets and groups have no sign.
+    "+1.2.3.4:0", "1.2.3.+4:0", "-0.0.0.0:0", "[::ffff:1.2.3.+4]:0", "[::+1]:0",
+    "[::-1]:0", "１.2.3.4:0", "1.2.3.4\u{301}:0", "[:::]:80", "[]:80",
     " 127.0.0.1:80", "é:80",
   ])
   assert_usage(arguments: ["--listen", address], naming: "--listen")

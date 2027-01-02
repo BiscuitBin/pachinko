@@ -44,6 +44,9 @@ pub fn a_pocket_key_breaks_its_rules_in_order_test() -> Nil {
     #("../a//b", DotSegment),
     #("a//..", EmptySegment),
     #("\n/..", ForbiddenCharacter),
+    #("a/..", DotSegment),
+    #("a/b/.", DotSegment),
+    #("...\n", ForbiddenCharacter),
   ]
   assert list.map(broken, fn(row) { check(pocket: row.0, record: "k") })
     == list.map(broken, fn(row) { Error(InvalidPocketKey(row.1)) })
@@ -129,6 +132,8 @@ pub fn a_path_splits_at_its_last_slash_before_decoding_test() -> Nil {
     #("a/k?rank=1", "a", "k"),
     #("a/k?next=b/c%2Fd%GG", "a", "k"),
     #("a/k?", "a", "k"),
+    // A client cuts a raw `#` off by itself. One that arrives is a character.
+    #("a#b/k#1", "a#b", "k#1"),
     // Decoded, and then refused by the rules for names.
     #("a/", "a", ""),
     #("/k", "", "k"),
@@ -197,6 +202,19 @@ pub fn a_consumer_id_with_a_bad_escape_is_refused_test() -> Nil {
 pub fn a_message_quotes_both_keys_apart_test() -> Nil {
   let name = RecordName(pocket_key: "a/b", record_key: "k")
   assert record_name.quote(name) == "pocket_key \"a/b\", record_key \"k\""
+}
+
+pub fn a_quote_in_a_key_ends_no_quoted_key_test() -> Nil {
+  // As in JSON: the key a"b\c reads "a\"b\\c".
+  assert record_name.quote_key("a\"b\\c") == "\"a\\\"b\\\\c\""
+  assert record_name.quote_key("\"\u{301}") == "\"\\\"\u{301}\""
+  // Without the backslashes, these two would read alike.
+  let one = RecordName(pocket_key: "a", record_key: "b\", record_key \"c")
+  let other = RecordName(pocket_key: "a\", record_key \"b", record_key: "c")
+  assert record_name.quote(one) != record_name.quote(other)
+  // The cut and the size are those of the key as sent.
+  assert record_name.quote_key(string.repeat("\"", 1025))
+    == "\"" <> string.repeat("\\\"", 1024) <> "\" (1025 bytes)"
 }
 
 pub fn a_long_key_is_cut_at_a_character_test() -> Nil {

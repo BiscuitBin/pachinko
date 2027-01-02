@@ -95,7 +95,9 @@ pub type Row {
 
 // --- Answers ----------------------------------------------------------------
 
-/// An answer leaves out what the caller put into the command.
+/// The specification's answers also repeat the command. Here the caller still has
+/// it, so an answer repeats only the id of a released lease (decision 0025), and
+/// the name of a refused record.
 pub type Answer {
   Published(outcome: PublishOutcome)
   /// One outcome for each row, in the order of the rows.

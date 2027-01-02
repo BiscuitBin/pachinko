@@ -440,6 +440,8 @@ pub fn only_an_accepted_version_revives_a_parked_pocket_test() -> Nil {
   assert next_position(board) == 8
 }
 
+/// `RefusePublishRankOutOfRange`, `RefusePublishInvalidRecordName` and
+/// `RefusePublishEqualRank`, in that order.
 pub fn publish_refusals_in_order_test() -> Nil {
   let board = two_pockets(standard)
   use #(pocket_key, record_key, rank, refusal) <- list.each([
@@ -556,8 +558,7 @@ fn six_held() -> Board {
 
 /// Every version leaves as acked, as a discard or as a dead letter, and the
 /// entries are created in the order of the held records, however the lease ends
-/// (`KeepShedVersions`, `HeldRecordsOldestFirst`, `MarksStandHoweverLeaseEnds`,
-/// `NothingLostWhileHeld`).
+/// (`KeepShedVersions`, `HeldRecordsOldestFirst`).
 pub fn every_drop_is_visible_test() -> Nil {
   let released = six_held() |> release(1130, "one")
   let lapsed = six_held() |> tick(1130)
@@ -803,6 +804,59 @@ pub fn held_records_oldest_first_test() -> Nil {
     == ["b", "c", "a"]
 }
 
+pub fn marks_stand_however_lease_ends_test() -> Nil {
+  let board =
+    leased(standard)
+    |> settle(1010, Ack, "one", "a")
+    |> settle(1010, Nack, "one", "b")
+  let released = board |> release(1110, "one")
+  let lapsed = tick(board, 1110)
+  use board <- list.each([released, lapsed])
+  // The acked version is consumed, and the nacked one is a dead letter.
+  assert discards(board) == []
+  assert dead_letters(board)
+    == [dead_letter(key: "b", rank: 1, nacked_at: 1010, ended_at: 1110)]
+  let board =
+    board |> after(1110, Pull("two", 9)) |> after(1110, Pull("one", 9))
+  let held =
+    list.filter_map(["one", "two"], fn(consumer) {
+      board.lease_view(board:, consumer:)
+      |> option.map(fn(view) { #(view.pocket_key, view.held_records) })
+      |> option.to_result(Nil)
+    })
+  assert list.key_find(held, "p") == Ok([handed_out(#("c", 1, Unsettled))])
+}
+
+/// Whatever the mark of the held version, the highest rank that arrived is queued
+/// at the end, and the one that it superseded is a discard at once.
+pub fn nothing_lost_while_held_test() -> Nil {
+  let unsettled = leased(standard)
+  use board <- list.each([
+    unsettled,
+    unsettled |> settle(1000, Ack, "one", "a"),
+    unsettled |> settle(1000, Nack, "one", "a"),
+  ])
+  let board = board |> publish(1000, [#("p", "a", 2), #("p", "a", 3)])
+  let deferred = discard(key: "a", rank: 2, reason: ShedSuperseded, at: 1000)
+  assert discards(board) == [deferred]
+  let board = tick(board, 1100)
+  let #(_, records) = board |> pulled(1100, "one", 9)
+  assert list.contains(records, "a3")
+}
+
+/// The owner of the board reads the last id from the board and not from the
+/// answer: a pull inside an older lease names an older id.
+pub fn an_answer_may_name_an_older_lease_test() -> Nil {
+  let board = leased(standard)
+  let older = lease_of(board, "one")
+  let board = board |> after(1000, Pull("two", 1))
+  let newer = lease_of(board, "two")
+  let #(board, answer) = board |> apply(1000, Pull("one", 1))
+  let assert Batch(lease_id:, ..) = answer
+  assert lease_id == older
+  assert board.last_lease_id(board) == lease_id.to_int(newer)
+}
+
 pub fn lease_view_test() -> Nil {
   let board = leased(standard)
   let view = fn(board) { board.lease_view(board:, consumer: "one") }
@@ -818,6 +872,8 @@ pub fn lease_view_test() -> Nil {
 
 // --- Consuming: ack, nack, renew and release --------------------------------
 
+/// `AckMarksRecord` and `NackMarksRecord`, and then `RefuseAckMarkConflict` and
+/// `RefuseNackMarkConflict`.
 pub fn ack_and_nack_mark_a_record_test() -> Nil {
   use #(command, other, mark) <- list.each([
     #(Ack, Nack, Acked),
@@ -844,6 +900,10 @@ pub fn ack_and_nack_mark_a_record_test() -> Nil {
   )
 }
 
+/// For an ack: `RefuseAckLeaseNotActive`, `RefuseAckLeaseNotYours`,
+/// `RefuseAckWrongPocket`, `RefuseAckNotHeld` and `RefuseAckMarkConflict`, in that
+/// order. For a nack: `RefuseNackLeaseNotActive`, `RefuseNackLeaseNotYours`,
+/// `RefuseNackWrongPocket`, `RefuseNackNotHeld` and `RefuseNackMarkConflict`.
 pub fn ack_and_nack_refusals_in_order_test() -> Nil {
   let marked = leased(standard) |> after(1000, Pull("two", 1))
   let one = lease_of(marked, "one")
@@ -880,6 +940,8 @@ pub fn renew_test() -> Nil {
   assert latest(board) == Some(1040)
 }
 
+/// `RefuseRenewLeaseNotActive` and `RefuseReleaseLeaseNotActive`, and then
+/// `RefuseRenewLeaseNotYours` and `RefuseReleaseLeaseNotYours`.
 pub fn renew_and_release_refusals_in_order_test() -> Nil {
   let board = leased(standard)
   let id = lease_of(board, "one")
@@ -1140,6 +1202,20 @@ pub fn tick_applies_in_order_test() -> Nil {
     == Ticked(TickReport([lease_b, lease_c, lease_a], 0, 0))
 }
 
+pub fn tick_reports_leases_and_counts_test() -> Nil {
+  // Three discards and one dead letter, which comes from the lapse of "one".
+  let board =
+    leased(Config(..standard, dead_letter_ttl_ms: 0))
+    |> after(1000, Pull("two", 1))
+    |> settle(1000, Nack, "one", "a")
+    |> publish(1000, [#("p", "c", 0), #("p", "c", 2), #("p", "c", 3)])
+  let lapsed = [lease_of(board, "one"), lease_of(board, "two")]
+  let #(board, report) = board |> apply(1500, Tick)
+  assert report == Ticked(TickReport(lapsed:, discards: 3, dead_letters: 1))
+  // And then there is nothing more to report.
+  assert board |> answer(1500, Tick) == Ticked(TickReport([], 0, 0))
+}
+
 /// The shed entries of an earlier lapse are created before those of a later one.
 pub fn lapses_shed_in_their_order_test() -> Nil {
   let board =
@@ -1204,6 +1280,24 @@ pub fn an_ordered_index_follows_numbers_and_then_bytes_test() -> Nil {
 }
 
 // --- The boundary with the pockets ------------------------------------------
+
+/// The index has the queued pockets and no other, through each way in and out.
+pub fn index_matches_positions_test() -> Nil {
+  let board = two_pockets(Config(..standard, max_consecutive_expiries: 2))
+  assert queue(board) == [#(0, "p"), #(4, "q")]
+  let claimed = board |> after(1000, Pull("one", 2))
+  assert queue(claimed) == [#(4, "q")]
+  // A publish to a held pocket leaves it out.
+  let claimed = claimed |> publish(1000, [#("p", "d", 1)])
+  assert queue(claimed) == [#(4, "q")]
+  assert queue(claimed |> release(1000, "one")) == [#(4, "q"), #(7, "p")]
+  let lapsed = tick(claimed, 1100)
+  assert queue(lapsed) == [#(0, "p"), #(4, "q")]
+  let parked = lapsed |> after(1100, Pull("one", 2)) |> tick(1200)
+  assert queue(parked) == [#(4, "q")]
+  assert queue(parked |> publish(1200, [#("p", "a", 2)]))
+    == [#(4, "q"), #(7, "p")]
+}
 
 pub fn kept_places_keep_the_order_test() -> Nil {
   let board = leased(standard) |> after(1000, Pull("two", 1))

@@ -16,8 +16,9 @@ import gleam/result
 import gleam/string
 import gleam/string_tree.{type StringTree}
 import pachinko/json_reader.{
-  type JsonFault, type JsonValue, DuplicateField, JsonArray, JsonInteger,
-  JsonNull, JsonObject, JsonString, NegativeZero, NotJson, TooDeep, TrailingData,
+  type JsonFault, type JsonValue, type Rows, ArrayFound, DuplicateField,
+  JsonInteger, JsonNull, JsonObject, JsonString, NegativeZero, NoRows,
+  NotAnObject, NotJson, Rows, TooDeep, TooManyFields, TrailingData, UnknownField,
 }
 import pachinko/lease_id.{type LeaseId}
 import pachinko/payload.{
@@ -122,9 +123,10 @@ pub fn decode_publish_batch(
   max_batch_rows max_batch_rows: Int,
   max_payload_bytes max_payload_bytes: Int,
 ) -> Result(List(Publish), Refusal) {
-  use value <- result.try(read_body(headers:, body:))
-  use rows <- result.try(batch_rows(value))
+  use _ <- result.try(check_content_type(headers))
+  use rows <- result.try(read_rows(body, keep: max_batch_rows))
   use _ <- result.try(check_row_count(rows, max: max_batch_rows))
+  let rows = rows.kept
   use _ <- result.try(list.try_each(rows, check_name))
   use decoded <- result.try(list.try_map(rows, decode_payload))
   use _ <- result.try(
@@ -266,24 +268,44 @@ fn describe_json_fault(fault: JsonFault) -> String {
       "has the field " <> record_name.quote_key(name) <> " twice"
     NegativeZero -> "holds the number -0"
     TooDeep -> "is nested too deeply"
+    TooManyFields -> "has more fields than any request"
+    ArrayFound -> "holds an array where none belongs"
+    NotAnObject -> "must be a JSON object"
+    UnknownField(name:) -> has_unknown_field(name)
+    NoRows -> "needs a non-empty array records"
   }
 }
 
-fn batch_rows(body: JsonValue) -> Result(List(Row), Refusal) {
-  use fields <- result.try(object(from: body, at: "body", known: ["records"]))
-  use records <- result.try(field(in: fields, name: "records", at: "body"))
-  case records {
-    JsonArray([_, ..] as rows) ->
-      list.index_map(rows, fn(row, index) { #(index, row) })
-      |> list.try_map(fn(row) { batch_row(row.1, index: row.0) })
-    _ ->
-      Error(bad_request(at: "body", because: "needs a non-empty array records"))
-  }
+fn has_unknown_field(name: String) -> String {
+  "has the unknown field " <> record_name.quote_key(name)
+}
+
+/// Check 2 of a batch, row by row, so that the first bad row ends the reading. It
+/// still reads the rows over the limit, because their shape comes before their
+/// count.
+fn read_rows(body: BitArray, keep keep: Int) -> Result(Rows(Row), Refusal) {
+  json_reader.read_rows(
+    body,
+    field: "records",
+    keep:,
+    row: fn(index, element) { batch_row(element, index:) },
+    fault: fn(fault) {
+      bad_request(at: "body", because: describe_json_fault(fault))
+    },
+  )
 }
 
 /// Check 2 counts rows from 0, and the later checks from 1.
-fn batch_row(value: JsonValue, index index: Int) -> Result(Row, Refusal) {
+fn batch_row(
+  element: Result(JsonValue, JsonFault),
+  index index: Int,
+) -> Result(Row, Refusal) {
   let at = "records[" <> int.to_string(index) <> "]"
+  use value <- result.try(
+    result.map_error(element, fn(fault) {
+      bad_request(at:, because: describe_json_fault(fault))
+    }),
+  )
   let known = ["pocket_key", "record_key", "rank", "payload", "trace_context"]
   use fields <- result.try(object(from: value, at:, known:))
   use name <- result.try(name_fields(in: fields, at:))
@@ -351,11 +373,7 @@ fn object(
     JsonObject(fields) ->
       case dict.keys(dict.drop(from: fields, drop: known)) {
         [] -> Ok(fields)
-        [name, ..] ->
-          Error(bad_request(
-            at:,
-            because: "has the unknown field " <> record_name.quote_key(name),
-          ))
+        [name, ..] -> Error(bad_request(at:, because: has_unknown_field(name)))
       }
     _ -> Error(bad_request(at:, because: "must be a JSON object"))
   }
@@ -411,8 +429,8 @@ fn bad_request(at at: String, because because: String) -> Refusal {
 
 // -------------------------------------------------------- checks 3 to 7 ---
 
-fn check_row_count(rows: List(Row), max max: Int) -> Result(Nil, Refusal) {
-  let count = list.length(rows)
+fn check_row_count(rows: Rows(Row), max max: Int) -> Result(Nil, Refusal) {
+  let Rows(count:, ..) = rows
   let message =
     "the batch has "
     <> int.to_string(count)
