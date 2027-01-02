@@ -8,9 +8,10 @@
 
 import gleam/bool
 import gleam/erlang/atom.{type Atom}
-import gleam/erlang/process.{type Pid}
+import gleam/erlang/process.{type Pid, type Subject}
 import gleam/int
 import gleam/list
+import gleam/result
 import gleam/string
 import pachinko/board.{type Command}
 import pachinko/board_owner.{type Settings, Settings}
@@ -607,6 +608,50 @@ pub fn a_board_that_gives_up_at_a_signal_exits_1_test() -> Nil {
     ))
 }
 
+/// The board gives up after the last request has ended, and before the service stops
+/// it. A large reply that its client does not read keeps the service at that point, and
+/// an idle connection closes when it gets there.
+pub fn a_board_that_gives_up_while_a_reply_is_sent_exits_1_test() -> Nil {
+  let boards = process.new_subject()
+  let Running(port:, ..) as running =
+    start_here(flags: ["--shutdown-grace-ms", "60000"], change: fn(settings) {
+      let settings =
+        at_pull(settings, "crash", fn(_board) {
+          // nolint: avoid_panic -- the crash under test
+          panic as "a fault"
+        })
+      Settings(..settings, apply: fn(board, command, now_ms, seed) {
+        process.send(boards, process.self())
+        settings.apply(board, command, now_ms, seed)
+      })
+    })
+  let open = connect(port)
+  list.each([1, 2, 3], fn(_failure) {
+    let _body = wait_for_status(socket: open, status: 204, tries: 1000)
+    assert receive_reply(send_pull(port, "crash")).0 == 503
+  })
+  let _body = wait_for_status(socket: open, status: 204, tries: 1000)
+  let #(puller, payload) = begin_large_reply(port)
+  running.signal()
+  wait_for_last(open)
+  let assert Ok(board) = last(boards)
+  let monitor = process.monitor(board)
+  process.kill(board)
+  let assert Ok(_down) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive(within: 30_000)
+  // The service goes on only when the client has the whole reply.
+  assert list.length(string.split(rest(puller), on: payload)) == 11
+  assert end_of(running) == Stopped(status: 1)
+}
+
+/// The last message that is there now.
+fn last(subject: Subject(message)) -> Result(message, Nil) {
+  use message <- result.try(process.receive(subject, within: 0))
+  result.or(last(subject), Ok(message))
+}
+
 /// The board can restart for a moment before it gives up.
 fn wait_for_stopping(socket: Socket, tries tries: Int) -> Nil {
   use <- bool.guard(when: get(socket, "/readyz").2 == stopping, return: Nil)
@@ -750,6 +795,7 @@ pub fn a_reply_that_arrived_is_not_called_cut_test() -> Nil {
     "PUT /records/p/k HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: 20000000\r\n\r\n",
   )
   assert receive_reply(socket).0 == 413
+  wait_for_last(socket)
   let logs =
     capture_warnings(fn() {
       running.signal()
@@ -811,14 +857,14 @@ pub fn a_listener_that_comes_back_during_a_stop_stays_shut_test() -> Nil {
         process.receive_forever(process.new_subject())
       }),
     )
-  let assert [child, _root] = supervisors(port)
+  let assert [child, root] = supervisors(port)
   let open = connect(port)
   let _pull = send_pull(port, "hang")
   let assert Ok(Nil) = process.receive(arrivals, within: 30_000)
   running.signal()
   wait_for_stopping(open, tries: 1000)
   // The requests in progress end with the listener, and so does the first window.
-  assert next_listener_is_suspended(child)
+  assert next_listener_is_shut(child, root)
   assert end_of(running) == Stopped(status: 1)
 }
 
@@ -925,8 +971,8 @@ fn is_held(program: Program) -> Bool
 fn release(program: Program) -> Nil
 
 /// Kills a listener, and returns whether the next one takes no connection.
-@external(erlang, "pachinko_serve_test_ffi", "next_listener_is_suspended")
-fn next_listener_is_suspended(listener: Pid) -> Bool
+@external(erlang, "pachinko_serve_test_ffi", "next_listener_is_shut")
+fn next_listener_is_shut(listener: Pid, supervisor: Pid) -> Bool
 
 /// The reading end of the pipe that a program logs to.
 type Reader
@@ -1004,6 +1050,9 @@ fn rest(socket: Socket) -> String
 
 @external(erlang, "pachinko_raw_http_ffi", "arrived")
 fn arrived(socket: Socket) -> String
+
+@external(erlang, "pachinko_raw_http_ffi", "wait_for_last")
+fn wait_for_last(socket: Socket) -> Nil
 
 @external(erlang, "pachinko_serve_test_ffi", "receive_text")
 fn receive_text(socket: Socket, bytes: Int) -> String
