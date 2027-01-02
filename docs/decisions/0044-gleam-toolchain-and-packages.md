@@ -65,8 +65,9 @@ supervisor (ruling O49), so it ends with the service and leaves nothing behind.
 `rebar3` to build them. That is the standard path, and
 [Gleam's install pages](https://gleam.run/install/) name `rebar3` beside Erlang. conda-forge
 has no `rebar3`. `just install-tools` downloads the release that `tools-sha256.txt` pins,
-and refuses it if its sha256 differs. Each Gleam recipe checks the sha256 again, without the
-network. `BiscuitBin/knarr` does the same. The maintainer allowed the download on 2027-01-02.
+and refuses it if its sha256 differs. Each recipe that runs Gleam checks the sha256 again.
+The recipes also keep `rebar3` from the network, and from the global configuration of
+whoever runs them. `BiscuitBin/knarr` does the same. The maintainer allowed the download on 2027-01-02.
 Before that, a small script of our own stood in for `rebar3`.
 
 **Logs.** The service will log through OTP's `logger` and a small Erlang module. The

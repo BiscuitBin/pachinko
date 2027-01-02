@@ -39,14 +39,14 @@ as a Linux one. Renovate resolves on crates.io, and CI installs on Linux only, s
 missing macOS archive is never caught.
 
 `rebar3` in `tools-sha256.txt` moves by hand, because Renovate does not read that file.
-This shows the version and sha256 of the newest release. Its notes say whether it fixes a
-security fault:
+This shows the newest release: its version, its notes and its sha256.
 
 ```console
-gh api repos/erlang/rebar3/releases/latest --jq '.tag_name, (.assets[] | .name + " " + .digest)'
+gh api repos/erlang/rebar3/releases/latest --jq '.tag_name, .body, (.assets[] | select(.name == "rebar3").digest | ltrimstr("sha256:"))'
 ```
 
-Then run `just install-tools` and `just check`.
+Put the version, the sha256 and the address into `tools-sha256.txt`, then run
+`just install-tools` and `just check`.
 
 ## Hooks, actions and the tooling package
 

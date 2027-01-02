@@ -9,6 +9,12 @@ set shell := ["sh", "-eu", "-c"]
 # directory holds a cargo, so rustup's proxy stays first for the compiler
 # (check-toolchain proves it).
 export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
+# rebar3 would read the global configuration of whoever runs it, and fetch the
+# plugins that it names. It finds none in this folder, and does not use the network.
+export REBAR_GLOBAL_CONFIG_DIR := justfile_directory() / ".tools" / "rebar3"
+export REBAR_CACHE_DIR := justfile_directory() / ".tools" / "rebar3"
+export REBAR_OFFLINE := "1"
+export REBAR_PROFILE := ""
 # PyO3 build scripts and Python recipes resolve the interpreter from the
 # worktree's pixi environment so builds never pick up a stray system Python.
 export PYO3_PYTHON := justfile_directory() / ".pixi" / "envs" / "default" / "bin" / "python"
@@ -731,6 +737,10 @@ _gleam-env: _env
     }
     require gleam "$(gleam --version | sed -n 's/^gleam //p')"
     require erlang "$(cat "$env"/lib/erlang/releases/*/OTP_VERSION 2>/dev/null || :)"
+    if ! grep -q '^rebar3 ' tools-sha256.txt || [ "$(command -v rebar3)" != "{{justfile_directory()}}/.tools/bin/rebar3" ]; then
+        printf '%s\n' 'rebar3 is not the one that tools-sha256.txt pins; run just install-tools' >&2
+        exit 1
+    fi
     sh scripts/install_pinned.sh --check tools-sha256.txt .tools/bin
 
 # Runs a command in gleam/ and fails if it rewrote manifest.toml, which Gleam

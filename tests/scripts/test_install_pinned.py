@@ -54,15 +54,40 @@ class InstallPinnedTest(unittest.TestCase):
         self.assertEqual(self.tool.read_bytes(), PROGRAM)
 
     def test_the_check_refuses_a_missing_or_changed_program(self) -> None:
-        for content in (None, b"changed"):
-            with self.subTest(content=content):
-                if content is not None:
-                    self.run_script()
-                    self.tool.write_bytes(content)
-                status, errors = self.run_script("--check")
-                self.assertEqual(status, 1)
-                self.assertIn("just install-tools", errors)
-                self.assertEqual(self.tool.exists(), content is not None)
+        status, errors = self.run_script("--check")
+        self.assertEqual(status, 1)
+        self.assertIn("just install-tools", errors)
+        self.assertFalse(self.tool.exists())
+        self.run_script()
+        self.tool.chmod(0o644)
+        self.assertEqual(self.run_script("--check")[0], 1)
+        self.tool.write_bytes(b"changed")
+        self.tool.chmod(0o755)
+        self.assertEqual(self.run_script("--check")[0], 1)
+        self.assertEqual(self.tool.read_bytes(), b"changed")
+
+    def test_goes_on_after_a_program_that_is_there(self) -> None:
+        self.run_script()
+        line = self.pins.read_text().splitlines()[-1]
+        self.pins.write_text(f"{line}\n{line.replace('tool', 'other', 1)}\n")
+        self.assertEqual(self.run_script(), (0, ""))
+        self.assertEqual((self.tool.parent / "other").read_bytes(), PROGRAM)
+
+    def test_leaves_nothing_behind_after_a_failed_download(self) -> None:
+        self.release.unlink()
+        self.assertNotEqual(self.run_script()[0], 0)
+        self.assertEqual(list(self.tool.parent.iterdir()), [])
+
+    def test_refuses_an_address_without_encryption(self) -> None:
+        self.pins.write_text(self.pins.read_text().replace("file://", "http://localhost:1"))
+        status, errors = self.run_script()
+        self.assertNotEqual(status, 0)
+        self.assertIn("rotocol", errors)
+
+    def test_refuses_a_folder_in_the_place_of_the_program(self) -> None:
+        self.tool.mkdir(parents=True)
+        self.assertEqual(self.run_script()[0], 1)
+        self.assertEqual(list(self.tool.iterdir()), [])
 
     def test_reads_a_last_line_without_a_line_break(self) -> None:
         self.pins.write_text(self.pins.read_text().rstrip("\n"))

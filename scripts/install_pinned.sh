@@ -11,15 +11,19 @@ pins=$1
 folder=$2
 
 sum() {
-  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
+  if command -v sha256sum >/dev/null; then line=$(sha256sum <"$1"); else line=$(shasum -a 256 <"$1"); fi
+  printf '%s' "${line%% *}"
 }
 
 has_pinned() {
-  [ -x "$folder/$1" ] && [ "$(sum "$folder/$1")" = "$2" ]
+  [ -f "$folder/$1" ] && [ -x "$folder/$1" ] && [ "$(sum "$folder/$1")" = "$2" ]
 }
 
 download=
 trap '[ -z "$download" ] || rm -f "$download"' EXIT
+# dash leaves out the line above when a signal ends it.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # The last line may lack its line break.
 while read -r name version sha256 address rest || [ -n "$name" ]; do
@@ -31,6 +35,10 @@ while read -r name version sha256 address rest || [ -n "$name" ]; do
   ! has_pinned "$name" "$sha256" || continue
   if [ -n "$is_check" ]; then
     printf '%s is not the %s that %s pins; run just install-tools\n' "$folder/$name" "$version" "$pins" >&2
+    exit 1
+  fi
+  if [ -d "$folder/$name" ]; then
+    printf '%s is a folder, and a program belongs there\n' "$folder/$name" >&2
     exit 1
   fi
   mkdir -p "$folder"

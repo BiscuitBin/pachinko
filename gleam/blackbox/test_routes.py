@@ -378,7 +378,7 @@ class Routes(ServedCase):
                     wire.request_bytes("POST", f"/leases/{lease}/ack", ack)
                     + wire.request_bytes("POST", f"/leases/{lease}/release", release)
                 )
-                self.assertEqual(connection.read_reply().status, 200, rank)
+                self.expiry(connection.read_reply())
                 self.assert_json(
                     connection.read_reply(), {"pocket": "idle", "lease_id": lease}
                 )
@@ -424,8 +424,15 @@ class BrokenHttp(ServedCase):
     def test_a_long_consumer_id_is_served_or_answers_414(self) -> None:
         """A request line has a limit of its own, which the page does not name."""
         self.assert_outcome(self.api.pull("x" * 7_000), "no_pocket")
+        target = "/consumers/" + "x" * 9_000
+        with wire.Connection(self.service.address) as connection:
+            connection.send(f"POST {target}".encode())  # The line does not end here.
+            self.assert_empty(connection.read_reply(), 414)
         reply = self.api.pull("x" * 9_000)
-        self.assertIn(reply.status, (200, 414), reply)
+        if reply.status == 200:  # The whole line arrived at once.
+            self.assert_outcome(reply, "no_pocket")
+        else:
+            self.assert_empty(reply, 414)
         self.assert_empty(self.api.call("GET", "/readyz"), 204)
 
 
