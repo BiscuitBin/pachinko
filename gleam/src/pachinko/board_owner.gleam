@@ -16,6 +16,7 @@
 //// that fails leaves the board as it is.
 
 import gleam/erlang/process.{type Pid}
+import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type StartResult}
 import gleam/otp/static_supervisor as supervisor
@@ -113,7 +114,10 @@ fn start_board_supervisor(
 ) -> StartResult(supervisor.Supervisor) {
   let board =
     supervision.worker(fn() { start_board(service) })
-    |> supervision.timeout(ms: service.settings.stop_within_ms)
+    |> supervision.timeout(ms: int.min(
+      service.settings.stop_within_ms,
+      effects.longest_wait_ms,
+    ))
   supervisor.new(supervisor.RestForOne)
   |> supervisor.restart_tolerance(
     intensity: 3,
@@ -289,43 +293,46 @@ pub fn begin_drain(service: Service) -> Nil {
 /// `Settings.stop_within_ms`, and is killed after that. A request that still waits
 /// gets `NotReady(Stopping)`.
 pub fn stop(service: Service) -> StopReport {
+  let deadline_ms = now_ms(service) + service.settings.stop_within_ms
   let running = warden.begin_stop(service.warden)
-  let monitor = option.map(_, process.monitor)
-  let board = monitor(running.board)
-  let gate = monitor(running.gate)
-  let ticker = monitor(running.ticker)
-  case running.supervisor {
-    Some(pid) -> {
-      stop_supervisor(pid)
-      StopReport(
-        board: wait_for_end(board),
-        gate: wait_for_end(gate),
-        ticker: wait_for_end(ticker),
-      )
-    }
-    // It gave up, and its children ended before it.
-    None ->
-      StopReport(
-        board: EndedByItself,
-        gate: EndedByItself,
-        ticker: EndedByItself,
-      )
-  }
+  let watch = option.map(_, fn(pid) { #(pid, process.monitor(pid)) })
+  let board = watch(running.board)
+  let gate = watch(running.gate)
+  let ticker = watch(running.ticker)
+  option.map(running.supervisor, stop_supervisor)
+  // The supervisor has ended, and its children before it. But if something killed
+  // it, a board that is in a command still goes on.
+  let wait_for_end = option.map(_, fn(part: #(Pid, process.Monitor)) {
+    let within_ms = int.max(0, deadline_ms - now_ms(service))
+    wait_or_kill(pid: part.0, monitor: part.1, within_ms:)
+  })
+  StopReport(
+    board: wait_for_end(board) |> option.unwrap(EndedByItself),
+    gate: wait_for_end(gate) |> option.unwrap(EndedByItself),
+    ticker: wait_for_end(ticker) |> option.unwrap(EndedByItself),
+  )
 }
 
-fn wait_for_end(monitor: Option(process.Monitor)) -> Ending {
-  case monitor {
-    None -> EndedByItself
-    Some(monitor) -> {
-      let down =
-        process.new_selector()
-        |> process.select_specific_monitor(monitor, fn(down) { down })
-        |> process.selector_receive_forever
-      case down.reason {
-        process.Killed -> Killed
-        process.Normal | process.Abnormal(..) -> EndedByItself
-      }
+fn wait_or_kill(
+  pid pid: Pid,
+  monitor monitor: process.Monitor,
+  within_ms within_ms: Int,
+) -> Ending {
+  let end =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down.reason })
+  let within = int.min(within_ms, effects.longest_wait_ms)
+  let reason = case process.selector_receive(end, within:) {
+    Ok(reason) -> reason
+    Error(Nil) -> {
+      process.kill(pid)
+      // If it had ended already, this is still the reason of that.
+      process.selector_receive_forever(end)
     }
+  }
+  case reason {
+    process.Killed -> Killed
+    process.Normal | process.Abnormal(..) -> EndedByItself
   }
 }
 
