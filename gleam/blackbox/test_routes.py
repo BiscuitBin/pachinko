@@ -313,7 +313,7 @@ class Routes(ServedCase):
             ("GET", "//healthz"),
             ("GET", "/./healthz"),
             ("GET", "/x/../healthz"),
-            ("GET", "/%68ealthz"),  # GUESS-1: a fixed part is matched as it is written
+            ("GET", "/%68ealthz"),  # O60: a fixed part is matched as it is written
             ("POST", "/consumers"),
             ("POST", "/consumers/c"),
             ("POST", "/consumers/c/x"),
@@ -391,7 +391,7 @@ class BrokenHttp(ServedCase):
                 try:
                     reply = connection.read_reply()
                 except wire.NoReply:
-                    continue  # GUESS-9: closing without a reply is right too.
+                    continue  # O68: closing without a reply is right too.
                 self.assertIn(reply.status, (400, 501, 505), reply)
                 self.assertEqual(reply.all("server"), [])
         self.assert_empty(self.api.call("GET", "/readyz"), 204)

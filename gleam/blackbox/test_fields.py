@@ -96,7 +96,7 @@ class Fields(ServedCase):
                 text + b"x",
                 text + text,
                 text[:-1] + b",}",
-                b"\xef\xbb\xbf" + text,  # GUESS-2: a byte order mark is not JSON
+                b"\xef\xbb\xbf" + text,  # O61: a byte order mark is not JSON
                 text.replace(b'"', b"'"),
             ):
                 with self.subTest(route, body=body):
@@ -177,7 +177,7 @@ class Fields(ServedCase):
             "1e1",
             '"1"',
             "true",
-            "-0",  # GUESS-3: refused as it is for a rank (O56)
+            "-0",  # O62: refused as it is for a rank
         ):
             with self.subTest(limit):
                 body = f'{{"limit": {limit}}}'.encode()
@@ -359,7 +359,6 @@ class Fields(ServedCase):
             ("a/k?next=b/c", "a", "k"),
             ("a/k%3Fb", "a", "k?b"),
             ("a/k%23b", "a", "k#b"),
-            ("a/k#b", "a", "k"),  # GUESS-4: the service cuts a fragment off
             ("a/k%25", "a", "k%"),
             ("a%20b/c+d", "a b", "c+d"),
             ("ol%C3%A9/%f0%9f%8e%b0", "ol\u00e9", "\U0001f3b0"),
@@ -410,6 +409,12 @@ class Fields(ServedCase):
         ):
             with self.subTest(path[:30]):
                 self.assert_bad_request(self.send("PUT", f"/records/{path}", dump(version(1))))
+        self.assert_outcome(self.api.pull(self.consumer), "no_pocket")
+
+    def test_a_raw_fragment_mark_is_refused(self) -> None:
+        """O63: no HTTP/1.1 request target holds one, so the reply has no JSON."""
+        target = f"/records/{self.pocket}/k#b"
+        self.assert_empty(self.send("PUT", target, dump(version(1))), 400)
         self.assert_outcome(self.api.pull(self.consumer), "no_pocket")
 
     def test_the_longest_name_in_a_path(self) -> None:

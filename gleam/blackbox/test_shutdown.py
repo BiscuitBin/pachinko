@@ -81,8 +81,8 @@ class Shutdown(FreshCase):
         self.assert_exits_0(since, 0, 10)  # The window ends with the last request.
 
     def test_readyz_says_stopping_on_a_connection_that_is_still_open(self) -> None:
-        """New connections are refused, so only an older connection can ask. GUESS-8: it
-        is still served while another request is in flight."""
+        """New connections are refused, so only an older connection can ask. It is still
+        served while another request is in flight (O67)."""
         self.start_with_grace(20_000)
         request = self.open_request()
         with wire.Connection(self.service.address) as older:

@@ -54,8 +54,8 @@ class SlowBodies(ServedCase):
             self.assert_refused(connection.read_reply(), 408, "request_timeout")
 
     def test_an_open_connection_without_a_request_gets_no_timeout_reply(self) -> None:
-        """The limit is for a request. GUESS-7: an idle connection may be closed, but
-        gets no `408` with an error body."""
+        """The limit is for a request. An idle connection may be closed, but gets no
+        `408` with an error body (O66)."""
         with wire.Connection(self.service.address) as connection:
             connection.send(wire.request_bytes("GET", "/healthz"))
             self.assertEqual(connection.read_reply().status, 200)

@@ -89,7 +89,7 @@ class StartFailures(Checks):
             ("extra", (*start, "extra")),
             ("", ANY_PORT),  # No subcommand.
             ("", ("start", *ANY_PORT)),
-            ("", ("--sweep-ms", "5", "serve", *ANY_PORT)),  # GUESS-5: flags follow `serve`
+            ("", ("--sweep-ms", "5", "serve", *ANY_PORT)),  # O64: flags follow `serve`
         ]
         cases += [
             ("--sweep-ms", (*start, "--sweep-ms", text)) for text in ("1.5", "+5", "1s", " 5")
@@ -193,7 +193,7 @@ class StartFailures(Checks):
                 self.assertIn("serve", ended.stdout)
 
 
-# The text that names a bound is open, so any of its three names will do. GUESS-6
+# The text that names a bound is open, so any of its three names will do (O65).
 BOUND_NAMES = {
     flag: re.compile(rf"{flag}|{flag.removesuffix('-ms').strip('-').replace('-', '_')}|{bound}")
     for flag, bound in {
@@ -290,7 +290,7 @@ class Logs(Checks):
                 self.assertNotIn("x" * 129, log)
                 if level not in ("debug", "trace"):
                     self.assertNotIn("logged-pocket", log)
-        # Requests log at debug, and `log_at` sends seven. GUESS-10: one line for each.
+        # Requests log at debug, and `log_at` sends seven. O69: one line for each.
         self.assertGreaterEqual(lines["debug"], lines["info"] + 7)
 
     def test_a_tick_is_logged_at_trace_alone(self) -> None:
