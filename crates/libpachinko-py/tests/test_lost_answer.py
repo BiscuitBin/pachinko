@@ -9,12 +9,15 @@ import pytest
 
 
 def interrupt(call: Callable[[], object], moment: int) -> None:
-    """Call `call`, and raise `RecursionError` at its numbered function call or return, if any."""
+    """Call `call`, and raise `RecursionError` at its numbered function call or return, if any.
+
+    The error says which one it was.
+    """
     moments = count()
 
-    def profile(_frame: object, _event: str, function: object) -> None:
+    def profile(_frame: object, event: str, function: object) -> None:
         if function is not sys.setprofile and next(moments) == moment:
-            raise RecursionError
+            raise RecursionError(event, getattr(function, "__name__", None))
 
     sys.setprofile(profile)
     try:
@@ -91,6 +94,27 @@ def test_an_interrupted_call_has_happened_or_it_has_not(
         else:
             break
     assert happened == {False, True}
+
+
+def test_an_interrupted_create_gives_no_pocket() -> None:
+    payload = object()
+    free = sys.getrefcount(payload)
+    interrupted = set()
+    for moment in count():
+        try:
+            interrupt(
+                lambda: lp.Pocket.create(
+                    "pocket", next_number=0, record_key="a", rank=1, payload=payload
+                ),
+                moment,
+            )
+        except RecursionError as error:
+            interrupted.add(error.args)
+        else:
+            break
+        assert sys.getrefcount(payload) == free
+    # Before the native call and after it.
+    assert interrupted >= {("c_call", "create"), ("c_return", "create")}
 
 
 @pytest.mark.parametrize("start", [queued, parked])

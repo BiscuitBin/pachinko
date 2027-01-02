@@ -124,8 +124,12 @@ fn a_publish_in_line_uses_a_number_only_for_a_new_place() -> Result<(), Refusal>
 
 #[test]
 fn a_record_in_line_can_take_the_last_number() -> Result<(), Refusal> {
-    let mut pocket = create(0, "k")?.pocket;
-    assert_eq!(pocket.publish(record("other", 1, "x"), i64::MAX)?.used, 1);
+    for limit in [0, 1] {
+        let mut pocket = create(0, "k")?.pocket;
+        pocket.pull(limit)?;
+        assert_eq!(pocket.is_held(), limit == 1);
+        assert_eq!(pocket.publish(record("other", 1, "x"), i64::MAX)?.used, 1);
+    }
     Ok(())
 }
 
@@ -327,6 +331,12 @@ fn a_new_record_revives_a_pocket_at_the_number_after_its_own() -> Result<(), Ref
         assert_eq!(published.outcome, PublishOutcome::NewKey);
         assert_eq!((published.revived, published.used), (true, 2));
         assert_eq!(state(&pocket), (State::Queued, Some(3)));
+        // As in the test of the first record: these two go around "new" only if it took 2.
+        pocket.publish(record("z", 1, "x"), 2)?;
+        pocket.publish(record("a", 1, "x"), 2)?;
+        let records = pocket.pull(4)?;
+        let keys: Vec<_> = records.iter().map(|view| view.key.as_str()).collect();
+        assert!(keys.ends_with(&["a", "new", "z"]), "{keys:?}");
     }
     Ok(())
 }

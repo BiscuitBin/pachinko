@@ -100,6 +100,14 @@ def test_an_answer_is_frozen_and_carries_the_payload_object() -> None:
             setattr(answer, field, 3)
 
 
+@pytest.mark.parametrize(
+    "name", ["key", "position", *STATES, "remembered_key_count", "held_records"]
+)
+def test_a_property_is_read_only(name: str) -> None:
+    with pytest.raises(AttributeError):
+        setattr(create(), name, None)
+
+
 def test_the_exceptions_form_the_tree_of_the_specification() -> None:
     assert lp.LibpachinkoError.__bases__ == (Exception,)
     assert lp.Refusal.__bases__ == (lp.LibpachinkoError,)
@@ -116,6 +124,11 @@ def test_the_exceptions_form_the_tree_of_the_specification() -> None:
 
 
 def test_the_package_has_the_names_of_the_specification() -> None:
+    classes = "Pocket PocketCreated PocketPublished HoldEnded Shed HeldView"
+    enum_names = "Outcome ShedReason Mark RankMemory Place PocketFate"
+    refusals = "RankOutOfRange NumberOutOfRange PocketNotClaimable NotHeld EqualRank RecordNotHeld"
+    others = "version LibpachinkoError Refusal MarkConflict"
+    assert sorted(lp.__all__) == sorted(f"{classes} {enum_names} {refusals} {others}".split())
     enums = {
         lp.Outcome: ["NEW_KEY", "SUPERSEDED", "STALE"],
         lp.ShedReason: ["SUPERSEDED", "STALE", "NACKED"],

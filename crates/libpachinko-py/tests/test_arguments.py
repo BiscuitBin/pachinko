@@ -73,11 +73,19 @@ def create(**changes: Any) -> lp.PocketCreated[Any]:
         lambda p: p.end_hold(lp.Place.PARK, position=1),
     ],
 )
-def test_a_wrong_type_is_refused_before_any_wrong_value(call: Callable[[Any], object]) -> None:
+@pytest.mark.parametrize("state", ["is_queued", "is_held", "parked"])
+def test_a_wrong_type_is_refused_before_anything_else(
+    call: Callable[[Any], object], state: str
+) -> None:
     pocket = create().pocket
+    if state != "is_queued":
+        pocket.pull(1)
+    if state == "parked":
+        pocket.end_hold(lp.Place.PARK)
+    before = pocket.position, pocket.held_records
     with pytest.raises(TypeError):
         call(pocket)
-    assert (pocket.is_queued, pocket.position, len(pocket)) == (True, 0, 1)
+    assert getattr(pocket, state) and (pocket.position, pocket.held_records) == before
 
 
 @pytest.mark.parametrize(
@@ -103,6 +111,20 @@ def test_a_create_names_the_pockets_key_if_both_keys_are_broken() -> None:
     with pytest.raises(UnicodeEncodeError) as caught:
         create(key="\ud801", record_key="\ud802")
     assert caught.value.object == "\ud801"
+
+
+def test_the_whole_signed_64_bit_range_is_accepted() -> None:
+    lowest, highest = -TOO_BIG, TOO_BIG - 1
+    pocket = create(rank=lowest, next_number=lowest).pocket
+    assert pocket.position == lowest
+    # The last number, while the pocket is queued and while it is held.
+    assert pocket.publish("a", rank=highest, next_number=highest, payload="v").used == 1
+    assert [record.rank for record in pocket.pull(1)] == [lowest]
+    assert pocket.publish("b", rank=1, next_number=highest, payload="v").used == 1
+    for position in (highest, lowest):
+        pocket.end_hold(lp.Place.MOVE, position=position)
+        assert pocket.position == position
+        pocket.pull(1)
 
 
 def test_an_int_of_a_subclass_is_read_without_its_own_code() -> None:

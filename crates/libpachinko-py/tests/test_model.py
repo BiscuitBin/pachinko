@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 MIN, MAX = -(2**63), 2**63 - 1
 KEYS = ["a", "b", "c", "\ud800"]
 RANKS = [MIN - 1, MIN, *range(6), MAX, MAX + 1]
+OUT_OF_RANGE = {"too_small": MIN - 1, "too_big": MAX + 1}
 LIMITS = [-(10**100), 0, 1, 2, 10**100]
 
 
@@ -18,8 +19,8 @@ LIMITS = [-(10**100), 0, 1, 2, 10**100]
 class Publish:
     """A publish. Its payload is the index of the step.
 
-    `number` is "next", "too_big", or "last". The last number is offered only out of line: in line,
-    a pocket would take it, and no number would be left for the steps that follow.
+    `number` is "next", "last", "too_small" or "too_big". The last number is offered only out of
+    line: in line, a pocket would take it, and no number would be left for the steps that follow.
     """
 
     key: str
@@ -47,7 +48,7 @@ class Nack:
 
 @dataclass(frozen=True)
 class EndHold:
-    """The end of a hold, with the position "next", "too_big" or "none"."""
+    """The end of a hold, with the position "none", "next", "too_small" or "too_big"."""
 
     place: lp.Place
     position: str = "none"
@@ -114,7 +115,7 @@ class Model:
     def publish(self, step: Publish, payload: int) -> None:
         in_line = self.position is not None
         last = step.number == "last" and not in_line
-        number = MAX + 1 if step.number == "too_big" else MAX if last else self.next_number
+        number = MAX if last else OUT_OF_RANGE.get(step.number, self.next_number)
         actual = answer(
             lambda: self.pocket.publish(
                 step.key, rank=step.rank, next_number=number, payload=payload
@@ -236,7 +237,7 @@ class Model:
 
     def end_hold(self, step: EndHold) -> None:
         place = step.place
-        position = {"none": None, "next": self.next_number, "too_big": MAX + 1}[step.position]
+        position = {"none": None, "next": self.next_number, **OUT_OF_RANGE}[step.position]
         actual = answer(lambda: self.pocket.end_hold(place, position=position))
         moves, given = place is lp.Place.MOVE, position is not None
         fits = position is not None and is_signed_64_bit(position)
@@ -302,6 +303,21 @@ class Model:
             self.records[key] = Record(record.rank, record.payload, place)
         return shed
 
+    def take(self, step: Step, index: int) -> None:
+        """Take one step, and check its answer and the pocket after it."""
+        match step:
+            case Publish():
+                self.publish(step, index)
+            case Pull(limit):
+                self.pull(limit)
+            case Ack(key):
+                self.mark("Ack", key, lp.Mark.ACKED, None)
+            case Nack(key, noted):
+                self.mark("Nack", key, lp.Mark.NACKED, index if noted else None)
+            case EndHold():
+                self.end_hold(step)
+        self.check()
+
     def check(self) -> None:
         """Check everything the pocket shows."""
         pocket, held = self.pocket, bool(self.held())
@@ -325,24 +341,46 @@ class Model:
 
 
 def run(steps: list[Step]) -> set[str]:
-    """Run each step, check its answer and the pocket after it, and return the rules that fired."""
+    """Take each step, and return the rules that fired."""
     model = Model()
+    for index, step in enumerate(steps):
+        model.take(step, index)
+    fired = set(model.fired)
     # The last two show the order of every record, and so the numbers that they were given.
-    drain = [Publish("drain", 1), EndHold(lp.Place.KEEP), Pull(10)]
-    for index, step in enumerate([*steps, *drain]):
-        match step:
-            case Publish():
-                model.publish(step, index)
-            case Pull(limit):
-                model.pull(limit)
-            case Ack(key):
-                model.mark("Ack", key, lp.Mark.ACKED, None)
-            case Nack(key, noted):
-                model.mark("Nack", key, lp.Mark.NACKED, index if noted else None)
-            case EndHold():
-                model.end_hold(step)
-        model.check()
-    return model.fired
+    for step in (Publish("drain", 1), EndHold(lp.Place.KEEP), Pull(10)):
+        model.take(step, len(steps))
+    return fired
+
+
+RULES = {
+    "PyPublish",
+    "RefusePublishBrokenKey",
+    "RefusePublishRankOutOfRange",
+    "RefusePublishNumberOutOfRange, in Python",
+    "PublishKeepsPlace",
+    "PublishRevivesPocket",
+    "RefusePublishNumberOutOfRange",
+    "PublishRefusedByRecordQueue",
+    "PullOpensHold",
+    "PullAddsToHold",
+    "RefusePullNotClaimable",
+    "PyAck",
+    "RefuseAckBrokenKey",
+    "AckHeldRecord",
+    "RefuseAckWithoutHold",
+    "PyNack",
+    "RefuseNackBrokenKey",
+    "NackHeldRecord",
+    "RefuseNackWithoutHold",
+    "PyEndHold",
+    "RefuseEndHoldWrongShape",
+    "RefuseEndHoldNumberOutOfRange",
+    "EndHoldKeepsPlace",
+    "EndHoldMovesPocket",
+    "EndHoldIdlesEmptyPocket",
+    "EndHoldParksPocket",
+    "RefuseEndHoldWithoutHold",
+}
 
 
 def test_every_rule_fires() -> None:
@@ -352,6 +390,7 @@ def test_every_rule_fires() -> None:
             Publish("\ud800", MAX + 1, "too_big"),
             Publish("a", MAX + 1, "too_big"),
             Publish("a", 1, "too_big"),
+            Publish("a", 1, "too_small"),
             Publish("a", 1),
             Publish("b", 1),
             Ack("\ud800"),
@@ -359,6 +398,7 @@ def test_every_rule_fires() -> None:
             EndHold(move),
             EndHold(keep, "too_big"),
             EndHold(move, "too_big"),
+            EndHold(move, "too_small"),
             EndHold(move, "next"),
             Pull(1),
             Pull(1),
@@ -373,62 +413,47 @@ def test_every_rule_fires() -> None:
             Pull(1),
             Ack("b"),
             EndHold(keep),
+            # Out of line. The last number is refused before the equal rank.
             Publish("b", 3, "last"),
-            Pull(1),
+            Publish("b", 2, "last"),
+            Pull(10**100),
             Publish("b", 3),
             Pull(1),
             EndHold(park),
         ]
     )
-    assert fired == {
-        "PyPublish",
-        "RefusePublishBrokenKey",
-        "RefusePublishRankOutOfRange",
-        "RefusePublishNumberOutOfRange, in Python",
-        "PublishKeepsPlace",
-        "PublishRevivesPocket",
-        "RefusePublishNumberOutOfRange",
-        "PublishRefusedByRecordQueue",
-        "PullOpensHold",
-        "PullAddsToHold",
-        "RefusePullNotClaimable",
-        "PyAck",
-        "RefuseAckBrokenKey",
-        "AckHeldRecord",
-        "RefuseAckWithoutHold",
-        "PyNack",
-        "RefuseNackBrokenKey",
-        "NackHeldRecord",
-        "RefuseNackWithoutHold",
-        "PyEndHold",
-        "RefuseEndHoldWrongShape",
-        "RefuseEndHoldNumberOutOfRange",
-        "EndHoldKeepsPlace",
-        "EndHoldMovesPocket",
-        "EndHoldIdlesEmptyPocket",
-        "EndHoldParksPocket",
-        "RefuseEndHoldWithoutHold",
-    }
+    assert fired == RULES
 
 
 keys = st.sampled_from(KEYS)
-end_holds = st.one_of(
-    st.sampled_from([EndHold(lp.Place.KEEP), EndHold(lp.Place.MOVE, "next")]),
-    st.builds(EndHold, st.sampled_from(lp.Place), st.sampled_from(["none", "next", "too_big"])),
-)
-publishes = st.builds(
-    Publish, keys, st.sampled_from(RANKS), st.sampled_from(["next"] * 6 + ["last", "too_big"])
+ends = st.sampled_from(
+    [EndHold(lp.Place.KEEP), EndHold(lp.Place.MOVE, "next"), EndHold(lp.Place.PARK)]
 )
 steps = st.one_of(
-    publishes,
-    publishes,
+    st.builds(Publish, keys, st.sampled_from(RANKS)),
+    st.builds(
+        Publish, keys, st.sampled_from(RANKS), st.sampled_from(["last", "last", *OUT_OF_RANGE])
+    ),
     st.builds(Pull, st.sampled_from(LIMITS)),
     st.builds(Ack, keys),
     st.builds(Nack, keys, st.booleans()),
-    end_holds,
+    ends,
+    st.builds(EndHold, st.sampled_from(lp.Place), st.sampled_from(["none", "next", *OUT_OF_RANGE])),
 )
+# Single steps seldom happen in a hold, and seldom empty a pocket. So some parts of a sequence open
+# a hold first, and some take out every record.
+single = steps.map(lambda step: [step])
+holding = st.tuples(steps, steps).map(lambda pair: [Pull(10), *pair])
+emptying = ends.map(lambda end: [Pull(10), Ack("a"), Ack("b"), Ack("c"), end])
+sequences = st.lists(st.one_of(single, holding, emptying), min_size=10, max_size=40)
 
 
-@given(st.lists(steps, max_size=60))
-def test_any_sequence_follows_the_rules(sequence: list[Step]) -> None:
-    run(sequence)
+def test_any_sequence_follows_the_rules() -> None:
+    fired: set[str] = set()
+
+    @given(sequences)
+    def follow(parts: list[list[Step]]) -> None:
+        fired.update(run([step for part in parts for step in part]))
+
+    follow()
+    assert fired == RULES
