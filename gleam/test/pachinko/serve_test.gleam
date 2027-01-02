@@ -313,6 +313,8 @@ pub fn a_service_without_requests_stops_at_once_test() -> Nil {
       #(program, name, connect(wait_until_ready(program)))
     })
   use #(program, name, idle) <- list.each(programs)
+  // Ctrl-C sends SIGINT to the Erlang VM too, which must leave it to the launcher.
+  let _vm = signal_vm(program, "INT")
   assert get(idle, "/readyz").0 == 204
   signal(program, name)
   let Ended(status:, errors:, ..) = wait_for_end(program)
