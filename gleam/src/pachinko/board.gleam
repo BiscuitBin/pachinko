@@ -24,11 +24,11 @@ import pachinko/config.{
   type ConfigBound, DeadLetterTtlNonNegative, DiscardTtlNonNegative,
   ExpiryLimitPositive, LeaseTtlNonNegative, PullBatchPositive,
 }
-import pachinko/lease_id.{type LeaseId}
+import pachinko/lease_id.{type LeaseId, LastIdInvalid, TimestampOutOfRange}
 import pachinko/payload.{type Payload}
 import pachinko/pocket.{
   type BatchRecord, type Place, type Pocket, type PocketFate, type ShedVersion,
-  BatchRecord, Keep, Move, Park, Queued,
+  BatchRecord, Keep, Move, Park, Queued, ShedNacked, ShedStale, ShedSuperseded,
 }
 import pachinko/rank.{type Rank}
 import pachinko/record_name.{type RecordName, RecordName}
@@ -182,17 +182,40 @@ pub type LeaseView {
   )
 }
 
+/// Why no board starts above a last lease id.
+pub type StartRefusal {
+  /// Every bound that the configuration breaks, as `start` gives them.
+  ConfigRefused(broken_bounds: List(ConfigBound))
+  /// The id is neither 0 nor one that the source of the lease ids gives, so no
+  /// pocket could ever be claimed (ruling O59).
+  LastLeaseIdRefused
+}
+
 // --- Calls ------------------------------------------------------------------
 
 /// Starts an empty board, or gives every bound that the configuration breaks, in
 /// the order of the specification.
 pub fn start(config: Config) -> Result(Board, List(ConfigBound)) {
-  start_with_last_lease_id(config:, last_lease_id: 0)
+  empty_board(config:, last_lease_id: 0)
 }
 
 /// Starts an empty board whose lease ids are all above `last_lease_id`, which is
 /// what `last_lease_id` gave of an earlier board, or 0.
 pub fn start_with_last_lease_id(
+  config config: Config,
+  last_lease_id last_lease_id: Int,
+) -> Result(Board, StartRefusal) {
+  use board <- result.try(
+    empty_board(config:, last_lease_id:) |> result.map_error(ConfigRefused),
+  )
+  // The source judges the id at any time, and the id it may give is not used.
+  case lease_id.next(at_ms: 0, seed: 0, last_id: last_lease_id) {
+    Error(LastIdInvalid) -> Error(LastLeaseIdRefused)
+    Error(TimestampOutOfRange) | Ok(_) -> Ok(board)
+  }
+}
+
+fn empty_board(
   config config: Config,
   last_lease_id last_lease_id: Int,
 ) -> Result(Board, List(ConfigBound)) {
@@ -430,12 +453,24 @@ fn pull(
   at at: Int,
   seed seed: Int,
 ) -> Applied {
-  let front = ordered_index.first(board.pocket_queue)
-  case lease_of(board:, consumer:), front {
-    Ok(lease), _ -> hand_out(board:, lease:, limit:, at:)
-    Error(Nil), _ if limit < 1 -> Ok(#(board, NothingClaimed))
-    Error(Nil), Error(Nil) -> Ok(#(board, NoPocketAvailable))
-    Error(Nil), Ok(pocket_key) -> {
+  case lease_of(board:, consumer:) {
+    Ok(lease) -> hand_out(board:, lease:, limit:, at:)
+    Error(Nil) if limit < 1 -> Ok(#(board, NothingClaimed))
+    Error(Nil) -> claim(board:, consumer:, limit:, at:, seed:)
+  }
+}
+
+/// Grants a lease on the front pocket of the queue.
+fn claim(
+  board board: Board,
+  consumer consumer: String,
+  limit limit: Int,
+  at at: Int,
+  seed seed: Int,
+) -> Applied {
+  case ordered_index.first(board.pocket_queue) {
+    Error(Nil) -> Ok(#(board, NoPocketAvailable))
+    Ok(pocket_key) -> {
       let source = lease_id.next(at_ms: at, seed:, last_id: board.last_lease_id)
       use id <- result.try(
         result.map_error(source, fn(cause) {
@@ -660,8 +695,7 @@ fn end_lease(
 
 // --- Shed versions ----------------------------------------------------------
 
-/// A nacked version comes back with the time of its first nack, and any other
-/// without one.
+/// A nacked version becomes a dead letter, and any other a discard.
 fn keep_shed_version(
   board board: Board,
   lease lease: Lease,
@@ -669,9 +703,12 @@ fn keep_shed_version(
   at at: Int,
 ) -> Board {
   let Lease(pocket_key:, consumer:, ..) = lease
-  case version.note {
-    None -> keep_discard(board:, pocket_key:, version:, at:)
-    Some(nacked_at) -> {
+  case version.reason {
+    ShedSuperseded | ShedStale ->
+      keep_discard(board:, pocket_key:, version:, at:)
+    ShedNacked -> {
+      // `mark` gives every nack a time.
+      let nacked_at = option.unwrap(version.note, at)
       let expires_at = at + board.config.dead_letter_ttl_ms
       let entry =
         DeadLetter(
