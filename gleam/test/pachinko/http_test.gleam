@@ -79,11 +79,13 @@ fn with_listener(
         host: "127.0.0.1",
         port: 0,
         on_start: process.send(starts, _),
+        on_activity: fn(_activity) { Nil },
         handle: http.handle(request: _, service:, config:),
       ),
     )
     |> supervisor.start
-  let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
+  let assert Ok(Ok(listener.Listening(port:, ..))) =
+    process.receive(starts, within: 5000)
   run(port)
   process.unlink(root.pid)
   stop(root.pid)

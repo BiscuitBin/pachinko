@@ -777,15 +777,34 @@ gleam-build: gleam-manifest-check
 gleam-lint: gleam-manifest-check
     just _in-gleam sh ../scripts/run_glinter.sh
 
+# The program that `gleam-serve` runs, into gleam/build/erlang-shipment. Gleam
+# compiles all of it anew each time, and then names a start script of its own, which
+# is not the one to use.
+[private]
+_gleam-export: gleam-manifest-check
+    just _in-gleam gleam export erlang-shipment
+
+# Flags go to `pachinko serve`. What the build says shows only if it fails, so the
+# output is that of the service.
+[group('develop')]
+[no-exit-message]
+[doc('Build and run the Gleam service in the foreground, with the given flags')]
+gleam-serve *args:
+    #!/bin/sh
+    set -eu
+    output=$(just _gleam-export 2>&1) || { printf '%s\n' "$output" >&2; exit 1; }
+    exec scripts/run_gleam_serve.sh serve "$@"
+
+# Some tests start the program.
 [group('gate')]
 [doc('Run the Gleam tests')]
-gleam-test: gleam-manifest-check
+gleam-test: _gleam-export
     just _in-gleam gleam test
 
 # A report with no floor, so outside the gate (Oracle ruling O10, decision 0044).
 [group('report')]
 [doc('Report the lines that the Gleam tests run, into gleam/build/coverage')]
-gleam-coverage: gleam-build
+gleam-coverage: gleam-build _gleam-export
     python -B scripts/gleam_coverage.py
 
 # --------------------------------------------------------------- aggregate ---

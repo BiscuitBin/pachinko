@@ -10,12 +10,14 @@ import gleam/list
 import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import gleam/string_tree
-import pachinko/listener.{type Answer, type ListenError, type Request}
+import pachinko/listener.{
+  type Answer, type ListenError, type Listening, type Request, Listening,
+}
 
 /// Runs a function with the port of a listener and the process of its supervisor.
 fn with_listener(
   handle handle: fn(Request) -> Answer,
-  run run: fn(Int, Pid, Subject(Result(Int, ListenError))) -> Nil,
+  run run: fn(Int, Pid, Subject(Result(Listening, ListenError))) -> Nil,
 ) -> Nil {
   let starts = process.new_subject()
   let assert Ok(root) =
@@ -24,10 +26,12 @@ fn with_listener(
       host: "127.0.0.1",
       port: 0,
       on_start: process.send(starts, _),
+      on_activity: fn(_activity) { Nil },
       handle:,
     ))
     |> supervisor.start
-  let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
+  let assert Ok(Ok(Listening(port:, ..))) =
+    process.receive(starts, within: 5000)
   run(port, root.pid, starts)
   process.unlink(root.pid)
   stop(root.pid)
@@ -320,7 +324,8 @@ pub fn a_listener_that_ends_starts_again_under_another_name_test() -> Nil {
   let old_name = listener_name(old_port)
   let assert [old] = children(root)
   stop(old)
-  let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
+  let assert Ok(Ok(Listening(port:, ..))) =
+    process.receive(starts, within: 5000)
   assert listener_name(port) != old_name
   assert exchange(port, get <> "\r\n").0 == 200
 }
@@ -367,6 +372,7 @@ pub fn an_address_that_is_none_is_reported_test() -> Nil {
         host:,
         port: 0,
         on_start: process.send(starts, _),
+        on_activity: fn(_activity) { Nil },
         handle: echo_request,
       ))
       |> supervisor.start

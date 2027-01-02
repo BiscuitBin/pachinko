@@ -1,5 +1,8 @@
-%% Changes the replies that cowboy makes up by itself, as Oracle ruling O51 says.
-%% Such a reply has an empty body, and none of ours with the same status has.
+%% Stands between cowboy and each request. It tells when a request begins and
+%% when it ends.
+%%
+%% It also changes the replies that cowboy makes up by itself, as Oracle ruling O51
+%% says. Such a reply has an empty body, and none of ours with the same status has.
 %%
 %% Nothing is logged here. Each failure behind such a reply is logged where it is
 %% found: by pachinko_listener_ffi or by cowboy.
@@ -9,20 +12,26 @@
 -behaviour(cowboy_stream).
 -export([init/3, data/4, info/3, terminate/3, early_error/5]).
 
-%% The state is how far the body of the request is, and the state of the next handler:
+%% The state is the function to tell, how far the body of the request is, and the state
+%% of the next handler:
 %%
 %%   unread  -- our code reads it --> reading -- its end is here --> read
 %%   unread  -- its end is here -->  arrived -- our code reads it --> read
-init(Stream, Request, Options) ->
-    change(unread, cowboy_stream:init(Stream, Request, Options)).
+%%
+%% All of this runs in the process of the connection.
+init(Stream, Request, #{env := #{on_activity := OnActivity}} = Options) ->
+    #{method := Method, path := Path} = Request,
+    OnActivity({request_began, self(), Method, Path}),
+    change(OnActivity, unread, cowboy_stream:init(Stream, Request, Options)).
 
-data(Stream, IsLast, Data, {Body, Next}) ->
-    change(after_data(IsLast, Body), cowboy_stream:data(Stream, IsLast, Data, Next)).
+data(Stream, IsLast, Data, {OnActivity, Body, Next}) ->
+    change(OnActivity, after_data(IsLast, Body), cowboy_stream:data(Stream, IsLast, Data, Next)).
 
-info(Stream, Message, {Body, Next}) ->
-    change(after_message(Message, Body), cowboy_stream:info(Stream, Message, Next)).
+info(Stream, Message, {OnActivity, Body, Next}) ->
+    change(OnActivity, after_message(Message, Body), cowboy_stream:info(Stream, Message, Next)).
 
-terminate(Stream, Reason, {_Body, Next}) ->
+terminate(Stream, Reason, {OnActivity, _Body, Next}) ->
+    OnActivity({request_ended, self()}),
     cowboy_stream:terminate(Stream, Reason, Next).
 
 after_data(fin, unread) -> arrived;
@@ -39,8 +48,9 @@ after_message(_, Body) -> Body.
 early_error(Stream, Reason, Request, Reply, Options) ->
     hide_server(hide_failure(cowboy_stream:early_error(Stream, Reason, Request, Reply, Options))).
 
-change(Body, {Commands, Next}) ->
-    {lists:flatmap(fun(Command) -> change_command(Command, Body) end, Commands), {Body, Next}}.
+change(OnActivity, Body, {Commands, Next}) ->
+    Changed = lists:flatmap(fun(Command) -> change_command(Command, Body) end, Commands),
+    {Changed, {OnActivity, Body, Next}}.
 
 %% cowboy cannot decode what is left of a chunked body, and closes the connection.
 change_command({response, 400, Headers, <<>>}, Body) ->

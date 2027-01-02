@@ -14,7 +14,6 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/otp/supervision
 import gleam/string
-import pachinko
 import pachinko/board.{
   type Command, type TickReport, Ack, Batch, Created, Failed,
   LeaseIdSourceFailed, LeaseNotActive, LeaseView, Marked, Nack,
@@ -1622,18 +1621,6 @@ pub fn a_stop_logs_no_error_and_reports_no_failure_test() -> Nil {
   assert logs == []
   assert process.receive(first.failures, within: 0) == Error(Nil)
   assert process.receive(second.failures, within: 0) == Error(Nil)
-}
-
-/// The program itself has a board.
-pub fn the_program_starts_the_board_test() -> Nil {
-  let assert Ok(root) =
-    pachinko.start_supervisor(host: "127.0.0.1", port: 0, on_start: fn(_) {
-      Nil
-    })
-  let assert [_warden, _listener, board_supervisor] = children(root.pid)
-  assert list.length(children(board_supervisor)) == 3
-  process.unlink(root.pid)
-  stop_supervisor(root.pid)
 }
 
 /// The settings that the command line gives.
