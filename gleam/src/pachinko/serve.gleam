@@ -73,7 +73,9 @@ type State {
     selector: Selector(Event),
     /// The requests in progress, by their connection.
     busy: Dict(Pid, InProgress),
+    /// By a failure that has been logged.
     has_failed: Bool,
+    has_given_up: Bool,
   )
 }
 
@@ -105,7 +107,11 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
   let events = process.new_subject()
   let listener_starts = process.new_subject()
   let board_starts = process.new_subject()
-  host.on_stop_signal(fn() { process.send(events, StopWanted) })
+  let stops = new_atomics(size: 1, options: [])
+  host.on_stop_signal(fn() {
+    add_atomic(stops, index: 1, increment: 1)
+    process.send(events, StopWanted)
+  })
   let service =
     board_owner.settings(config:, effects:, on_failure: fn(_failure) {
       process.send(events, ServiceFailed)
@@ -118,7 +124,9 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
     case started, board_owner.readiness(service) {
       Ok(Listening(port:, ..)), Error(warden.Starting) ->
         host.on_listening(config.log_level, show(config.listen, port))
-      // It has failed, or this is not its first start.
+      // It failed during a stop, and starts again.
+      Ok(listening), Error(warden.Stopping) ->
+        listener.refuse_connections(listening)
       _, _ -> Nil
     }
   }
@@ -129,7 +137,16 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
       config:,
       service:,
       on_listener_start:,
-      on_board_start: process.send(board_starts, _),
+      start_board: fn(start) {
+        // A service that has to stop must not say that it is ready.
+        case get_atomic(stops, index: 1) {
+          0 -> Nil
+          _ -> board_owner.begin_drain(service)
+        }
+        use started <- result.map(start())
+        process.send(board_starts, started.pid)
+        started
+      },
       on_activity: fn(activity) {
         process.send(events, RequestChanged(activity))
       },
@@ -147,6 +164,7 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
         selector: select_events(events, listener_starts),
         busy: dict.new(),
         has_failed: False,
+        has_given_up: False,
       ))
     _, Ok(Error(error)), _ -> fail(explain(error, config.listen))
     _, _, _ -> fail("the board does not start")
@@ -161,15 +179,10 @@ fn start_supervisor(
   config config: Config,
   service service: Service,
   on_listener_start on_start: fn(Result(Listening, ListenError)) -> Nil,
-  on_board_start on_board_start: fn(Pid) -> Nil,
+  start_board start_board: fn(fn() -> StartResult(Nil)) -> StartResult(Nil),
   on_activity on_activity: fn(Activity) -> Nil,
 ) -> StartResult(Supervisor) {
   let board = board_owner.board_child(service)
-  let start_board = fn() {
-    use started <- result.map(board.start())
-    on_board_start(started.pid)
-    started
-  }
   supervisor.new(supervisor.OneForOne)
   |> supervisor.auto_shutdown(supervisor.AnySignificant)
   |> supervisor.add(board_owner.warden_child(service))
@@ -182,7 +195,9 @@ fn start_supervisor(
       handle: answer(request: _, service:, config:),
     ),
   )
-  |> supervisor.add(ChildSpecification(..board, start: start_board))
+  |> supervisor.add(
+    ChildSpecification(..board, start: fn() { start_board(board.start) }),
+  )
   |> supervisor.start
 }
 
@@ -315,8 +330,8 @@ fn note(state: State, event: Event) -> State {
       if Some(monitor) == state.board_supervisor
     -> {
       // It ends with `normal` only if it is asked to. Otherwise it gave up (O6).
-      let has_failed = state.has_failed || reason != process.Normal
-      State(..state, board_supervisor: None, has_failed:)
+      let has_given_up = reason != process.Normal
+      State(..state, board_supervisor: None, has_given_up:)
     }
     ProcessEnded(process.ProcessDown(pid:, ..)) ->
       State(..state, busy: dict.delete(state.busy, pid))
@@ -346,7 +361,7 @@ fn stop(state: State) -> Int {
     listener.close(
       listening: state.listening,
       supervisor: state.supervisor,
-      within_ms: deadline_ms - board_owner.now_ms(state.service),
+      within_ms: int.max(0, deadline_ms - board_owner.now_ms(state.service)),
     )
   case was_enough {
     True -> Nil
@@ -365,11 +380,16 @@ fn stop(state: State) -> Int {
     True -> log.error("the service did not stop in time and was killed")
     False -> Nil
   }
-  // The board can have failed until `board_owner.stop` began.
-  let has_failed = note_rest(state).has_failed
+  // The board can have failed until `board_owner.stop` began. Whoever stops it then
+  // logs no failure.
+  let State(has_failed:, has_given_up:, ..) = note_rest(state)
+  case has_given_up && !has_failed {
+    True -> log.error("the board had failed too often when the service stopped")
+    False -> Nil
+  }
   stop_supervisor(state.supervisor)
   log.info("the service has stopped")
-  case has_failed || was_killed {
+  case has_failed || has_given_up || was_killed {
     True -> config.failure_exit_status
     False -> 0
   }
@@ -384,7 +404,14 @@ fn finish_requests(state: State) -> State {
   }
   case event {
     Error(Nil) | Ok(GraceOver) -> state
-    Ok(event) -> finish_requests(note(state, event))
+    Ok(event) -> {
+      case event {
+        // It had started before the stop began, and nobody had looked yet.
+        ListenerStarted(Ok(listening)) -> listener.refuse_connections(listening)
+        _ -> Nil
+      }
+      finish_requests(note(state, event))
+    }
   }
 }
 
@@ -414,6 +441,22 @@ fn note_rest(state: State) -> State {
     Error(Nil) -> state
   }
 }
+
+/// Numbers that processes share.
+type Atomics
+
+@external(erlang, "atomics", "new")
+fn new_atomics(size size: Int, options options: List(Nil)) -> Atomics
+
+@external(erlang, "atomics", "add")
+fn add_atomic(
+  atomics: Atomics,
+  index index: Int,
+  increment increment: Int,
+) -> Nil
+
+@external(erlang, "atomics", "get")
+fn get_atomic(atomics: Atomics, index index: Int) -> Int
 
 @external(erlang, "pachinko_owner_ffi", "stop_supervisor")
 fn stop_supervisor(pid: Pid) -> Nil

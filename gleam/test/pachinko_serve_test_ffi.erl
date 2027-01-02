@@ -6,9 +6,13 @@
 -module(pachinko_serve_test_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([start/2, start_copy/3, start_with_file/3, vm_command/1, start_with_reader/1, close_reader/1, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
+-export([start/2, start_unbuilt/1, start_without_erlang/1, start_held/2, is_held/1, release/1]).
+-export([start_with_file/3, vm_command/1, start_with_reader/1, close_reader/1]).
+-export([ output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1]).
+-export([next_listener_is_suspended/1, receive_text/2, capture_warnings/1]).
 
 -define(launcher, "scripts/run_gleam_serve.sh").
+-define(program, ["gleam", "build", "erlang-shipment"]).
 
 %% The program runs in an empty folder of its own. Its output goes to files beside
 %% that, because a port cannot tell the two streams apart.
@@ -24,16 +28,61 @@ folder() ->
     ok = filelib:ensure_path(filename:join(Folder, "cwd")),
     Folder.
 
-%% Starts a copy of the launcher in a tree that holds only this folder beside it, and
-%% by its relative name.
-start_copy(Arguments, Environment, Beside) ->
+%% These start a copy of the launcher, in a tree of its own.
+
+start_unbuilt(Arguments) ->
+    Folder = tree(),
+    %% `mkdir` may have come before the build.
+    ok = filelib:ensure_path(filename:join([Folder | ?program])),
+    start(Folder, filename:join(Folder, "cwd"), filename:join(Folder, ?launcher), Arguments, []).
+
+%% With CDPATH, `cd` prints where it went, if the launcher is called by its relative
+%% name.
+start_without_erlang(Arguments) ->
+    Folder = built_tree(),
+    Tools = filename:join(Folder, "tools"),
+    ok = filelib:ensure_path(Tools),
+    [symlink(os:find_executable(Tool), filename:join(Tools, Tool)) || Tool <- ["dirname", "env", "ps", "sed", "sh", "tr"]],
+    start(Folder, Folder, ?launcher, Arguments, [{<<"PATH">>, list_to_binary(Tools)}, {<<"CDPATH">>, <<".">>}]).
+
+%% The launcher stops where it calls this tool, until `release`. Its temporary folder
+%% is the folder that it runs in.
+start_held(Arguments, Tool) ->
+    Folder = built_tree(),
+    Cwd = filename:join(Folder, "cwd"),
+    Held = filename:join([Folder, ".pixi/envs/default/bin", binary_to_list(Tool)]),
+    ok = filelib:ensure_dir(Held),
+    Text = [
+        "#!/bin/sh\n: >'", Folder, "/held'\n",
+        "while [ ! -e '", Folder, "/released' ]; do sleep 0.02; done\n",
+        "exec '", os:find_executable(binary_to_list(Tool)), "' \"$@\"\n"
+    ],
+    ok = file:write_file(Held, Text),
+    ok = file:change_mode(Held, 8#755),
+    start(Folder, Cwd, filename:join(Folder, ?launcher), Arguments, [{<<"TMPDIR">>, list_to_binary(Cwd)}]).
+
+is_held({program, _, _, Folder}) -> filelib:is_file(filename:join(Folder, "held")).
+
+release({program, _, _, Folder}) ->
+    ok = file:write_file(filename:join(Folder, "released"), <<>>),
+    nil.
+
+tree() ->
     Folder = folder(),
-    ok = filelib:ensure_path(filename:join(Folder, Beside)),
     Copy = filename:join(Folder, ?launcher),
     ok = filelib:ensure_dir(Copy),
     {ok, _} = file:copy(launcher(), Copy),
     ok = file:change_mode(Copy, 8#755),
-    start(Folder, Folder, ?launcher, Arguments, Environment).
+    Folder.
+
+built_tree() ->
+    Folder = tree(),
+    Program = filename:join([Folder | ?program]),
+    ok = filelib:ensure_dir(Program),
+    symlink(filename:absname("build/erlang-shipment"), Program),
+    Folder.
+
+symlink(Target, Name) -> ok = file:make_symlink(Target, Name).
 
 start_with_file(Arguments, Name, Text) ->
     Folder = folder(),
@@ -47,14 +96,28 @@ start_with_reader(Arguments) ->
     Pipe = filename:join(Folder, "err"),
     [] = os:cmd("mkfifo " ++ Pipe),
     Program = start(Folder, filename:join(Folder, "cwd"), launcher(), Arguments, []),
-    %% Waits for the other end.
-    {ok, Reader} = file:open(Pipe, [read, raw]),
-    ok = file:delete(Pipe),
+    %% To open the pipe is to wait for the other end.
+    Owner = self(),
+    Reader = spawn_link(fun() ->
+        {ok, File} = file:open(Pipe, [read, raw]),
+        Owner ! {self(), is_open},
+        receive
+            close -> ok = file:close(File)
+        end,
+        Owner ! {self(), is_closed}
+    end),
+    receive
+        {Reader, is_open} -> ok = file:delete(Pipe)
+    after 30000 -> error(no_log)
+    end,
     {Program, Reader}.
 
 close_reader(Reader) ->
-    ok = file:close(Reader),
-    nil.
+    Reader ! close,
+    receive
+        {Reader, is_closed} -> nil
+    after 30000 -> error(reader_does_not_close)
+    end.
 
 start(Folder, Cwd, Launcher, Arguments, Environment) ->
     Owner = self(),
@@ -68,7 +131,7 @@ start(Folder, Cwd, Launcher, Arguments, Environment) ->
     end),
     receive
         {Start, Pid} -> {program, Keeper, Pid, Folder}
-    after 5000 -> error(program_does_not_start)
+    after 30000 -> error(program_does_not_start)
     end.
 
 open(Folder, Cwd, Launcher, Arguments, Environment) ->
@@ -76,6 +139,8 @@ open(Folder, Cwd, Launcher, Arguments, Environment) ->
     %% is its child until it ends. After that the id may belong to somebody else.
     Script =
         "out=$1 err=$2; shift 2; exec 5<&0\n"
+        %% Such a variable must not disturb the launcher. Erlang cannot pass it on.
+        "NOT_TEXT=$(printf '\\377\\376'); export NOT_TEXT\n"
         "{\n"
         "  while read -r _; do :; done\n"
         "  watcher=$(exec sh -c 'echo $PPID')\n"
@@ -127,7 +192,7 @@ signal({program, Keeper, _, _}, Name) ->
     Keeper ! {signal, binary_to_list(Name), self(), Reply},
     receive
         Reply -> nil
-    after 5000 -> error(no_keeper)
+    after 30000 -> error(no_keeper)
     end.
 
 vm(Launcher) ->
@@ -165,28 +230,37 @@ wait({program, Keeper, _, Folder}, Within) ->
     end.
 
 receive_text(Socket, Bytes) ->
-    {ok, Text} = gen_tcp:recv(Socket, Bytes, 5000),
+    {ok, Text} = gen_tcp:recv(Socket, Bytes, 30000),
     Text.
 
 can_connect(Port) ->
-    case gen_tcp:connect({127, 0, 0, 1}, Port, [], 5000) of
+    case gen_tcp:connect({127, 0, 0, 1}, Port, [], 30000) of
         {ok, Socket} -> gen_tcp:close(Socket), true;
         {error, econnrefused} -> false
     end.
 
 supervisors(Port) ->
-    [Pid] = [Pid || {P, Pid} <- listeners(), P =:= Port],
+    Pid = wait_for(fun() -> [Pid || {P, Pid} <- listeners(), P =:= Port] end, 3000),
     {dictionary, Dictionary} = process_info(Pid, dictionary),
     [Child, Root | _] = proplists:get_value('$ancestors', Dictionary),
     [Child, Root].
 
-next_port(Old) -> next_port(Old, 500).
+next_port(Old) -> wait_for(fun() -> [Port || {Port, _} <- listeners(), Port =/= Old] end, 3000).
 
-next_port(Old, Tries) when Tries > 0 ->
-    case [Port || {Port, _} <- listeners(), Port =/= Old] of
-        [Port] -> Port;
-        [] -> timer:sleep(10), next_port(Old, Tries - 1)
+wait_for(Find, Tries) when Tries > 0 ->
+    case Find() of
+        [Found] -> Found;
+        [] -> timer:sleep(10), wait_for(Find, Tries - 1)
     end.
+
+%% Kills this child of our supervisor, which is a listener, and returns whether the next
+%% one takes no connection, as soon as it is there.
+next_listener_is_suspended(Child) ->
+    Known = [Name || {Name, _} <- ranch_server:get_listener_sups()],
+    exit(Child, kill),
+    Next = wait_for(fun() -> [Name || {Name, _} <- ranch_server:get_listener_sups(), not lists:member(Name, Known)] end, 3000),
+    %% It starts and is suspended then. This fails if the listener ends before that.
+    wait_for(fun() -> [true || ranch:get_status(Next) =:= suspended] end, 3000).
 
 %% Only the tests of one module run at a time, and each stops its service. ranch
 %% fails to answer while a listener comes or goes.
@@ -195,4 +269,20 @@ listeners() ->
         [{Port, Pid} || #{port := Port, pid := Pid, status := running} <- maps:values(ranch:info())]
     catch
         _:_ -> []
+    end.
+
+capture_warnings(Run) ->
+    Self = self(),
+    ok = logger:add_handler(?MODULE, pachinko_owner_test_ffi, #{config => Self, level => warning}),
+    try
+        Run()
+    after
+        logger:remove_handler(?MODULE)
+    end,
+    [Entry || {_, Text} = Entry <- captured(), string:prefix(Text, "report") =:= nomatch].
+
+captured() ->
+    receive
+        {pachinko_owner_test_ffi, Entry} -> [Entry | captured()]
+    after 0 -> []
     end.
