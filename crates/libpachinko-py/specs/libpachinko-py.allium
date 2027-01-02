@@ -427,7 +427,7 @@ surface PyPocketAccess {
         -- its state now. Versions shed in a lost answer cannot be read
         -- again. A lost Pocket.create gives no pocket.
         --
-        -- The caller does not know how many numbers the call used. It keeps
+        -- The caller may not know how many numbers the call used. It keeps
         -- BoardPromises by going on from next_number + 2 after a create or
         -- a publish, and from position + 1 after a move. It can publish the
         -- same record_key, rank and payload again at once from that number.

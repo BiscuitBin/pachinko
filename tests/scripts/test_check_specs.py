@@ -106,6 +106,8 @@ class CheckSpecsTests(unittest.TestCase):
         calls = re.findall(r"alliumpy gate .*\\\n(.*)", justfile)
         groups = [" ".join(f"{d.as_posix()}/" for d in group) for group in check_specs.SPEC_GROUPS]
         self.assertEqual(groups, [folders.strip() for folders in calls])
+        on_disk = {REPO_ROOT / "docs" / "specs", *REPO_ROOT.glob("crates/*/specs")}
+        self.assertEqual({REPO_ROOT / d for group in check_specs.SPEC_GROUPS for d in group}, on_disk)
 
     def test_valid_spec_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
