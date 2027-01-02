@@ -96,6 +96,13 @@ class StartFailures(Checks):
         ]
         self.assert_failures("pachinko: usage:", cases)
 
+    def test_an_argument_that_is_no_text(self) -> None:
+        for arguments in (("--sweep-ms", "\udcff"), ("\udcff",)):  # The byte 0xFF.
+            with self.subTest(arguments):
+                ended = run("serve", *ANY_PORT, *arguments)
+                self.assertEqual((ended.status, ended.stdout), (1, ""), ended)
+                self.assertRegex(ended.stderr, r"(?m)^pachinko: usage:")
+
     def test_numbers_out_of_range(self) -> None:
         start = ("serve", *ANY_PORT)
         cases: list[Case] = [

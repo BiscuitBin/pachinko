@@ -6,7 +6,7 @@ import unittest
 from typing import override
 
 import wire
-from api import dump, version
+from api import b64, dump, version
 from case import FreshCase
 from program import accepts, poll
 from wire import JSON
@@ -79,6 +79,22 @@ class Shutdown(FreshCase):
         self.assertTrue(self.service.program.is_running())
         self.assert_outcome(request.finish(), "created")
         self.assert_exits_0(since, 0, 10)  # The window ends with the last request.
+
+    def test_a_large_reply_on_its_way_arrives_whole(self) -> None:
+        """Larger than what the two sockets hold, and read only after the signal."""
+        self.start_with_grace(20_000)
+        mebibyte = b"x" * 1024 * 1024
+        for number in range(12):
+            self.assertEqual(self.api.put("p", f"k{number}", 1, mebibyte).status, 200)
+        with wire.Connection(self.service.address) as connection:
+            pull = dump({"limit": 100})
+            connection.send(wire.request_bytes("POST", "/consumers/c/pull", pull))
+            time.sleep(0.5)
+            since = self.stop_with()
+            self.assertTrue(poll(lambda: not accepts(self.service.address), 5))
+            records = self.batch(connection.read_reply())["records"]
+        self.assertEqual([r["payload"] for r in records], [b64(mebibyte)] * 12)
+        self.assert_exits_0(since, 0, 10)
 
     def test_readyz_says_stopping_on_a_connection_that_is_still_open(self) -> None:
         """New connections are refused, so only an older connection can ask. It is still
