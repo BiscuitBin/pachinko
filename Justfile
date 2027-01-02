@@ -515,11 +515,14 @@ check-agents: _env
 # The specifications, checked mechanically: `alliumpy gate` runs upstream check
 # and analyse together, failing on any diagnostic (info included), finding, or
 # unreadable file, and emits GitHub annotations in CI. `scripts/check_specs.py`
-# rejects stale or malformed waivers and undefined config references. Each run
-# takes every folder that its modules import from, because a `use` of a module
-# outside the run fails as unresolved. Waiver terms: docs/how-to/work-with-the-specs.md.
+# rejects stale or malformed waivers and undefined config references, and checks
+# the names in the board's specification and in the layer map. Each run takes
+# every folder that its modules import from, because a `use` of a module
+# outside the run fails as unresolved. docs/specs/ runs alone, which shows that
+# the board's specification needs no other. Waiver terms:
+# docs/how-to/work-with-the-specs.md.
 [group('gate')]
-[doc('Verify Allium specs: diagnostics, findings, waivers, and config refs')]
+[doc('Verify Allium specs: diagnostics, findings, waivers, config refs, and the layer map')]
 check-specs: _env
     #!/bin/sh
     set -eu
@@ -528,7 +531,7 @@ check-specs: _env
         fmt=github
     fi
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
-        docs/specs/ crates/pocket/specs/ crates/record-queue/specs/
+        docs/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \

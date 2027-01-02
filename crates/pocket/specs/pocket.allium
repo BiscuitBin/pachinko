@@ -16,7 +16,7 @@
 -- Excludes
 --   - Every rule about records: the record queue's specification, which
 --     this module imports and does not repeat.
---   - The order of the pockets: docs/specs/pocket-queue.allium.
+--   - The order of the pockets: docs/specs/pachinko.allium.
 --   - What stays with the board, in docs/specs/pachinko.allium: the
 --     counter that numbers pockets and records, one pocket for each key,
 --     positions below the next number, the valid form of a pocket key and

@@ -1,7 +1,7 @@
 ---
 id: T107
 title: "Make the board specification an independent layer"
-status: todo
+status: done
 depends_on: [T104]
 parallel_with: [T105, T106]
 branch: ticket/t107-board-specification-own-layer
@@ -236,3 +236,98 @@ reviewers (`conformance`, `breakage`) in parallel per `.scratch/tickets/CONVENTI
 checking the duty map, semantic map correspondence, planted-fault tests, and standalone gate.
 **Verification:** `just check-specs`, `just check-agents`, `just check-docs`,
 `just plan-spec pachinko`, `just model-spec pachinko`, then `just check`.
+
+## Hand-back notes
+
+Quoted outputs are from commit `9dc9215`, unless a line names another commit. The commits after it
+change only this ticket.
+
+- **Baseline:** `just check` at `55de065`, before any edit: "All checks passed and the worktree is
+  unchanged."
+- **Commits:** `d382337` (the board's specification), `0257e04` (the layer map), `5d34e3b` (two
+  decisions and the testing page), `70cb266` and `3af6f22` (review of these three), `ed506e4` (merges
+  `main` with `T105`), `6fadde2` (`docs/specs/` checked alone, the old file deleted), `9aeb421` (the
+  checks of names and the map), `f353ee2` (the how-to page) and `9dc9215` (Copilot's last look).
+
+### Allowed by the maintainer on 2027-01-01, by question dialog
+
+- Two changes outside "Files touched": the sentence in `record-queue.allium` that said that the board's
+  file refers to it for its words, and the path of the layer map in the pattern of the `check-specs`
+  hook in `.pre-commit-config.yaml`.
+
+### Differences from this ticket
+
+- **`create` lost a promise.** The board creates a pocket with `rank_memory` null, which means
+  `every_key`. Section 2 has no such argument and did not say what replaces it. `PublishResult` and
+  `MonotonicKeyRanks` now say it as a result: a pocket never forgets the highest rank of a key. The
+  layer map names the setting.
+- **`PullFindsNoPocket`** guards on a count of 0. Section 1 gave it a `min_by`, which has no answer then.
+- **`EndHoldResult`** names all six ends of a held record. Section 2 left out those without a shed
+  version, and the guarantees of `Consuming` rest on them.
+- **`held_records` and `nacked_at`** are the board's picture of a pocket after a call. No lower surface
+  shows the time of a nack while a record is held, and no call returns the whole held list. The board
+  gives the time itself, and gets it back with the shed version. Nothing asks the pocket to change.
+- **`HeldOnlyHasHeldRecords`** is an `if` and an `else`: the planner prints the form of two
+  `implies` with broken brackets.
+- **`pocket-queue.allium`** went with the links to it, after `T105` had merged, and not with the board's
+  file: a hook refuses a commit while a page links to a file that is gone.
+
+### Choices of the team, not the maintainer's
+
+- **`transitions state`** on the board's `Pocket`, with six changes, so that the planner lists them.
+- **Three checks beyond section 6:** the number of arguments of a `PocketWork` call, the values of the
+  board's enums, and `board.next_position` read inside `ensures` after the rule has changed it.
+- **The script requires one form and refuses the rest.** `PocketWork` stands only in
+  `let answer = PocketWork.operation(...)`, and the map cites a name only as `` `file.allium`: `Name` ``.
+  The table in `docs/how-to/work-with-the-specs.md` says what no check sees.
+
+### For later tickets
+
+- **Board slice 1** still has to choose how the board loses no shed version if dropping an acked payload
+  panics. The layer map marks the gap.
+- Eight invariants on records that are not held are promises in words now. `just plan-spec pachinko`
+  lists no obligation for them. Section 4 of the layer map names the slice that tests each.
+
+### Verification
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check` | 0 | "All checks passed and the worktree is unchanged." |
+| `just check-specs`, in it | 0 | 1, 2 and 3 files, each "0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed", and "waivers, config references, the board and the layer map verified" |
+| `just check-agents`, in it | 0 | "Ran 32 tests", "OK" |
+| `just check-docs`, in it | 0 | "Validated 58 pages and 58 canonical topics." |
+| `just plan-spec pachinko` | 0 | 259 obligations, 226 before; six are state changes of `Pocket`; no diagnostic |
+| `just model-spec pachinko` | 0 | 8 entities, 8 value types, 7 enums, no diagnostic |
+
+**Nothing was lost.** One reviewer listed 393 promises of the two old files before any new text existed,
+and checked each against the result. None is lost, and none is weaker. A script compared the 38 rules,
+old against new: the same rules, in the same order, with the same triggers. Of the public surfaces,
+two sentences and one comment changed in wording, and `Consuming` shows `rank` and `payload` where it
+had `held_rank` and `held_payload`.
+
+**The board's rules were also run as a model** over a pocket written from the two lower
+specifications: 4,000 random runs, 280,000 steps. `LeasedPocketIsHeld`, `OutstandingOnlyWhileLeased`,
+`InLineHasPosition`, `LapsedPocketIsQueued` and `UniquePocketPosition` held after every step, and no
+version was lost or doubled. The model is a translation by hand, and is not in the repository.
+
+**Each new check was seen to fail.** `tests/scripts/test_check_specs.py` plants a fault for each. Every
+fault that the reviewers got past the first version was planted again in a copy of the real files.
+Each is caught, or is of a kind that the how-to page names as unseen.
+
+### Review record (section 14)
+
+The maintainer asked that Neon write the specification. So Neon wrote part 1 and reviewed part 2, and
+the Claude pane did the reverse. Each part had one round and a check of its fixes.
+
+| Part | Reviewers | Findings | Record |
+| --- | --- | --- | --- |
+| 1, `d382337` and `0257e04` | Codex `gpt-6.2-sol` (conformance), Claude Opus 5.6 (breakage), GitHub Copilot by reading | 20, or 17 without doubles: 1 high, 7 medium, 9 low. Two more from the check of the fixes | `ai_tmp/review/T107-1/verdicts.md` |
+| 2, before `6fadde2` | Codex `gpt-6.2-sol` (conformance), Neon (breakage) | 14, all valid in whole or in part. Two small rests from the check of the fixes | `ai_tmp/review/T107-2/verdicts.md` |
+| Both, `f353ee2` | GitHub Copilot by reading | 7, all low: 3 fixed, 4 rejected with the writer's agreement | `ai_tmp/review/T107-2/findings-copilot.md` |
+
+- **The high one of part 1:** `PublishResult` revived an idle or a parked pocket for a stale or a refused
+  publish too. Only an accepted, higher rank revives one now.
+- **Those of part 2** let a fault pass: a rule cited from the wrong file, a row that was gone, a call or a
+  field in a form that the script did not know.
+- **Rejected whole:** only the four of Copilot's last look. Where another finding is valid in part, its
+  finder agreed to the rest. The verdicts give every reason.

@@ -10,17 +10,20 @@ requires: []
 
 The Allium specifications decide what the crates do, and they win whenever code, handbook
 or tests disagree with them
-([decision 0002](../decisions/0002-specs-are-the-source-of-truth.md)). Each one imports the
-ones below it and does not repeat their rules:
+([decision 0002](../decisions/0002-specs-are-the-source-of-truth.md)).
+[`pachinko.allium`](../specs/pachinko.allium) stands alone as the board layer, owns the
+pocket queue, and imports nothing; the
+[Specification layer map](../reference/spec-layer-map.md) matches its needs and promises
+against the lower layers. Each other module imports every specification that a solid
+arrow leads to, and does not repeat its rules:
 
 ```mermaid
 flowchart TD
-    B["Board and leases: pachinko.allium"] --> Q["Pocket queue: pocket-queue.allium"]
-    B --> P["One pocket: pocket.allium"]
-    Q --> P
+    B["Board, leases and pocket queue: pachinko.allium"] -. "mapped in spec-layer-map.md" .-> P["One pocket: pocket.allium"]
     P --> R["Records in a pocket: record-queue.allium"]
-    B --> R
-    Y["Python interface: record-queue-py.allium"] --> R
+    Y["Python record queue: record-queue-py.allium"] --> R
+    Z["Python pocket: libpachinko-py.allium"] --> P
+    Z --> R
 ```
 
 ```mermaid
@@ -59,4 +62,5 @@ A specification leaves out programming language, framework, storage, transport a
 layout. [Decisions](../decisions/README.md) and [Quality gates](../reference/quality-gates.md)
 govern how this repository builds the code.
 Behaviour outside a module's scope belongs in another module. A module imports one whose
-rules it uses; see [Work with the specifications](../how-to/work-with-the-specs.md).
+rules it uses, except the board, which states its needs itself; see
+[Work with the specifications](../how-to/work-with-the-specs.md).

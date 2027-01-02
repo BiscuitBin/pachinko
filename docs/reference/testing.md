@@ -18,7 +18,7 @@ requires: []
 ## Tests from the specifications
 
 `just plan-spec <module>` prints test obligations for one specification module, such as
-`pachinko`, `pocket-queue` or `pocket`, covering each rule, invariant, transition and
+`pachinko` or `pocket`, covering each rule, invariant, transition and
 surface clause. They are a base suggestion list and no gate reads them
 ([Work with the specifications](../how-to/work-with-the-specs.md)).
 
@@ -30,7 +30,9 @@ The planner emits nothing for these, so write tests by hand:
 - What a rule must leave unchanged.
 - Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `min`,
   `min_by`, `max`, `filter`, `is_last_number`.
-- The states of a pocket: they are worked out, so the planner sees no transition.
+- The states of a pocket in `pocket.allium`: it works its states out, so the planner sees
+  no state change (the planner covers the board's `Pocket` and its six state changes in
+  `pachinko.allium`).
 - Boundary values and the order of two outcomes.
 - Trace context, the wire ([HTTP API](http-api.md)) and the command line.
 

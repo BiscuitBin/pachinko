@@ -53,9 +53,9 @@ is judged against the stored rank like any other.
 > no new version in that pocket.
 
 **Suggested, confirm first.** Add a Boolean on `Pocket` for first-service standing,
-preferred by `NextPocket` in [the pocket queue](../specs/pocket-queue.allium) and cleared
-by release, idling, or revival. Never call it a mark. The maintainer confirmed on
-2027-01-01 only that the design leaves room for it.
+preferred by `PullClaimsFrontPocket` in [the board specification](../specs/pachinko.allium)
+and cleared by release, idling, or revival. Never call it a mark. The maintainer confirmed
+on 2027-01-01 only that the design leaves room for it.
 
 **Undecided, ask the maintainer before starting:**
 

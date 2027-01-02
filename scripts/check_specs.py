@@ -1,6 +1,6 @@
-"""Verify Allium specification waivers and config references in every `SPEC_GROUPS` set.
+"""Verify the Allium specifications beyond what `alliumpy gate` reports.
 
-Checks:
+Checks on every `SPEC_GROUPS` set:
 - At least one `.allium` specification file exists in each folder, and every
   file can be read and modelled with `allium model`.
 - Every line mentioning `allium-ignore` is a well-formed whole-line directive
@@ -11,6 +11,9 @@ Checks:
   to report every code on that directive on the next line.
 - Every `config.name` and `alias/config.name` outside comments and string literals
   names a declared `use` alias and a config field reported by `allium model`.
+
+Checks on `pachinko.allium` and on the layer map, read with `allium parse`: the table in
+docs/how-to/work-with-the-specs.md lists each one, and what it does not see.
 """
 
 from __future__ import annotations
@@ -22,8 +25,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import alliumpy
 
@@ -37,6 +41,16 @@ CONFIG_REF_RE = re.compile(
     r"(?<![A-Za-z0-9_./])(?:(?P<alias>[A-Za-z_][A-Za-z0-9_]*)/)?"
     r"config\.(?P<field>[A-Za-z_][A-Za-z0-9_]*)"
 )
+
+BOARD = Path("docs") / "specs" / "pachinko.allium"
+POCKET = Path("crates") / "pocket" / "specs" / "pocket.allium"
+RECORD_QUEUE = Path("crates") / "record-queue" / "specs" / "record-queue.allium"
+LAYER_MAP = Path("docs") / "reference" / "spec-layer-map.md"
+ACCESS = ("MemberAccess", "OptionalAccess")  # `a.b` and `a?.b`
+# `NoEffects` or `PocketWork.pull`, in code style.
+CONSTRUCT_RE = re.compile(r"`([A-Z][\w.]*)`")
+# `pocket.allium`: `CreatePocket`, `NoEffects`; the file counts up to the semicolon.
+CITATION_RE = re.compile(r"`([\w-]+\.allium)`((?::| `)[^;|]*)")
 
 
 def find_allium(allium_bin: str | None = None) -> str | None:
@@ -381,14 +395,187 @@ def check_specs(
     return errors
 
 
+def parse_spec(path: Path, binary: str) -> dict[str, Any]:
+    """Return the syntax tree of `path` from `allium parse`, or raise for a bad file."""
+    res = subprocess.run([binary, "parse", str(path)], check=True, capture_output=True, text=True)
+    data = json.loads(res.stdout)
+    if data["diagnostics"]:
+        raise ValueError(f"{path}: {data['diagnostics'][0]}")
+    return data["module"]
+
+
+def nodes(tree: object, *kinds: str) -> Iterator[dict[str, Any]]:
+    """Yield every node of these kinds anywhere in `tree`, such as each `Call`."""
+    for key, value in tree.items() if isinstance(tree, dict) else enumerate(tree):
+        if key in kinds and isinstance(value, dict):
+            yield value
+        if isinstance(value, dict | list):
+            yield from nodes(value, *kinds)
+
+
+def dotted(access: dict[str, Any] | None) -> tuple[str | None, str | None]:
+    """Return `("a", "b")` for `a.b`, with None for `a` when it is not a plain name."""
+    if access is None:
+        return None, None
+    return access["object"].get("Ident", {}).get("name"), access["field"]["name"]
+
+
+def blocks(module: dict[str, Any], kind: str) -> dict[str, dict[str, Any]]:
+    """Return each top-level `kind` block by name, as what follows each `name:` inside it."""
+    found = (decl["Block"] for decl in module["declarations"] if "Block" in decl)
+    return {
+        block["name"]["name"]: {
+            field["name"]["name"]: field["value"]
+            for item in block["items"]
+            if (field := item["kind"].get("Assignment"))
+        }
+        for block in found
+        if block["kind"] == kind
+    }
+
+
+def declared(module: dict[str, Any]) -> dict[str | None, set[str]]:
+    """Return each construct that `module` declares or emits, with the names inside it."""
+    found: dict[str | None, set[str]] = {}
+    for decl in module["declarations"]:
+        construct = decl.get("Block") or decl.get("Invariant") or {}
+        if construct.get("name"):
+            inner = [kind for item in construct.get("items", []) for kind in item["kind"].values()]
+            found[construct["name"]["name"]] = {k["name"]["name"] for k in inner if k.get("name")}
+    emitted = {call["function"].get("Ident", {}).get("name") for call in nodes(module, "Call")}
+    # A guarantee, or an invariant inside an entity, is cited without its owner.
+    return {name: set() for name in emitted.union(*found.values())} | found
+
+
+def check_board_rule(
+    rule: dict[str, Any], operations: dict[str, Any], values: dict[str, dict[str, Any]]
+) -> Iterator[tuple[int, str]]:
+    """Yield `(offset, message)` for each fault in how a rule uses an answer or the counter."""
+    types: dict[str, str | None] = {}  # of each `let`: its value type, if it has one
+
+    def value_type(expr: dict[str, Any]) -> str | None:
+        owner, name = dotted(expr.get("Call", {}).get("function", {}).get("MemberAccess"))
+        if owner == "PocketWork":
+            return operations.get(name, {}).get("field", {}).get("name")
+        access = expr.get("MemberAccess") or expr.get("OptionalAccess")
+        if access is None:
+            return types.get(expr.get("Ident", {}).get("name"))
+        field = values.get(value_type(access["object"]), {}).get(access["field"]["name"], {})
+        return field.get("TypeOptional", {}).get("inner", field).get("Ident", {}).get("name")
+
+    for let in nodes(rule, "Let", "LetExpr"):
+        types[let["name"]["name"]] = value_type(let["value"])
+    for access in nodes(rule, *ACCESS):
+        answer, name = value_type(access["object"]), access["field"]["name"]
+        if answer in values and name not in values[answer]:
+            yield access["span"]["start"], f"{answer} has no field '{name}'"
+
+    for clause in nodes(rule, "Clause"):
+        target = clause["value"].get("Comparison", {}).get("left", {}).get("MemberAccess")
+        if clause["keyword"] != "ensures" or dotted(target)[1] == "next_position":
+            continue
+        for access in nodes(clause, *ACCESS):
+            if dotted(access)[1] == "next_position":
+                yield access["span"]["start"], "next_position is new here; use a let above ensures"
+
+
+def check_board_module(module: dict[str, Any]) -> Iterator[tuple[int, str]]:
+    """Yield `(offset, message)` for each fault in the board's specification."""
+    for decl in module["declarations"]:
+        for kind in {"Use", "Deferred"} & decl.keys():
+            yield decl[kind]["span"]["start"], f"the board has no '{kind.lower()}' line"
+
+    contracts = blocks(module, "Contract")
+    for clause in nodes(module, "ContractsClause"):
+        for entry in clause["entries"]:
+            if entry["qualifier"] or entry["name"]["name"] not in contracts:
+                yield entry["span"]["start"], f"no contract '{entry['name']['name']}' in this file"
+
+    enums = {name: declared(module)[name] for name in blocks(module, "Enum")}
+    for access in nodes(module, *ACCESS):
+        owner, name = dotted(access)
+        if owner in enums and name not in enums[owner]:
+            yield access["span"]["start"], f"{owner} has no value '{name}'"
+
+    signatures = contracts.get("PocketWork", {})
+    operations = {n: s["ProjectionMap"] for n, s in signatures.items() if "ProjectionMap" in s}
+    if not signatures or signatures.keys() != operations.keys():
+        yield 0, "contract PocketWork needs operations, each with a value type as its answer"
+    rules = [d for d in module["declarations"] if d.get("Block", {}).get("kind") == "Rule"]
+    allowed = []
+    for let in nodes(rules, "Let"):
+        call = let["value"].get("Call", {"function": {}})
+        function = call["function"].get("MemberAccess")
+        owner, name = dotted(function)
+        if owner == "PocketWork" and name in operations:
+            allowed.append(function["object"]["Ident"])
+            arguments = operations[name]["source"]  # one argument has no Block around it
+            count = len(arguments["Block"]["items"]) if "Block" in arguments else 1
+            if len(call["args"]) != count:
+                yield call["span"]["start"], f"PocketWork.{name} takes {count} arguments"
+    for ident in nodes(module, "Ident"):
+        if ident["name"] == "PocketWork" and not any(ident is known for known in allowed):
+            message = "write `let answer = PocketWork.operation(...)`, with a declared operation"
+            yield ident["span"]["start"], message
+
+    for rule in rules:
+        yield from check_board_rule(rule, operations, blocks(module, "Value"))
+
+
+def check_layer_map(page: str, specs: dict[str, dict[str, Any]]) -> Iterator[tuple[int, str]]:
+    """Yield `(line, message)` for each name that the layer map lacks or gets wrong."""
+    names = {file: declared(module) for file, module in specs.items()}
+    contracts = blocks(specs[BOARD.name], "Contract")
+    needed = {f"{owner}.{name}" for owner in contracts for name in names[BOARD.name][owner]}
+    for clause in nodes(specs[POCKET.name], "ContractsClause"):
+        needed |= {e["name"]["name"] for e in clause["entries"] if e["direction"] == "Demands"}
+
+    def known(name: str, file: str) -> bool:
+        owner, _, inner = name.partition(".")
+        found = names.get(file, {})
+        return owner in found and (not inner or inner in found[owner])
+
+    for lineno, line in enumerate(page.splitlines(), 1):
+        if line.startswith("|"):
+            for name in CONSTRUCT_RE.findall(line.split("|")[1]):
+                needed -= {name, name.partition(".")[0]}
+        for file, cited in CITATION_RE.findall(line):
+            if not cited.startswith(": `"):
+                yield lineno, f"write a citation as `{file}`: `Name`"
+            for name in CONSTRUCT_RE.findall(cited):
+                if not known(name, file):
+                    yield lineno, f"{file} does not declare {name}"
+        for name in CONSTRUCT_RE.findall(line):
+            if not any(known(name, file) for file in names):
+                yield lineno, f"no specification declares {name}"
+    for name in sorted(needed):
+        yield 1, f"no row has {name} in its first cell"
+
+
+def check_board(root: Path, allium_bin: str | None = None) -> list[str]:
+    """Check that the board's specification stands alone and that the layer map fits it."""
+    binary = find_allium(allium_bin) or "allium"
+    try:
+        paths = (BOARD, POCKET, RECORD_QUEUE)
+        specs = {path.name: parse_spec(root / path, binary) for path in paths}
+        source = (root / BOARD).read_bytes()
+        page = (root / LAYER_MAP).read_text(encoding="utf-8")
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        return [f"{BOARD.as_posix()}:1: cannot check the board and the layer map: {exc}"]
+    return [
+        f"{BOARD.as_posix()}:{source.count(b'\n', 0, offset) + 1}: {message}"
+        for offset, message in check_board_module(specs[BOARD.name])
+    ] + [
+        f"{LAYER_MAP.as_posix()}:{lineno}: {message}"
+        for lineno, message in check_layer_map(page, specs)
+    ]
+
+
 # Must match the `alliumpy gate` calls in the Justfile's `check-specs` recipe, as
-# tests/scripts/test_check_specs.py verifies.
+# tests/scripts/test_check_specs.py verifies. docs/specs stands alone: that shows
+# that the board's specification needs no other.
 SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
-    (
-        Path("docs") / "specs",
-        Path("crates") / "pocket" / "specs",
-        Path("crates") / "record-queue" / "specs",
-    ),
+    (Path("docs") / "specs",),
     (
         Path("crates") / "record-queue" / "specs",
         Path("crates") / "record-queue-py" / "specs",
@@ -408,11 +595,12 @@ def main() -> int:
         gate_set = tuple(root / rel for rel in group)
         for specs_dir in gate_set:
             errors.extend(check_specs(specs_dir, display_root=root, gate_set=gate_set))
+    errors.extend(check_board(root))
     for err in errors:
         print(err, file=sys.stderr)
     if errors:
         return 1
-    print("check-specs: all waivers and config references verified")
+    print("check-specs: waivers, config references, the board and the layer map verified")
     return 0
 
 
