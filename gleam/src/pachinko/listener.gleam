@@ -68,12 +68,9 @@ pub fn supervised(
   }
 }
 
-/// `cause` is `Error` for an exit that is no failure, such as `normal`.
-fn log_crash(cause: Result(String, Nil)) -> Nil {
-  log_error(case cause {
-    Ok(cause) -> "a request failed: " <> cause
-    Error(Nil) -> "a request ended without an answer"
-  })
+/// `cause` names the failure and holds no value of the request (ruling O40).
+fn log_crash(cause: String) -> Nil {
+  log_error("a request failed: " <> cause)
 }
 
 /// Whether the request has a body, read or not.
@@ -97,7 +94,7 @@ fn start_link(
   host host: String,
   port port: Int,
   handle handle: fn(Request) -> Answer,
-  log_crash log_crash: fn(Result(String, Nil)) -> Nil,
+  log_crash log_crash: fn(String) -> Nil,
 ) -> Result(Pid, ListenError)
 
 @external(erlang, "pachinko_listener_ffi", "port")

@@ -60,7 +60,8 @@ execute(Request, #{handle := Handle, log_crash := LogCrash} = Environment) ->
         {ok, answer(Request, Handle), Environment}
     catch
         _:Reason:Stack ->
-            LogCrash(pachinko_owner_ffi:failure({Reason, Stack})),
+            {ok, Cause} = pachinko_owner_ffi:failure({abnormal, {Reason, Stack}}),
+            LogCrash(Cause),
             exit(shutdown)
     end.
 

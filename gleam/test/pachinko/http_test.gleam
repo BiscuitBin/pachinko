@@ -805,6 +805,26 @@ pub fn a_body_over_the_limit_answers_413_on_each_route_test() -> Nil {
   assert list.key_find(over.1, "connection") == Ok("close")
 }
 
+/// The server has all the bytes that it allows, and no end yet. The pause gives it
+/// the time to take them for too many.
+pub fn a_body_at_the_limit_may_end_later_test() -> Nil {
+  use server <- with_server
+  let headers = json_type <> "transfer-encoding: chunked\r\n"
+  let body = padded(version(rank: 1), to: 1000)
+  let socket = connect(server.port)
+  send(
+    socket,
+    head(method: "PUT", path: "/records/p/k", headers:)
+      <> "3e8\r\n"
+      <> body
+      <> "\r\n",
+  )
+  process.sleep(50)
+  send(socket, "0\r\n\r\n")
+  assert receive_reply(socket) == ok("{\"outcome\":\"created\"}")
+  close(socket)
+}
+
 /// The reply comes although the rest of the body never does.
 pub fn a_body_over_the_limit_is_not_read_to_its_end_test() -> Nil {
   use server <- with_server
@@ -1135,6 +1155,22 @@ pub fn a_deadline_is_the_request_timeout_from_the_start_test() -> Nil {
   use server <- with_server
   let #(socket, alarm) = send_waiting(server, put_request("p/k"))
   assert alarm.delay_ms == 30_000
+  close(socket)
+}
+
+/// O38: what the body took is gone when the request comes into the line. The client
+/// is asked for its body, which shows that the request runs.
+pub fn a_deadline_includes_the_time_of_the_body_test() -> Nil {
+  use server <- with_server
+  let body = version(rank: 1)
+  let headers =
+    with_length(headers: json_type <> "expect: 100-continue\r\n", body:)
+  let socket = connect(server.port)
+  send(socket, head(method: "PUT", path: "/records/p/k", headers:))
+  assert receive_reply(socket) == #(100, [], "")
+  server.bench.clock.set(bench.start_ms + 10_000)
+  send(socket, body)
+  assert bench.next_alarm(server.bench.timeouts).delay_ms == 20_000
   close(socket)
 }
 
