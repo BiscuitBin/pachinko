@@ -57,7 +57,7 @@ Avoid the synonyms below in addition to the words the specifications already ban
 
 | Say | Means | Avoid |
 | --- | --- | --- |
-| the library | `libpachinko` | "the crate" (there are five), core, engine, SDK |
+| the library | `libpachinko` | "the crate" (there are six), core, engine, SDK |
 | `pocket` | The crate for one pocket, always by name | the library |
 | `record-queue`, `record-queue-py` | The crate for the queue inside a pocket and its Python bindings, always by name | the library, the queue |
 | the service | `pachinko`; bare `pachinko` means the service, never the repository | server, daemon, app |
@@ -67,5 +67,5 @@ Avoid the synonyms below in addition to the words the specifications already ban
 | effect trait, fake | The library's trait for one effect; its working in-memory implementation for tests | port, adapter; mock, stub (a fake behaves and records no calls) |
 | specification module | One `.allium` file without its extension, as `just plan-spec <module>` takes | module alone, where a Rust module could be meant |
 | recipe | A `Justfile` target, the only interface to the checks | script, task |
-| workspace | The five Cargo crates only, never the whole repository | |
+| workspace | The six Cargo crates only, never the whole repository | |
 | gate | Any check that can fail the build ([Quality gates](../reference/quality-gates.md)) | `lint` or `test` (`lint` is one recipe; `test` runs outside `just check`) |

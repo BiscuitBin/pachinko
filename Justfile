@@ -18,6 +18,10 @@ pixi_lib := justfile_directory() / ".pixi" / "envs" / "default" / "lib"
 # number.
 coverage_floor := "90"
 
+# The PyO3 crates. Each has its own pyproject.toml, and every check runs on each
+# with that file.
+py_packages := "record-queue-py libpachinko-py"
+
 [group('setup')]
 [doc('List all available recipes')]
 default:
@@ -198,7 +202,7 @@ test-doc:
 test-doc-default:
     #!/bin/sh
     set -eu
-    for package in libpachinko pachinko; do
+    for package in libpachinko pachinko libpachinko-py; do
         tree=$(cargo tree --edges features --package "$package" --invert libpachinko --locked --offline)
         case $tree in
             *'libpachinko v'*) ;;
@@ -282,7 +286,7 @@ snapshots-accept: lock-check
 format: _env
     cargo fmt --all
     taplo fmt
-    ruff format --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
+    for package in {{py_packages}}; do ruff format --cache-dir target/ruff-cache --config "crates/$package/pyproject.toml" "crates/$package/python" "crates/$package/tests"; done
 
 # Automatic repairs. The fix config is run twice because a
 # fixer's first pass may itself fail on what another fixer then repairs.
@@ -398,6 +402,7 @@ metrics:
     rustqual crates/record-queue --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/pocket --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/record-queue-py --config rustqual.toml --fail-on-warnings --format github
+    rustqual crates/libpachinko-py --config rustqual.toml --fail-on-warnings --format github
 
 # Gate 8: pure library crates (libpachinko, record-queue and pocket) perform no
 # effect themselves (decisions 0008, 0041 and 0043). The script checks their
@@ -526,11 +531,13 @@ check-specs: _env
         docs/specs/ crates/pocket/specs/ crates/record-queue/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
+    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
+        crates/record-queue/specs/ crates/pocket/specs/ crates/libpachinko-py/specs/
     python -B scripts/check_specs.py
 
 # Resolves a specification module name under docs/specs/, crates/pocket/specs/,
-# crates/record-queue/specs/ or crates/record-queue-py/specs/, or accepts an
-# explicit .allium path.
+# crates/record-queue/specs/, crates/record-queue-py/specs/ or
+# crates/libpachinko-py/specs/, or accepts an explicit .allium path.
 [private]
 _resolve-spec module:
     #!/bin/sh
@@ -545,8 +552,10 @@ _resolve-spec module:
         printf '%s\n' "crates/record-queue/specs/$1.allium"
     elif [ -f "crates/record-queue-py/specs/$1.allium" ]; then
         printf '%s\n' "crates/record-queue-py/specs/$1.allium"
+    elif [ -f "crates/libpachinko-py/specs/$1.allium" ]; then
+        printf '%s\n' "crates/libpachinko-py/specs/$1.allium"
     else
-        printf 'spec not found: %s (checked docs/specs/, crates/pocket/specs/, crates/record-queue/specs/ and crates/record-queue-py/specs/)\n' "$1" >&2
+        printf 'spec not found: %s (checked docs/specs/, crates/pocket/specs/, crates/record-queue/specs/, crates/record-queue-py/specs/ and crates/libpachinko-py/specs/)\n' "$1" >&2
         exit 1
     fi
 
@@ -594,18 +603,20 @@ check-links-online: _env
 
 # ------------------------------------------------------------------ python ---
 
-# Builds the PyO3 wheel offline into target/wheels/ and unpacks it into
+# Builds the PyO3 wheels offline into target/wheels/ and unpacks them into
 # target/py-site/ so nothing is written inside crates/ or .pixi/ and
 # `just check-clean` stays green.
 [group('develop')]
-[doc('Build the Python wheel offline and unpack into target/py-site')]
+[doc('Build the Python wheels offline and unpack into target/py-site')]
 py-build: _env
     #!/bin/sh
     set -eu
     rm -rf target/wheels target/py-site
     mkdir -p target/wheels target/py-site
-    maturin build --manifest-path crates/record-queue-py/Cargo.toml --interpreter "$PYO3_PYTHON" --out target/wheels --locked --offline
-    python -B -c 'import glob, zipfile; wheels = glob.glob("target/wheels/*.whl"); assert len(wheels) == 1, wheels; zipfile.ZipFile(wheels[0]).extractall("target/py-site")'
+    for package in {{py_packages}}; do
+        maturin build --manifest-path "crates/$package/Cargo.toml" --interpreter "$PYO3_PYTHON" --out target/wheels --locked --offline
+    done
+    python -B -c 'import glob, zipfile; wheels = glob.glob("target/wheels/*.whl"); assert len(wheels) == 2, wheels; [zipfile.ZipFile(wheel).extractall("target/py-site") for wheel in wheels]'
 
 [group('develop')]
 [doc('Build bindings and open an interactive Python shell')]
@@ -615,18 +626,76 @@ py-shell: py-build
 [group('gate')]
 [doc('Check Python lint and formatting with ruff')]
 py-lint: _env
-    ruff check --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
-    ruff format --check --cache-dir target/ruff-cache --config crates/record-queue-py/pyproject.toml crates/record-queue-py/python crates/record-queue-py/tests
+    #!/bin/sh
+    set -eu
+    for package in {{py_packages}}; do
+        ruff check --cache-dir target/ruff-cache --config "crates/$package/pyproject.toml" "crates/$package/python" "crates/$package/tests"
+        ruff format --check --cache-dir target/ruff-cache --config "crates/$package/pyproject.toml" "crates/$package/python" "crates/$package/tests"
+    done
 
 [group('gate')]
 [doc('Type-check Python bindings and stubs with ty')]
 py-typecheck: _env
-    ty check --python "$PYO3_PYTHON" --extra-search-path crates/record-queue-py/python crates/record-queue-py/python crates/record-queue-py/tests
+    #!/bin/sh
+    set -eu
+    for package in {{py_packages}}; do
+        ty check --python "$PYO3_PYTHON" --extra-search-path "crates/$package/python" "crates/$package/python" "crates/$package/tests"
+    done
 
+# Runs pytest once for each package, because both have a tests/test_smoke.py. A
+# path runs only the package that owns it. pytest exits 5 when it selects no test:
+# with a filter (-k, -m or --deselect), that fails only if neither package has a
+# match.
 [group('gate')]
-[doc('Build Python bindings offline and run pytest suite (args go to pytest)')]
+[doc('Build Python bindings offline and run the pytest suites (args go to pytest)')]
 py-test *args: lock-check py-build
-    HYPOTHESIS_STORAGE_DIRECTORY="{{justfile_directory()}}/target/hypothesis" PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}" python -B -m pytest -o cache_dir={{justfile_directory()}}/target/pytest-cache -c crates/record-queue-py/pyproject.toml crates/record-queue-py/tests "$@"
+    #!/bin/sh
+    set -eu
+    export HYPOTHESIS_STORAGE_DIRECTORY="{{justfile_directory()}}/target/hypothesis"
+    export PYTHONPATH="{{justfile_directory()}}/target/py-site${PYTHONPATH:+:$PYTHONPATH}"
+    run_pytest() {
+        package=$1
+        shift
+        python -B -m pytest -o cache_dir="{{justfile_directory()}}/target/pytest-cache/$package" -c "crates/$package/pyproject.toml" "$@"
+    }
+    owner=""
+    filtered=""
+    value_next=""
+    for arg; do
+        if [ -n "$value_next" ]; then
+            value_next=""
+            continue
+        fi
+        case ${arg#./} in
+            -k | -m | --deselect) filtered=1; value_next=1; continue ;;
+            -k* | -m* | --deselect=*) filtered=1; continue ;;
+            -*) continue ;;
+            crates/record-queue-py | crates/record-queue-py/*) package=record-queue-py ;;
+            crates/libpachinko-py | crates/libpachinko-py/*) package=libpachinko-py ;;
+            */*) printf 'py-test: %s: write a path as crates/record-queue-py/... or crates/libpachinko-py/...\n' "$arg" >&2; exit 2 ;;
+            *) continue ;;
+        esac
+        if [ "${owner:-$package}" != "$package" ]; then
+            printf '%s\n' 'py-test: give the paths of one package at a time' >&2
+            exit 2
+        fi
+        owner=$package
+    done
+    if [ -n "$owner" ]; then
+        run_pytest "$owner" "$@"
+        exit
+    fi
+    status=5
+    for package in {{py_packages}}; do
+        rc=0
+        run_pytest "$package" "crates/$package/tests" "$@" || rc=$?
+        case $rc in
+            0) status=0 ;;
+            5) [ -n "$filtered" ] || exit 5 ;;
+            *) exit "$rc" ;;
+        esac
+    done
+    exit "$status"
 
 # --------------------------------------------------------------- aggregate ---
 
