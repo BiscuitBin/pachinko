@@ -16,6 +16,7 @@
 --   - What a pocket and its records do: pockets and core.
 --   - The board, its leases and clocks. Later versions of this package add
 --     them (decision 0043).
+--   - An on_shed callback and with blocks, which record-queue-py has.
 --   - Seeing a parked pocket, and deleting a pocket: open questions of
 --     pockets. Nothing here answers them.
 --   - Recovery from a crash, from an interrupt such as KeyboardInterrupt,
@@ -315,7 +316,8 @@ surface PyPocketCreation {
 
     @guarantee ArgumentTypes
         -- An argument of the wrong type raises TypeError before any other
-        -- check of the call. An int may be a bool or of any subclass of
+        -- check of the call. So place must be a Place, and rank_memory a
+        -- RankMemory or None. An int may be a bool or of any subclass of
         -- int, and no code of a subclass runs; an object that only has
         -- __index__ is refused. A payload and a note can be any object,
         -- and are never read. None for rank_memory, note or position is the
@@ -414,9 +416,9 @@ surface PyPocketAccess {
         -- call, or as the completed call leaves it. Its properties tell
         -- which, except after a publish. The same publish can be made
         -- again, and raises EqualRank if the first one added or raised a
-        -- record. Versions shed in a lost answer cannot be read again. A lost
-        -- Pocket.create gives no pocket. The caller does not know how many
-        -- numbers the call used, and keeps BoardPromises by going on from
-        -- next_number + 2 after a create or a publish, and from
+        -- record. Versions shed in a lost answer cannot be read again. A
+        -- lost Pocket.create gives no pocket. The caller does not know how
+        -- many numbers the call used, and keeps BoardPromises by going on
+        -- from next_number + 2 after a create or a publish, and from
         -- position + 1 after a move. Chosen by the team.
 }
