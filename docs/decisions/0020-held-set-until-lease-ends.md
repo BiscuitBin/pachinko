@@ -22,8 +22,10 @@ held one. That caused two faults:
 
 ## Decision
 
-We will keep every held record in the lease's held set until the lease ends;
-[the specification](../specs/pachinko.allium) holds all behaviour.
+We will keep every held record in the lease's held set until the lease ends.
+[The record queue's specification](../../crates/record-queue/specs/record-queue.allium)
+holds the rules for each record, and [the board's](../specs/pachinko.allium) says when a
+lease ends.
 
 ![Held record lifecycle: pulled into the held set, marked acked or nacked, with newer versions deferred until lease end.](0020/held-record.svg)
 

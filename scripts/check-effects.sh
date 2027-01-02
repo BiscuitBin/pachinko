@@ -144,7 +144,7 @@ run_clippy() {
 # holds none, and every pure library's clippy.toml must restate the root file
 # verbatim and carry the same effect: entries as crates/libpachinko/clippy.toml.
 if grep -q 'reason = "effect:' clippy.toml; then
-    printf '%s\n' 'effects: clippy.toml holds an effect: entry; the bans belong in crates/libpachinko/clippy.toml and crates/record-queue/clippy.toml' >&2
+    printf '%s\n' 'effects: clippy.toml holds an effect: entry; the bans belong in the clippy.toml of each pure library crate' >&2
     exit 1
 fi
 # Then each pure library's file, less comments, blank lines and its effect entries,
@@ -161,7 +161,7 @@ normalise() {
     '
 }
 root_lines=$(normalise clippy.toml)
-for crate in libpachinko record-queue; do
+for crate in libpachinko record-queue pocket; do
     crate_bans="crates/$crate/clippy.toml"
     if [ ! -f "$crate_bans" ]; then
         printf 'effects: missing %s\n' "$crate_bans" >&2
@@ -192,7 +192,7 @@ for crate in libpachinko record-queue; do
 done
 
 # Check 1, crates and std APIs for every pure library crate.
-for crate in libpachinko record-queue; do
+for crate in libpachinko record-queue pocket; do
     tree=$(crate_tree -p "$crate")
     # Positive control: a tree that does not name the crate itself proves nothing.
     if ! printf '%s\n' "$tree" | grep -q "^$crate "; then
@@ -298,6 +298,6 @@ if [ -n "$hits" ] || [ "$clippy_status" -ne 0 ]; then
     exit 1
 fi
 
-printf 'effects: libpachinko and record-queue name none of %s banned crates and use none of %s banned std APIs;\n' \
+printf 'effects: libpachinko, record-queue and pocket name none of %s banned crates and use none of %s banned std APIs;\n' \
     "$(printf '%s\n' "$crate_names" | wc -l | tr -d ' ')" "$(printf '%s\n' "$api_paths" | wc -l | tr -d ' ')"
 printf '%s\n' 'effects: the fixture trips every ban exactly once, and pachinko trips none.'

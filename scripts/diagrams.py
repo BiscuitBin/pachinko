@@ -357,14 +357,14 @@ def effects_boundary():
 
 
 def owner_task():
-    """Decision 0019: one task owns the queue."""
+    """Decision 0019: one task owns the board."""
     b = [box(16, 92, 112, 52, "publishers\nand consumers", size=12)]
     b += [frame(196, 28, 548, 226), text(210, 46, "pachinko, one process", bold=True)]
     for i in (2, 1, 0):
         b.append(box(216 + 6 * i, 92 - 6 * i, 112, 52, "" if i else "axum handlers", size=12))
     b.append(arrow([(128, 118), (216, 118)]))
     b.append(text(162, 98, "HTTP/1.1\nJSON", size=11, muted=True, anchor="middle", middle=True))
-    b.append(box(478, 86, 124, 64, "owner task:\nowns the queue", fill="info", bold=True))
+    b.append(box(478, 86, 124, 64, "owner task:\nowns the board", fill="info", bold=True))
     b.append(arrow([(340, 104), (478, 104)]))
     b.append(text(409, 92, "commands (bounded)", size=12, anchor="middle"))
     b.append(arrow([(478, 134), (328, 134)], dash=True))
@@ -375,14 +375,13 @@ def owner_task():
     b.append(text(434, 200, "tick: own lane, polled first", size=12, anchor="middle"))
     b.append(box(650, 92, 78, 52, "records\nin memory", size=12))
     b.append(arrow([(602, 118), (650, 118)]))
-    b.append(text(689, 166, "behind the\nPocketRecords\ntrait", size=11, muted=True, anchor="middle"))
     return svg(
         760, 270,
-        "One task owns the queue",
+        "One task owns the board",
         "Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each "
         "handler sends a command on a bounded channel to one owner task and waits for its reply. The sweep "
         "timer sends ticks on a lane of its own, which the owner polls first. The owner applies every command "
-        "and tick in one order, without a mutex, and keeps the records in memory behind the PocketRecords trait.",
+        "and tick in one order, without a mutex, and keeps the records in memory.",
         b,
     )
 
@@ -427,11 +426,11 @@ def late_action():
 
 
 def pocket_states():
-    """Decision 0023: a pocket has a position only while queued or leased."""
+    """Decision 0023: a pocket has a position only while queued or held."""
     b = [frame(124, 34, 352, 212), text(138, 52, "has a position", bold=True)]
     b += [frame(588, 34, 156, 212), text(602, 52, "no position", bold=True)]
     b.append(box(146, 120, 92, 40, "queued", fill="info", bold=True))
-    b.append(box(364, 120, 92, 40, "leased", fill="info", bold=True))
+    b.append(box(364, 120, 92, 40, "held", fill="info", bold=True))
     b.append(box(618, 78, 96, 40, "idle", fill="none", bold=True))
     b.append(box(618, 172, 96, 40, "parked", fill="none", bold=True))
     b.append(text(16, 140, "first publish", size=12))
@@ -452,7 +451,7 @@ def pocket_states():
     return svg(
         760, 284,
         "When a pocket has a position",
-        "A pocket has a position only while it is queued or leased. The first publish gives it one. A pull keeps "
+        "A pocket has a position only while it is queued or held. The first publish gives it one. A pull keeps "
         "it. A release with records left gives it a new one at the back. A lapse with records left keeps it. A "
         "release, or a lapse below the expiry limit, that leaves no records makes the pocket idle and clears it. "
         "A lapse at the expiry limit parks the pocket and clears it. A publish revives an idle or parked pocket "
@@ -848,8 +847,8 @@ def _double_arrow(points, accent=False, muted=False, length=8, half=4.5):
 
 
 def handbook_queue():
-    """Overview of the queue: pockets, records, leases, idle/parked, and shed stores."""
-    b = [text(16, 22, "One queue: pockets, records and leases", size=15, bold=True)]
+    """Overview of the board: pockets, records, leases, idle/parked, and shed stores."""
+    b = [text(16, 22, "One board: pockets, records and leases", size=15, bold=True)]
 
     # Top row: consumer and publisher
     b.append(box(28, 46, 120, 34, "Consumer c1", fill="info", size=13, bold=True))
@@ -862,12 +861,12 @@ def handbook_queue():
 
     # Main pocket order container (uses house frame() helper)
     b.append(frame(16, 116, 602, 208))
-    b.append(text(104, 134, "Pocket order, front first", size=13, bold=True))
+    b.append(text(104, 134, "In line, front first", size=13, bold=True))
     b.append(text(606, 134, "each pocket has a record queue, oldest first", size=12, muted=True, anchor="end"))
 
-    # Pocket tenant-a (leased)
+    # Pocket tenant-a (held)
     b.append(box(28, 150, 254, 162, fill="none"))
-    b.append(box(28, 150, 254, 28, "tenant-a · leased", fill="info", size=13, bold=True))
+    b.append(box(28, 150, 254, 28, "tenant-a · held", fill="info", size=13, bold=True))
     b.append('<rect x="28" y="150" width="254" height="162" rx="6" class="edge accent" stroke-width="1.6"/>')
     b.append(box(38, 186, 234, 28, "k1 rank 2 · held", fill="info", size=12, bold=True))
     b.append('<path d="M43 214 L43 239 L48 239" fill="none" class="lane"/>')
@@ -889,7 +888,7 @@ def handbook_queue():
 
     # Right group: outside the pocket order
     b.append('<rect x="632" y="116" width="182" height="208" rx="10" class="box none dash"/>')
-    b.append(text(644, 134, "Outside pocket order", size=12, muted=True, bold=True))
+    b.append(text(644, 134, "Out of line", size=12, muted=True, bold=True))
     b.append(box(644, 150, 158, 68, fill="none", dash=True))
     b.append(text(723, 174, "tenant-d · idle", size=12, anchor="middle", bold=True))
     b.append(text(723, 194, "no records", size=12, muted=True, anchor="middle"))
@@ -905,14 +904,14 @@ def handbook_queue():
     b.append(text(460, 368, "kept until they decay or space is needed", size=12, muted=True))
 
     desc = (
-        "One queue in pocket order, front first: tenant-a leased by consumer c1, then queued "
+        "One board. In line, front first: tenant-a, held and leased by consumer c1, then queued "
         "tenant-b and tenant-c. Publishers send key, rank and payload. Each pocket has a record queue of "
         "one record per key, oldest first; in tenant-a, k1 rank 2 is held with rank 3 deferred until the lease "
-        "ends, and k2 rank 1 is held and acked. Outside sit idle and parked pockets. Below sit "
+        "ends, and k2 rank 1 is held and acked. Out of line are idle and parked pockets. Below sit "
         "the two shed queues, the discard queue and the dead-letter queue, whose entries are kept "
         "until they decay or their space is needed."
     )
-    return svg(830, 412, "One queue: pockets, records and leases", desc, b)
+    return svg(830, 412, "One board: pockets, records and leases", desc, b)
 
 
 def handbook_shed():

@@ -64,6 +64,11 @@ class CheckManifestsTests(unittest.TestCase):
             ("record-queue-depends-on-pachinko", "crates/record-queue/Cargo.toml", '[dev-dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
             ("record-queue-depends-on-py", "crates/record-queue/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
             ("record-queue-py-depends-on-libpachinko", "crates/record-queue-py/Cargo.toml", '[dependencies]\nlibpachinko = { path = "../libpachinko", version = "0.1.0" }\n', "must not depend on libpachinko"),
+            ("record-queue-depends-on-pocket", "crates/record-queue/Cargo.toml", '[dependencies]\npocket = { path = "../pocket", version = "0.1.0" }\n', "must not depend on pocket"),
+            ("record-queue-py-depends-on-pocket", "crates/record-queue-py/Cargo.toml", '[dependencies]\npocket = { path = "../pocket", version = "0.1.0" }\n', "must not depend on pocket"),
+            ("pocket-depends-on-libpachinko", "crates/pocket/Cargo.toml", '[dependencies]\nlibpachinko = { path = "../libpachinko", version = "0.1.0" }\n', "must not depend on libpachinko"),
+            ("pocket-depends-on-pachinko", "crates/pocket/Cargo.toml", '[dependencies]\npachinko = { path = "../pachinko", version = "0.1.0" }\n', "must not depend on pachinko"),
+            ("pocket-depends-on-record-queue-py", "crates/pocket/Cargo.toml", '[dependencies]\nrecord-queue-py = { path = "../record-queue-py", version = "0.1.0" }\n', "must not depend on record-queue-py"),
             ("note-on-another-target", "crates/pachinko/Cargo.toml", '[target.\'cfg(unix)\'.dependencies]\n# Note.\nnix = "1.0.0"\n\n[target.\'cfg(windows)\'.dependencies]\nnix = "1.0.0"\n', "rationale comment"),
         ]
         for label, rel, content, expected in cases:

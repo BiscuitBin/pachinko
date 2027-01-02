@@ -221,6 +221,7 @@ test-doc-default:
     cargo test --doc --package libpachinko --locked
     cargo test --doc --package pachinko --locked
     cargo test --doc --package record-queue --locked
+    cargo test --doc --package pocket --locked
 
 # Optional baseline overrides discovery. Before any library release, compare this
 # branch with main's merge base; afterwards use the latest reachable library tag.
@@ -395,11 +396,12 @@ metrics:
     rustqual crates/libpachinko --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/pachinko --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/record-queue --config rustqual.toml --fail-on-warnings --format github
+    rustqual crates/pocket --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/record-queue-py --config rustqual.toml --fail-on-warnings --format github
 
-# Gate 8: pure library crates (libpachinko and record-queue) perform no effect
-# themselves (decision 0008, decision 0041). The script checks their dependency
-# trees and sources against the bans, then runs the same checks over
+# Gate 8: pure library crates (libpachinko, record-queue and pocket) perform no
+# effect themselves (decisions 0008, 0041 and 0043). The script checks their
+# dependency trees and sources against the bans, then runs the same checks over
 # tests/fixtures/effects-violation, which breaks each ban once, and fails unless
 # every ban fires there and none fires on the pachinko crate.
 [group('gate')]
@@ -458,7 +460,7 @@ public-api: _env
 site:
     rm -rf target/doc
     just doc
-    printf '%s\n' '<!doctype html>' '<html lang="en">' '<meta charset="utf-8">' '<title>pachinko: API reference</title>' '<p><a href="libpachinko/index.html">The libpachinko API reference</a></p>' '<p><a href="pachinko/index.html">The pachinko API reference</a></p>' '<p><a href="record_queue/index.html">The record-queue API reference</a></p>' '</html>' > target/doc/index.html
+    printf '%s\n' '<!doctype html>' '<html lang="en">' '<meta charset="utf-8">' '<title>pachinko: API reference</title>' '<p><a href="libpachinko/index.html">The libpachinko API reference</a></p>' '<p><a href="pachinko/index.html">The pachinko API reference</a></p>' '<p><a href="record_queue/index.html">The record-queue API reference</a></p>' '<p><a href="pocket/index.html">The pocket API reference</a></p>' '</html>' > target/doc/index.html
 
 # Licences, bans and sources are answerable offline once `just sync` has run.
 [group('gate')]
@@ -508,9 +510,9 @@ check-agents: _env
 # The specifications, checked mechanically: `alliumpy gate` runs upstream check
 # and analyse together, failing on any diagnostic (info included), finding, or
 # unreadable file, and emits GitHub annotations in CI. `scripts/check_specs.py`
-# rejects stale or malformed waivers and undefined config references. The two
-# record-queue folders share one run, because a `use` of a module outside the
-# run fails as unresolved. Waiver terms: docs/how-to/work-with-the-specs.md.
+# rejects stale or malformed waivers and undefined config references. Each run
+# takes every folder that its modules import from, because a `use` of a module
+# outside the run fails as unresolved. Waiver terms: docs/how-to/work-with-the-specs.md.
 [group('gate')]
 [doc('Verify Allium specs: diagnostics, findings, waivers, and config refs')]
 check-specs: _env
@@ -520,12 +522,13 @@ check-specs: _env
     if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
         fmt=github
     fi
-    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/
+    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
+        docs/specs/ crates/pocket/specs/ crates/record-queue/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
     python -B scripts/check_specs.py
 
-# Resolves a specification module name under docs/specs/,
+# Resolves a specification module name under docs/specs/, crates/pocket/specs/,
 # crates/record-queue/specs/ or crates/record-queue-py/specs/, or accepts an
 # explicit .allium path.
 [private]
@@ -536,12 +539,14 @@ _resolve-spec module:
         printf '%s\n' "$1"
     elif [ -f "docs/specs/$1.allium" ]; then
         printf '%s\n' "docs/specs/$1.allium"
+    elif [ -f "crates/pocket/specs/$1.allium" ]; then
+        printf '%s\n' "crates/pocket/specs/$1.allium"
     elif [ -f "crates/record-queue/specs/$1.allium" ]; then
         printf '%s\n' "crates/record-queue/specs/$1.allium"
     elif [ -f "crates/record-queue-py/specs/$1.allium" ]; then
         printf '%s\n' "crates/record-queue-py/specs/$1.allium"
     else
-        printf 'spec not found: %s (checked docs/specs/, crates/record-queue/specs/ and crates/record-queue-py/specs/)\n' "$1" >&2
+        printf 'spec not found: %s (checked docs/specs/, crates/pocket/specs/, crates/record-queue/specs/ and crates/record-queue-py/specs/)\n' "$1" >&2
         exit 1
     fi
 

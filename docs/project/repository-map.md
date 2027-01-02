@@ -8,20 +8,22 @@ requires: []
 
 # Repository map
 
-This Cargo workspace holds four crates: the multi-pocket library `libpachinko`, the
-service `pachinko`, the single-pocket library `record-queue` (working placeholder name),
-and its PyO3 Python bindings `record-queue-py`, beside the handbook, specifications and
-tooling.
+This Cargo workspace holds five crates: the board library `libpachinko`, the service
+`pachinko`, the library for one pocket `pocket`, the library for the queue inside a pocket
+`record-queue` (working placeholder name), and its PyO3 Python bindings `record-queue-py`,
+beside the handbook, specifications and tooling.
 
 ```text
-crates/libpachinko/       The library: multi-pocket domain; performs no effect (stub)
+crates/libpachinko/       The library: the board and its leases; performs no effect (stub)
 crates/pachinko/          The service: supplies the effects (stub)
+crates/pocket/            One pocket; performs no effect (stub)
+crates/pocket/specs/      Allium specification for one pocket
 crates/record-queue/      The single-pocket record queue; performs no effect
 crates/record-queue/specs/ Isolated Allium specifications for record-queue
 crates/record-queue-py/   PyO3 Python bindings, stubs, and pytest suite
 crates/record-queue-py/specs/ Allium specification for the Python interface
 docs/                     This handbook; manifest.yml registers every page
-docs/specs/               The root Allium specification: decides pachinko behaviour
+docs/specs/               Allium specifications for the board and the pocket queue
 docs/decisions/           Why the project is built this way
 scripts/                  First run, effects, public-API, agent, manifest, pin, diagrams, ticket shell checks
 tests/fixtures/           Positive-control crates for the effects and public-api gates
@@ -39,9 +41,11 @@ target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Ignored by Git; never commit
 ```
 
 `pachinko` depends on `libpachinko` and `record-queue-py` depends on `record-queue`, never
-the reverse ([decision 0001](../decisions/0001-library-and-service.md),
-[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md); enforced by
-Cargo and `dependency-policy`).
+the reverse. `pocket` has no dependency yet; it will sit between `libpachinko` and
+`record-queue` ([decision 0001](../decisions/0001-library-and-service.md),
+[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md),
+[decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md); enforced by Cargo
+and `dependency-policy`).
 
 `.pixi/` and `.tools/` belong to one worktree, so each new worktree runs `just initialize`
 ([`.scratch/tickets/CONVENTIONS.md`](../../.scratch/tickets/CONVENTIONS.md)). The `bg-*` checkers

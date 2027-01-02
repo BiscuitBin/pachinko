@@ -9,11 +9,13 @@ requires: []
 # Work with the specifications
 
 [Specifications](../explanation/specifications.md) explains why behaviour lives in
-specifications. They sit in `docs/specs/`, `crates/record-queue/specs/` and
-`crates/record-queue-py/specs/`. A new module copies the root's header sections.
+specifications. They sit in `docs/specs/`, `crates/pocket/specs/`,
+`crates/record-queue/specs/` and `crates/record-queue-py/specs/`. A new module copies the
+header sections of `pachinko.allium`.
 
 A module imports another with `use` when its rules use it, and names it in a comment when
-the two share only words. An import resolves only when both folders are checked in one run.
+the two share only words. An import resolves only when every folder it reaches is checked in
+the same run.
 The `check-specs` recipe and `SPEC_GROUPS` in
 [`scripts/check_specs.py`](../../scripts/check_specs.py) say which folders go together.
 
@@ -35,9 +37,9 @@ it, covering only the next line, with the reason on the line above:
 Prose on the directive line, a missing reason comment above it, or a blank line beneath
 it fails `just check-specs`.
 
-The one admitted exception is `allium.externalEntity.missingSourceHint` on `Consumer`,
-which no specification governs ([decision 0027](../decisions/0027-no-joining.md)). A
-second external party needs a maintainer ruling before it is waived. `just check-specs`
+There is no waiver today. An external party that no specification governs, as `Consumer`
+([decision 0027](../decisions/0027-no-joining.md)), is reported only in a module that
+imports nothing. Waiving that report needs a maintainer ruling. `just check-specs`
 verifies every waiver automatically through
 [`scripts/check_specs.py`](../../scripts/check_specs.py): it blanks one directive at a
 time in a temporary copy of the specification folders that the gate checks together, and
@@ -60,6 +62,13 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
 - **Cross-module `related:` surfaces.** Do not name another module's surface in
   `related:`. The checker says the module does not define it even when it does; state the
   adjacency in the surface's guarantees.
+- **Calls across modules.** The checker passes a `deferred` name that is used but not
+  declared. It also passes a misspelt argument in a call to another module, a misspelt value
+  of an imported enum, and a misspelt field of an imported entity or of an answer that a
+  rule reads ahead.
+- **Values read too late.** Inside `ensures`, an argument of a call, a condition and a field
+  of a new entity read the state after the rule's own changes. The checker does not notice.
+  To use the value from before, take it in a `let` above `ensures`.
 
 Upstream's checker also skips `alias/config.field` and `config.field` inside an entity's
 `invariant` block, where a misspelling passes silently. Our

@@ -60,8 +60,9 @@ def iter_dep_tables(data: dict[str, Any], is_root: bool):
 FORBIDDEN_DEPS: dict[str, frozenset[str]] = {
     "libpachinko": frozenset({"pachinko", "record-queue-py"}),
     "pachinko": frozenset({"record-queue-py"}),
-    "record-queue": frozenset({"libpachinko", "pachinko", "record-queue-py"}),
-    "record-queue-py": frozenset({"libpachinko", "pachinko"}),
+    "pocket": frozenset({"libpachinko", "pachinko", "record-queue-py"}),
+    "record-queue": frozenset({"libpachinko", "pachinko", "pocket", "record-queue-py"}),
+    "record-queue-py": frozenset({"libpachinko", "pachinko", "pocket"}),
 }
 
 # Only record-queue-py may mirror [workspace.lints] instead of `workspace = true`,

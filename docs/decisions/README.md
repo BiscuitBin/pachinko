@@ -54,10 +54,11 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0040](0040-alliumpy-as-the-allium-checker.md) | Use alliumpy as the Allium checker | Accepted |
 | [0041](0041-record-queue-crate-and-python-bindings.md) | Single-pocket record queue crate and PyO3 bindings | Accepted |
 | [0042](0042-plain-ci-jobs.md) | Plain CI jobs over custom speed code | Accepted |
+| [0043](0043-pocket-crate-and-libpachinko-py.md) | A crate for one pocket, and one Python package for pocket and board | Accepted |
 
 Numbers are never reused, and a superseded record is marked, never deleted. Keep a
 record's file name and `canonical_for` value, because other repositories cite them.
-Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0043`.
+Numbers `0029`, `0032`, `0034`, and `0035` were never used, and the next number is `0044`.
 The earlier, longer texts remain in Git at commit `73e7e2e`.
 
 ## Writing a new one
