@@ -216,8 +216,9 @@ maintainer, so the status stays `todo` and trial 1 keeps its `[OPEN]` mark.
   At `55f997a` it was 29 of 30: the fault `SingleTimerAsRefused` escaped once on plain Tokio,
   because it picked at random when two events were ready. It was repaired after that.
 - **Baseline** on `40a13dc`: `just check`, exit 0, "All checks passed and the worktree is unchanged."
-- **Final check** on `1e12a68`, the commit before this note: `just check`, exit 0, "All checks passed
-  and the worktree is unchanged." This note changes only the ticket, and the check ran on it again.
+- **Final check** on `1e12a68`: `just check`, exit 0, "All checks passed and the worktree is
+  unchanged." After it came this note and three small corrections to the report; the check ran again
+  on the last commit.
 - **Found on the way:** `ractor-supervisor` 0.2.0 does not compile with `ractor` 0.16.7, so the
   spike has a supervisor of its own, as the ticket allows. In Kameo 0.22.2,
   for a message type other than `()`, `try_enqueue` panics in the caller when the mailbox is full or

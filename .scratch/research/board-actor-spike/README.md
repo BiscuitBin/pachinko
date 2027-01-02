@@ -118,7 +118,7 @@ On an idle service (`6` workers, `0` JSON tasks), medians of round p99s stayed u
 | All 18 cores, inside calls (`72` JSON) | `420` / at least `1,200` | `560` / `730` | `490` / at least `940` |
 | All 18 cores, outside calls (`72` JSON) | `1,100` / at least `750` | `960` / `590` | `1,100` / at least `720` |
 
-`not measured (k/5)` means `k` of 5 runs had zero probe handoffs because the swamped shared actor refused all `2,500` probe calls. Plain Tokio's two other runs gave `155 ms` and `at least 4.0 s` with outside calls, and `at least 1.9 s` and `at least 2.0 s` with inside calls.
+`not measured (k/5)` means `k` of 5 runs had zero probe handoffs because the swamped shared actor refused all `2,500` probe calls. Plain Tokio's two other runs gave `155 ms` and `at least 3.96 s` with outside calls, and `at least 1.94 s` and `at least 2.01 s` with inside calls.
 
 **Kameo's timer check (short run):** In one run of half a second with inside calls at matched JSON work (`416` vs `434 MiB`), replacing `spawn_in_thread` with `PreparedActor` on a private `current_thread` runtime (+3 owned lines; also changing actor lifecycle and message path) cut tick p99 from about `85 ms` to about `1 ms`, which supports the shared-timer explanation (a second half-second run with outside calls had unequal JSON work, `442` vs `227 MiB`). **Limits:** Tokio timers step in `1 ms` ticks; grid join matches within `10 us`; 18 cores of two kinds (6 fast, 12 slow, macOS, no pinning); desktop apps ran (`uptime` load `8.11` to `36.15`, zero builds/tests); p99 describes these runs, not a promise.
 
@@ -153,7 +153,8 @@ Sentence-by-sentence amendments to `docs/decisions/0019-service-runtime-tokio-an
 - **Add to Decision (disconnect & full inbox):** Disconnected pulls are skipped (`is_closed()`). When the inbox is full, callers wait up to `[OPEN: full-inbox rule and seconds — team proposal: a short fixed wait from call start (about 3 s on a 30 s deadline), never past the point where a full inbox no longer fits in the time left after reading and parsing the HTTP body, paired with a connection/in-flight limit]` and receive `[OPEN: HTTP status/code for capacity refusal]` if never accepted; once accepted, a late reply returns `408` with unknown outcome, and `L * worst-case per-command board time` must stay well below the time that is left, measured from the shortest time that clients wait.
 - **Add to Decision (panic, crash outcomes, restart, thread exit, lease IDs):**
   - From the panic until the new board is ready, `GET /readyz` answers `503` `not_ready` (ruled by the maintainer).
-  - `[OPEN: the other routes during a restart — team proposal: refuse at once with a clear "not ready", without queuing. http-api.md leaves this undecided]`. Such a call was **not applied**.
+  - A call that the board had not accepted was **not applied**, and its caller is told so. This includes a caller that was waiting for a place when the board died.
+  - `[OPEN: the other routes during a restart — team proposal: refuse at once with a clear "not ready", without queuing. http-api.md leaves this undecided]`.
   - A call that was accepted, queued or running, and has no answer when the board dies has an **unknown outcome** (`[OPEN: HTTP status and code, and not the same as for a call that was not applied]`).
   - An answer that was already given stays as it is, a refusal included.
   - Settling finishes within a bounded deadline (`500 ms` in trials), one error is logged, and no pre-panic command or tick runs on the new board.
