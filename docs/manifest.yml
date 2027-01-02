@@ -64,6 +64,7 @@
     {"path": "decisions/0040-alliumpy-as-the-allium-checker.md", "title": "Decision 0040: Use alliumpy as the Allium checker", "kind": "decision", "audience": ["maintainer", "agent"], "canonical_for": ["decision_alliumpy_checker"], "requires": []},
     {"path": "decisions/0041-record-queue-crate-and-python-bindings.md", "title": "Decision 0041: Single-pocket record queue crate and PyO3 bindings", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_record_queue_and_python_bindings"], "requires": []},
     {"path": "decisions/0042-plain-ci-jobs.md", "title": "Decision 0042: Plain CI jobs over custom speed code", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_plain_ci_jobs"], "requires": []},
-    {"path": "decisions/0043-pocket-crate-and-libpachinko-py.md", "title": "Decision 0043: A crate for one pocket, and one Python package for pocket and board", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_crate_and_libpachinko_py"], "requires": []}
+    {"path": "decisions/0043-pocket-crate-and-libpachinko-py.md", "title": "Decision 0043: A crate for one pocket, and one Python package for pocket and board", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_pocket_crate_and_libpachinko_py"], "requires": []},
+    {"path": "decisions/0044-gleam-toolchain-and-packages.md", "title": "Decision 0044: The Gleam toolchain, packages and gates", "kind": "decision", "audience": ["contributor", "maintainer", "agent"], "canonical_for": ["decision_gleam_toolchain_and_packages"], "requires": []}
   ]
 }

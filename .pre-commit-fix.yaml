@@ -8,6 +8,8 @@ exclude: >-
     \.pixi/|
     ai_tmp/|
     target/|
+    gleam/build/|
+    gleam/manifest\.toml$|
     \.tools/|
     allium-skill-reference/|
     Cargo\.lock$|

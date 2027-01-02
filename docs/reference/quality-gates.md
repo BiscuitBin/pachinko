@@ -8,7 +8,7 @@ requires: []
 
 # Quality gates
 
-`just check` runs all 24 read-only gates in order. It hashes every unignored file before
+`just check` runs all 29 read-only gates in order. It hashes every unignored file before
 starting and after each recipe; a recipe that writes files is a defect. Success prints
 `All checks passed and the worktree is unchanged.`
 
@@ -42,7 +42,12 @@ first error.
 | 21 | `py-lint` | Python bindings and tests pass `ruff` lint and format checks | `just fix` |
 | 22 | `py-typecheck` | Python bindings, tests, and `.pyi` stubs pass `ty check` | Fix the types or stubs |
 | 23 | `py-test` | Both PyO3 wheels build offline into `target/`, and `pytest` passes for each package | Fix the bindings or tests |
-| 24 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
+| 24 | `gleam-fmt-check` | Gleam files match `gleam format` | `just gleam-format` |
+| 25 | `gleam-manifest-check` | `gleam.toml`, `manifest.toml` and the fetched Hex packages agree | Do what the message says: relock, or `just sync` |
+| 26 | `gleam-build` | The Gleam code compiles without a warning | Fix the code |
+| 27 | `gleam-lint` | `glinter` reports nothing in `gleam/src` and `gleam/test`, and read every file | Fix the code |
+| 28 | `gleam-test` | The Gleam tests pass | Fix the code or the test |
+| 29 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
 
 ## Gate principles
 
@@ -58,6 +63,13 @@ first error.
 
 ## Lockfile exceptions and gate setup
 
+Gleam has no locked mode: it rewrites a stale `manifest.toml` and fetches a missing
+package, and exits 0. So gates 26 to 28 run gate 25 first, and fail if the file changed.
+
+There is no floor for the coverage of the Gleam code. `just gleam-coverage` reports the
+lines that its tests run, outside the gate
+([decision 0044](../decisions/0044-gleam-toolchain-and-packages.md)).
+
 Gates that resolve Cargo dependencies pass `--locked`, with one exception: the snapshot
 recipes, because `cargo-insta` cannot forward `--locked`; they run `lock-check` first and
 run offline.
@@ -65,7 +77,7 @@ run offline.
 Gates 7 and 9 need per-worktree binaries in `.tools/bin`; a missing tool fails the gate
 rather than skipping.
 
-Gates 4, 5, 15 to 18, 21, and 22 also run in gate 3 so each names its own failure. Gate 3
+Gates 4, 5, 15 to 18, 21, 22, 24 and 25 also run in gate 3 so each names its own failure. Gate 3
 also runs `dependency-policy` (decision 0007, crate direction, and mirrored lint parity),
 `check-pins` (workflow, hook, pixi and nextest pins), `no-allow-attributes` (all `allow`
 forms in `crates/`), `no-expect-unsafe-code` (no `expect(unsafe_code)` bypass in
@@ -84,6 +96,7 @@ cannot see `shellcheck`, so run `shellcheck` by hand on multi-line `run:` blocks
 | Effects bans and test placement | [decision 0008](../decisions/0008-std-library.md) |
 | Public API checks | [`scripts/check_public_api.py`](../../scripts/check_public_api.py) and [decision 0039](../decisions/0039-rules-live-in-checks.md) |
 | Specification waivers, config references, the board's names and the layer map | [`scripts/check_specs.py`](../../scripts/check_specs.py) and [decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md) |
+| Gleam lints, packages and gates | [`gleam/gleam.toml`](../../gleam/gleam.toml) and [decision 0044](../decisions/0044-gleam-toolchain-and-packages.md) |
 | Python bindings and gates | `pyproject.toml` in [`crates/record-queue-py`](../../crates/record-queue-py/pyproject.toml) and [`crates/libpachinko-py`](../../crates/libpachinko-py/pyproject.toml), and [decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md) |
 
 A new gate 8 ban needs a list entry and one break in `tests/fixtures/effects-violation/`,
@@ -94,12 +107,13 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 6 to 9, 12 to 14, 19, 20, 24, and `test` instead of `test-doc` | via `check` |
+| `rust` | Gates 1, 2, 6 to 9, 12 to 14, 19, 20, 29, and `test` instead of `test-doc` | via `check` |
 | `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
-| `lint` | Gate 3, which covers gates 4, 5, 15, 16, 18, 21 and 22; gate 17, for the script unit tests; and `check-clean` | via `check` |
+| `lint` | Gate 3, which covers gates 4, 5, 15, 16, 18, 21, 22, 24 and 25; gate 17, for the script unit tests; and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
-| `python` | Gates 1, 23 and 24 | via `check` |
-| `check` | Requires `rust`, `coverage`, `lint`, `image`, and `python` | yes, sole required check |
+| `python` | Gates 1, 23 and 29 | via `check` |
+| `gleam` | Gates 26 to 29 | via `check` |
+| `check` | Requires `rust`, `coverage`, `lint`, `image`, `python`, and `gleam` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |
 | `audit` | `just audit` on pull requests and weekly | no |
 | `mutants` | `just mutants` weekly | no |

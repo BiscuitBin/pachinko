@@ -3,4 +3,12 @@ max_retries = 2
 max_concurrency = 8
 timeout = 20
 accept = [200, 204, 206, 429]
-exclude_path = [".git", ".pixi", "ai_tmp", "target", ".tools", "allium-skill-reference"]
+exclude_path = [
+  ".git",
+  ".pixi",
+  "ai_tmp",
+  "target",
+  "gleam/build",
+  ".tools",
+  "allium-skill-reference",
+]

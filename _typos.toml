@@ -7,9 +7,11 @@
 extend-exclude = [
   "Cargo.lock",
   "pixi.lock",
+  "gleam/manifest.toml",
   ".pixi/",
   ".tools/",
   "target/",
+  "gleam/build/",
   "ai_tmp/",
   "allium-skill-reference/",
 ]

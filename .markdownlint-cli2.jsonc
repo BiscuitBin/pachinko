@@ -15,5 +15,5 @@
   },
   "globs": ["**/*.md"],
   // The globs walk ignored directories too, so exclude build, tool and vendored directories.
-  "ignores": ["target", ".tools", ".pixi", "ai_tmp", "allium-skill-reference"]
+  "ignores": ["target", "gleam/build", ".tools", ".pixi", "ai_tmp", "allium-skill-reference"]
 }

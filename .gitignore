@@ -35,6 +35,11 @@ target/
 # an environment Git can see aborts the snapshot.
 .pixi/
 
+# What Gleam builds and fetches, and the dump of a crashed BEAM. Ignored for the
+# same reason as target/.
+gleam/build/
+erl_crash.dump
+
 # The tools tools.txt and tools-source.txt pin because conda-forge lacks them,
 # installed by `just install-tools`. Ignored for the same reason as target/: a
 # binary Git can see aborts the snapshot.
