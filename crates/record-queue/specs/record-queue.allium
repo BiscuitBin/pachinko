@@ -17,9 +17,11 @@
 --   leaving; refusals and check order; reaching the open held set.
 --
 -- Excludes
---   - Multi-pocket scheduling, pocket order, pocket states, leases,
---     consumers, clocks, expiry, parking, decay, record-name validation,
---     and the publish outcome created: docs/specs/pachinko.allium.
+--   - The pocket around a record queue, and its states:
+--     crates/pocket/specs/pocket.allium.
+--   - The order of the pockets, leases, consumers, clocks, expiry,
+--     parking, decay, record-name validation, and the publish outcome
+--     created: docs/specs/pachinko.allium.
 --   - The Python layer (record-queue-py).
 --   - Language types, storage, wire format, performance, and bounds on
 --     the number of records or remembered keys (a bounded rank memory
@@ -35,7 +37,7 @@
 --   2026-12-30.
 --   Record queue: one pocket's records, in order, with at most one open
 --     held set. "Queue" alone means a record queue here and in
---     record-queue-py, and the deployment's one queue everywhere else.
+--     record-queue-py.
 --   Record: the one slot a key has in a record queue, carrying the
 --     latest rank and payload. Never message.
 --   Version: one accepted publish of a key. Its rank orders it; the rank
@@ -88,7 +90,8 @@
 --     record-queue-py counts for itself. With strictly rising arrivals
 --     (and libpachinko's own batch cap and record-name checks),
 --     single-pocket ordering, held-set reconciliation and the rank
---     remembered for a key that has left match docs/specs/pachinko.allium.
+--     remembered for a key that has left are what
+--     docs/specs/pachinko.allium builds on.
 --   Opaque types: Allium 3 has no type parameters, so String on payload
 --     and held_payload stands for any opaque payload, and String? on
 --     nack_note stands for an optional opaque note (used by libpachinko

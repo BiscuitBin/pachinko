@@ -14,7 +14,7 @@ Accepted.
 
 ## Context
 
-The queue timestamps leases, nacks, and shed entries, and ticks end due leases and
+The board timestamps leases, nacks, and shed entries, and ticks end due leases and
 entries. [The specification](../specs/pachinko.allium) governs clock rules and leaves the
 clock source to the service.
 
@@ -32,14 +32,14 @@ monotonic elapsed time.
 ![Two charts. The service's clock rises steadily while the wall clock is stepped back and forward. During a suspend it stands still, then stays behind until a restart.](0026/clock.svg)
 
 [The specification](../specs/pachinko.allium) owns the clock behaviour and names no
-source. The queue keeps the latest time it has used and never stamps an earlier one:
-`at = max(now, queue.latest)`. An outcome uses one time, while refusals and clockless
-rules leave `queue.latest` alone. Every tick moves time on, applies due lapses before due
+source. The board keeps the latest time it has used and never stamps an earlier one:
+`at = max(now, board.latest)`. An outcome uses one time, while refusals and clockless
+rules leave `board.latest` alone. Every tick moves time on, applies due lapses before due
 decays, and drains due entries, including zero-lifetime entries. Shed entries appear in
 lapse order; [Tick order](../explanation/tick-order.md) explains the full order.
 
 A refusal may read the clock and discard the reading, except that the library must refuse
-an invalid record name before reading the clock. Tests must assert `queue.latest` rather
+an invalid record name before reading the clock. Tests must assert `board.latest` rather
 than read counts. The library must apply each lapse whole, even if the store fails inside
 it.
 
@@ -61,7 +61,7 @@ Rejected alternatives:
 | Stamps will look like calendar time, carry the start error until restart, and give no guarantee of true calendar time | Neutral |
 | On Linux and macOS under Rust, monotonic clocks pause during suspend; leases will last awake time and stamps will fall behind | Bad |
 | Behaviour on Windows, in frozen containers, and in paused virtual machines is unestablished | Bad |
-| One process stamps one queue; durable state must store `queue.latest` because a new anchor can precede stored stamps | Neutral |
+| One process stamps one board; durable state must store `board.latest` because a new anchor can precede stored stamps | Neutral |
 | `just plan-spec` lists no deadline tests for the three tick-driven rules, so write them without waiting for it | Bad |
 
 Revisit for true calendar time, a second stamping process, a Windows deployment, or

@@ -15,8 +15,9 @@ Accepted. Extends [decision 0001](0001-library-and-service.md).
 ## Context
 
 The queue within a single pocket can be specified, implemented, and tested on its own,
-below the multi-pocket queue in `libpachinko`. We also want a Python interface built with
-PyO3 for interactive testing and possible general use.
+below the board and its pockets ([decision 0043](0043-pocket-crate-and-libpachinko-py.md)).
+We also want a Python interface built with PyO3 for interactive testing and possible
+general use.
 
 Putting PyO3 directly inside the pure Rust crate would clash with three workspace rules:
 `unsafe_code = "forbid"` in [`Cargo.toml`](../../Cargo.toml) (PyO3 macros expand to

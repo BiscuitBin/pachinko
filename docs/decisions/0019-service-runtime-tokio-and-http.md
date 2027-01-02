@@ -26,8 +26,9 @@ transport, concurrency, and storage to `pachinko`. Three forces pull against eac
 ## Decision
 
 We will run `pachinko` on `tokio`, serve HTTP/1.1 with JSON through the `axum` HTTP
-router, and own the queue in one task without a mutex. We will store records in memory
-behind `PocketRecords`, a library trait with one shared contract check.
+router, and own the board in one task without a mutex. We will store records in memory.
+There is no trait for the record store until there is a second store. Ruled by the
+maintainer on 2027-01-01; before that, a `PocketRecords` trait was planned.
 
 ![Handlers send commands on a bounded channel to one owner task, which also takes ticks from their own lane, polled first, and keeps the records in memory.](0019/owner-task.svg)
 
@@ -63,7 +64,8 @@ Rejected alternatives:
 | Arrow Flight over gRPC | No reason recorded | Columnar publishers are needed |
 | Arrow-backed store | 14.7 times slower on in-process publish | Never |
 
-A log-backed store remains open for durability and must pass the same contract check.
+A log-backed store remains open for durability. It would be the second store, so it would
+bring the trait, and one contract check that both stores pass.
 
 ## Consequences
 

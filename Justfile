@@ -510,9 +510,9 @@ check-agents: _env
 # The specifications, checked mechanically: `alliumpy gate` runs upstream check
 # and analyse together, failing on any diagnostic (info included), finding, or
 # unreadable file, and emits GitHub annotations in CI. `scripts/check_specs.py`
-# rejects stale or malformed waivers and undefined config references. The two
-# record-queue folders share one run, because a `use` of a module outside the
-# run fails as unresolved. Waiver terms: docs/how-to/work-with-the-specs.md.
+# rejects stale or malformed waivers and undefined config references. Each run
+# takes every folder that its modules import from, because a `use` of a module
+# outside the run fails as unresolved. Waiver terms: docs/how-to/work-with-the-specs.md.
 [group('gate')]
 [doc('Verify Allium specs: diagnostics, findings, waivers, and config refs')]
 check-specs: _env
@@ -522,12 +522,13 @@ check-specs: _env
     if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
         fmt=github
     fi
-    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" docs/specs/
+    alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
+        docs/specs/ crates/pocket/specs/ crates/record-queue/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
     python -B scripts/check_specs.py
 
-# Resolves a specification module name under docs/specs/,
+# Resolves a specification module name under docs/specs/, crates/pocket/specs/,
 # crates/record-queue/specs/ or crates/record-queue-py/specs/, or accepts an
 # explicit .allium path.
 [private]
@@ -538,12 +539,14 @@ _resolve-spec module:
         printf '%s\n' "$1"
     elif [ -f "docs/specs/$1.allium" ]; then
         printf '%s\n' "docs/specs/$1.allium"
+    elif [ -f "crates/pocket/specs/$1.allium" ]; then
+        printf '%s\n' "crates/pocket/specs/$1.allium"
     elif [ -f "crates/record-queue/specs/$1.allium" ]; then
         printf '%s\n' "crates/record-queue/specs/$1.allium"
     elif [ -f "crates/record-queue-py/specs/$1.allium" ]; then
         printf '%s\n' "crates/record-queue-py/specs/$1.allium"
     else
-        printf 'spec not found: %s (checked docs/specs/, crates/record-queue/specs/ and crates/record-queue-py/specs/)\n' "$1" >&2
+        printf 'spec not found: %s (checked docs/specs/, crates/pocket/specs/, crates/record-queue/specs/ and crates/record-queue-py/specs/)\n' "$1" >&2
         exit 1
     fi
 

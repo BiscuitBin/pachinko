@@ -1,0 +1,552 @@
+-- allium: 3
+--
+-- Pocket — one pocket: a key, a place in line and a record queue
+--
+-- Scope
+--   What one pocket does when the board calls it: take a publish, hand
+--   out records, mark them, end its hold, and stand in line, idle or
+--   park. It knows no lease, no consumer and no clock.
+--
+-- Includes
+--   Pocket; the publish that creates a pocket; publish, and the revival
+--   that can come with one; pull, ack and nack; the one call that ends a
+--   hold and says where the pocket stands afterwards; the calls that a
+--   pocket refuses; what the board promises a pocket.
+--
+-- Excludes
+--   - Every rule about records: the record queue's specification, which
+--     this module imports and does not repeat.
+--   - The order of the pockets: docs/specs/pocket-queue.allium.
+--   - What stays with the board, in docs/specs/pachinko.allium: the
+--     counter that numbers pockets and records, one pocket for each key,
+--     positions below the next number, the check of a record name and of
+--     the range of a rank, the answer "created", when a pocket parks, and
+--     what is done with the versions that a pocket sheds.
+--   - New pockets first: decision 0038 rules how it behaves, for after
+--     the MVP. Only the flag's name and the priority model are open.
+--
+-- Dependencies
+--   crates/record-queue/specs/record-queue.allium (imported as core).
+--
+-- Vocabulary
+--   core defines the words about records, marks and held sets.
+--   Board: the layer above the pockets, and the only caller of one.
+--     Decided by the maintainer on 2027-01-01.
+--   Key: what names a pocket. Never name. A record has a key too, so a
+--     call on a pocket calls that one record_key.
+--   Position: a pocket's place in line, smallest first. The board gives
+--     it. It is not the position of a record, which core keeps.
+--   Number: what the board's one counter gives out. The position of a
+--     pocket and the arrival of a record are both numbers.
+--   Hold: the time between the pull that hands out a pocket's first
+--     records and the end of that hold. It is core's open held set.
+--   In line: queued or held. A held pocket keeps its place.
+--   Queued, held, idle, parked: a pocket's states, in the table below.
+--     Decided by the maintainer on 2027-01-01.
+--
+-- States
+--   Only parked is stored. The others are worked out from the record
+--   queue. Decided by the maintainer on 2027-01-01.
+--
+--   state  | parked | hold open | records     | position
+--   queued | no     | no        | one or more | yes
+--   held   | no     | yes       | one or more | yes
+--   idle   | no     | no        | none        | none
+--   parked | yes    | no        | any number  | none
+--
+--   from   | call                       | to
+--   queued | Pull, limit 1 or more      | held
+--   held   | EndHold: keep or move      | queued, or idle with no record left
+--   held   | EndHold: park              | parked
+--   idle   | Publish that is not stale  | queued
+--   parked | Publish that is not stale  | queued
+--
+--   No other call changes the state, and a refused call changes nothing.
+--   A Pull with a limit below 1 leaves a queued pocket queued. There is
+--   no status field, so the checker has no transitions to read:
+--   `allium plan` lists no test for this table, and those tests have to
+--   be written by hand.
+--
+-- Remembered ranks
+--   They are the pocket's own, inside its record queue, as core has them.
+--   Decided by the maintainer on 2027-01-01. Their count is shown for
+--   information, and no rule here reads it.
+
+use "../../record-queue/specs/record-queue.allium" as core
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+-- What the board says of a pocket whose hold it ends: keep the place that
+-- it has, move to a position given with the call, or park. Decided by the
+-- maintainer on 2027-01-01.
+enum Place { keep | move | park }
+
+-- What the pocket answers: what became of it.
+enum PocketFate { queued | idle | parked }
+
+-- Why the pocket itself refused a call: the reason that its Refused
+-- carries. core has its own.
+enum Refusal { pocket_not_claimable | not_held | number_out_of_range }
+
+------------------------------------------------------------
+-- Contracts
+------------------------------------------------------------
+
+-- What a pocket relies on and cannot check by itself. Allium has no form
+-- for these rules about a caller, so they are prose.
+contract BoardPromises {
+    @invariant NumbersRise
+        -- Every next_number and every position comes from one counter, and
+        -- is above every number that a pocket or a record of the
+        -- deployment has used. A number that was offered and not used may
+        -- be offered again.
+
+    @invariant ValidPocketKey
+        -- The key given to CreatePocket is a valid pocket key, and the
+        -- board has checked it before the call.
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- position is the truth about a pocket's place. Any index of it is worked
+-- out from it. Decided by the maintainer on 2027-01-01.
+entity Pocket {
+    key: String
+    record_queue: core/RecordQueue
+    position: Integer?
+    -- Stored, because a pocket can park with no records, and would then
+    -- look idle.
+    parked: Boolean
+
+    is_held: record_queue.open_held_sets.count > 0
+    is_queued: not parked and not is_held and record_queue.records.count > 0
+    is_idle: not parked and record_queue.records.count = 0
+    -- The records that the end of the hold removes: acked or nacked, with
+    -- no newer version deferred behind them.
+    ending_records: record_queue.held_records where mark != core/Mark.unsettled and deferred_position = null
+
+    invariant InLineHasPosition {
+        is_queued or is_held implies position != null
+    }
+
+    invariant OnlyInLineHasPosition {
+        position != null implies is_queued or is_held
+    }
+
+    invariant ParkedHasNoHold {
+        parked implies not is_held
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+-- A call that reaches core is one outcome with everything that core's
+-- rules do in answer to it. Where a rule here emits no answer of its own,
+-- core's answer is the pocket's, its refusals included. The held set that
+-- core names in an answer stays inside the pocket, and the board never
+-- sees it.
+--
+-- A call that does not fit the pocket's state is refused, and changes
+-- nothing. Decided by the maintainer on 2027-01-01. A refusal here is
+-- Refused(pocket?, pocket_key?, record_key?, reason), with only the
+-- arguments that identify the call.
+--
+-- Answers read ahead. RecordQueueAnswers stands for what core's rules
+-- answer to a call, in the state before it: to_create for Create, and
+-- to_publish for Publish. An answer has the arguments of every trigger
+-- that core emits for that call, and an argument that none of them has is
+-- null. Its refusal is the reason of core's Refused, or null if core does
+-- not refuse. A rule that reads an answer also makes the call, with the
+-- same inputs. The two agree because core is deterministic (its
+-- NoEffects). The checker does not see whether they agree. Code makes the
+-- call once and uses what it returns. Chosen by the team, because core's
+-- own answer does not carry the number that a revived pocket takes.
+--
+-- Numbers and ranks are signed 64-bit integers. That is the input domain
+-- of the calls, as it is core's, so no rule here refuses one outside it.
+-- What accepts wider integers refuses them before the call, a rank first
+-- and then a number. is_last_number(n) is a black box: whether n is
+-- 9223372036854775807 (2^63 - 1), which has no number after it.
+
+-- Create ---------------------------------------------------
+-- One call creates the pocket and publishes its first record. The board
+-- offers the next free number, and the pocket answers how many it used.
+-- The pocket takes the number offered and its record the one after it.
+-- Decided by the maintainer on 2027-01-01.
+--
+-- The pocket creates its own record queue, with the rank memory that the
+-- board names, or core's default. Chosen by the team. That record queue
+-- has no record and remembers no rank, so core neither refuses the first
+-- record nor finds it stale.
+rule CreatePocket {
+    when: CreatePocket(key, next_number, record_key, rank, payload, rank_memory?)
+    requires: not is_last_number(next_number)
+    let created = RecordQueueAnswers.to_create(rank_memory)
+    ensures: core/Create(rank_memory: rank_memory)
+    ensures: Pocket.created(
+        key: key,
+        record_queue: created.queue,
+        position: next_number,
+        parked: false
+    )
+    ensures: core/Publish(
+        queue: created.queue,
+        key: record_key,
+        rank: rank,
+        arrival: next_number + 1,
+        payload: payload
+    )
+    ensures: PocketCreated(pocket: Pocket{record_queue: created.queue}, used: 2)
+}
+
+-- Chosen by the team, here and in RefusePublishNumberOutOfRange: a call
+-- that could need the number after the last one is refused before it
+-- changes anything.
+rule RefuseCreatePocketNumberOutOfRange {
+    when: CreatePocket(key, next_number, record_key, _, _, _?)
+    requires: is_last_number(next_number)
+    ensures: Refused(
+        pocket_key: key,
+        record_key: record_key,
+        reason: Refusal.number_out_of_range
+    )
+}
+
+-- Publish --------------------------------------------------
+-- core judges the publish by the key's record or, when it has none, by
+-- its remembered rank. The board offers the next free number, and the
+-- pocket answers how many it used. Decided by the maintainer on
+-- 2027-01-01. The record comes first, and a pocket that the publish
+-- revives takes the next number after it:
+--
+--   core's answer              | record takes | in line: | idle or parked:
+--                              |              | used     | used, position
+--   new_key                    | n            | 1        | 2, n + 1
+--   superseded, nothing shed   | n            | 1        | cannot happen
+--   superseded, a version shed | none         | 0        | 1, n
+--   stale                      | none         | 0        | 0, none
+--   refused                    | none         | none     | none
+--
+-- "Nothing shed" is the first version deferred behind a held one, and an
+-- idle or a parked pocket holds none.
+--
+-- A publish that adds or raises a record revives an idle or a parked
+-- pocket, and nothing else does. It never moves a pocket that is in line.
+--
+-- Three checks in order: the range of the rank and then of the number, as
+-- said above; then RefusePublishNumberOutOfRange; then core's equal_rank.
+
+rule PublishKeepsPlace {
+    when: Publish(pocket, record_key, rank, next_number, payload)
+    let answer = RecordQueueAnswers.to_publish(pocket.record_queue, record_key, rank, next_number, payload)
+    requires: answer.refusal = null
+    requires:
+        pocket.position != null
+        or (not is_last_number(next_number) and answer.outcome = core/PublishOutcome.stale)
+    let record_used =
+        if answer.outcome = core/PublishOutcome.new_key: 1
+        else if answer.outcome = core/PublishOutcome.superseded and answer.shed = null: 1
+        else: 0
+    ensures: core/Publish(
+        queue: pocket.record_queue,
+        key: record_key,
+        rank: rank,
+        arrival: next_number,
+        payload: payload
+    )
+    ensures: PocketPublished(
+        pocket: pocket,
+        record_key: record_key,
+        outcome: answer.outcome,
+        shed: answer.shed,
+        revived: false,
+        used: record_used
+    )
+}
+
+rule PublishRevivesPocket {
+    when: Publish(pocket, record_key, rank, next_number, payload)
+    requires: pocket.position = null
+    requires: not is_last_number(next_number)
+    let answer = RecordQueueAnswers.to_publish(pocket.record_queue, record_key, rank, next_number, payload)
+    requires: answer.refusal = null
+    requires: answer.outcome != core/PublishOutcome.stale
+    let record_used = if answer.outcome = core/PublishOutcome.new_key: 1 else: 0
+    ensures: core/Publish(
+        queue: pocket.record_queue,
+        key: record_key,
+        rank: rank,
+        arrival: next_number,
+        payload: payload
+    )
+    ensures: pocket.position = next_number + record_used
+    ensures: pocket.parked = false
+    ensures: PocketPublished(
+        pocket: pocket,
+        record_key: record_key,
+        outcome: answer.outcome,
+        shed: answer.shed,
+        revived: true,
+        used: record_used + 1
+    )
+}
+
+rule RefusePublishNumberOutOfRange {
+    when: Publish(pocket, record_key, _, next_number, _)
+    requires: pocket.position = null
+    requires: is_last_number(next_number)
+    ensures: Refused(
+        pocket: pocket,
+        record_key: record_key,
+        reason: Refusal.number_out_of_range
+    )
+}
+
+-- core's Refused is the answer.
+rule PublishRefusedByRecordQueue {
+    when: Publish(pocket, record_key, rank, next_number, payload)
+    requires: pocket.position != null or not is_last_number(next_number)
+    let answer = RecordQueueAnswers.to_publish(pocket.record_queue, record_key, rank, next_number, payload)
+    requires: answer.refusal != null
+    ensures: core/Publish(
+        queue: pocket.record_queue,
+        key: record_key,
+        rank: rank,
+        arrival: next_number,
+        payload: payload
+    )
+}
+
+-- Pull -----------------------------------------------------
+-- The first pull opens the hold, and a later one adds to it. A pull
+-- leaves the position alone. A limit below 1 hands out nothing, and opens
+-- no hold.
+
+rule PullOpensHold {
+    when: Pull(pocket, limit)
+    requires: pocket.is_queued
+    ensures: core/Pull(queue: pocket.record_queue, limit: limit)
+}
+
+rule PullAddsToHold {
+    when: Pull(pocket, limit)
+    requires: pocket.is_held
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/PullMore(
+        queue: pocket.record_queue,
+        held_set: held_set,
+        limit: limit
+    )
+}
+
+rule RefusePullNotClaimable {
+    when: Pull(pocket, _)
+    requires: pocket.is_idle or pocket.parked
+    ensures: Refused(pocket: pocket, reason: Refusal.pocket_not_claimable)
+}
+
+-- Ack and nack ---------------------------------------------
+-- A marked record stays held until the hold ends. The pocket passes the
+-- note of a nack on and never reads it. core gives it back with the shed
+-- version when the hold ends.
+
+rule AckHeldRecord {
+    when: Ack(pocket, record_key)
+    requires: pocket.is_held
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/Ack(
+        queue: pocket.record_queue,
+        held_set: held_set,
+        key: record_key
+    )
+}
+
+rule NackHeldRecord {
+    when: Nack(pocket, record_key, note?)
+    requires: pocket.is_held
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/Nack(
+        queue: pocket.record_queue,
+        held_set: held_set,
+        key: record_key,
+        note: note
+    )
+}
+
+rule RefuseAckWithoutHold {
+    when: Ack(pocket, record_key)
+    requires: not pocket.is_held
+    ensures: Refused(pocket: pocket, record_key: record_key, reason: Refusal.not_held)
+}
+
+rule RefuseNackWithoutHold {
+    when: Nack(pocket, record_key, _?)
+    requires: not pocket.is_held
+    ensures: Refused(pocket: pocket, record_key: record_key, reason: Refusal.not_held)
+}
+
+-- Hold end -------------------------------------------------
+-- One call ends the hold and places the pocket. Decided by the maintainer
+-- on 2027-01-01. It is one outcome: what becomes of each held record, the
+-- versions shed, the ranks remembered, the position and the fate. The
+-- answer has two parts here, core's Ended with the shed versions, and
+-- HoldEnded with the fate. Code returns them as one value. Chosen by the
+-- team.
+--
+-- A position comes with move, and only with move. A call without that
+-- shape is no call of a pocket, and the types of the code rule it out.
+--
+-- Four rules with disjoint guards:
+--
+--   the board says | records left | position      | fate
+--   keep           | yes          | unchanged     | queued
+--   move           | yes          | the one given | queued
+--   keep or move   | no           | none          | idle
+--   park           | either       | none          | parked
+--
+-- "Records left" is judged before the hold ends: the pocket has more
+-- records than the end removes. In the third row the position given with
+-- move is not used, and the fate tells the board so.
+
+rule EndHoldKeepsPlace {
+    when: EndHold(pocket, place, _?)
+    requires: pocket.is_held
+    requires: place = Place.keep
+    requires: pocket.record_queue.records.count > pocket.ending_records.count
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.queued)
+}
+
+rule EndHoldMovesPocket {
+    when: EndHold(pocket, place, position?)
+    requires: pocket.is_held
+    requires: place = Place.move
+    requires: position != null
+    requires: pocket.record_queue.records.count > pocket.ending_records.count
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: pocket.position = position
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.queued)
+}
+
+rule EndHoldIdlesEmptyPocket {
+    when: EndHold(pocket, place, position?)
+    requires: pocket.is_held
+    requires: place = Place.keep or (place = Place.move and position != null)
+    requires: pocket.record_queue.records.count = pocket.ending_records.count
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: pocket.position = null
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.idle)
+}
+
+rule EndHoldParksPocket {
+    when: EndHold(pocket, place, _?)
+    requires: pocket.is_held
+    requires: place = Place.park
+    let held_set = core/HeldSet{queue: pocket.record_queue, status: open}
+    ensures: core/End(queue: pocket.record_queue, held_set: held_set)
+    ensures: pocket.parked = true
+    ensures: pocket.position = null
+    ensures: HoldEnded(pocket: pocket, fate: PocketFate.parked)
+}
+
+rule RefuseEndHoldWithoutHold {
+    when: EndHold(pocket, _, _?)
+    requires: not pocket.is_held
+    ensures: Refused(pocket: pocket, reason: Refusal.not_held)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- core's Create gives every pocket a record queue of its own.
+invariant OneRecordQueuePerPocket {
+    for a in Pockets:
+        for b in Pockets:
+            a != b implies a.record_queue != b.record_queue
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface PocketCreation {
+    contracts:
+        demands BoardPromises
+
+    provides:
+        CreatePocket(key, next_number, record_key, rank, payload, rank_memory?)
+}
+
+-- Between the board and one pocket.
+surface PocketAccess {
+    context pocket: Pocket
+
+    contracts:
+        demands BoardPromises
+
+    exposes:
+        pocket.key
+        pocket.position
+        pocket.parked
+        pocket.is_queued
+        pocket.is_held
+        pocket.is_idle
+        pocket.record_queue.remembered_ranks.count
+        for record in pocket.record_queue.held_records:
+            record.key
+            record.held_rank
+            record.held_payload
+            record.mark
+
+    provides:
+        Publish(pocket, record_key, rank, next_number, payload)
+        Pull(pocket, limit)
+        Ack(pocket, record_key)
+        Nack(pocket, record_key, note?)
+        EndHold(pocket, place, position?)
+
+    @guarantee MovesOnlyWhenTold
+        -- A pocket stands only at a number that the board gave it, and
+        -- changes it only in CreatePocket, in a Publish that revives it,
+        -- and in EndHold.
+
+    @guarantee HoldEndsWhole
+        -- After EndHold the records, the remembered ranks and the
+        -- pocket's place are all as its rules say. One exception for the
+        -- answer, which core's EndReportsShedInOrder names: if dropping
+        -- the payload of an acked version panics, the board can lose the
+        -- shed versions and the fate. The hold has still ended, and the
+        -- pocket stands where its rule puts it, so the board can read what
+        -- became of it. The board's own part of the outcome is in
+        -- docs/specs/pachinko.allium.
+
+    @guarantee NoEffects
+        -- A pocket is deterministic. It reads nothing but its own state
+        -- and what a call gives it.
+}
+
+------------------------------------------------------------
+-- Deferred Specifications
+------------------------------------------------------------
+-- See "Answers read ahead" under Rules.
+
+deferred RecordQueueAnswers.to_create    -- see: crates/record-queue/specs/record-queue.allium
+deferred RecordQueueAnswers.to_publish    -- see: crates/record-queue/specs/record-queue.allium
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+-- Seeing a parked pocket: the maintainer left it open on 2027-01-01 until
+-- an answer is needed. Deleting a pocket: open on purpose, 2027-01-01.
+
+open question "How would someone see a parked pocket?"
+open question "How, if at all, is a pocket deleted?"
