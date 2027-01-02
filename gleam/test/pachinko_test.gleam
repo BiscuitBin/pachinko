@@ -1,4 +1,6 @@
 import gleam/erlang/process.{type Pid}
+import gleam/int
+import gleam/string
 import gleeunit
 import pachinko
 import pachinko/listener.{ListenError}
@@ -40,6 +42,38 @@ pub fn a_wrong_method_answers_405_with_no_body_test() -> Nil {
   ]
   assert ask("POST", "/healthz") == #(405, empty, "")
   assert ask("HEAD", "/healthz") == #(405, empty, "")
+}
+
+/// The program itself serves the routes of the queue, with the limits of
+/// docs/reference/configuration.md: this payload has the largest size.
+pub fn a_record_goes_through_the_service_test() -> Nil {
+  use port <- with_service(on_port: 0)
+  let payload = string.repeat("AAAA", times: 349_525) <> "AA=="
+  let publish = "{\"rank\":1,\"payload\":\"" <> payload <> "\"}"
+  let #(status, _headers, body) =
+    exchange(port, request(method: "PUT", path: "/records/p/k", body: publish))
+  assert #(status, body) == #(200, "{\"outcome\":\"created\"}")
+  let #(status, _headers, body) =
+    exchange(
+      port,
+      request(method: "POST", path: "/consumers/c/pull", body: "{\"limit\":1}"),
+    )
+  assert status == 200
+  assert string.contains(body, "\"payload\":\"" <> payload <> "\"")
+}
+
+fn request(
+  method method: String,
+  path path: String,
+  body body: String,
+) -> String {
+  method
+  <> " "
+  <> path
+  <> " HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: "
+  <> int.to_string(string.code_unit_size(body))
+  <> "\r\n\r\n"
+  <> body
 }
 
 /// Twice in a row, because what a listener leaves behind shows at the next start.

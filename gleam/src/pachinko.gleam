@@ -47,12 +47,13 @@ pub fn start_supervisor(
   supervisor.new(supervisor.OneForOne)
   |> supervisor.auto_shutdown(supervisor.AnySignificant)
   |> supervisor.add(board_owner.warden_child(board))
-  |> supervisor.add(listener.supervised(
-    host:,
-    port:,
-    on_start:,
-    handle: http.route,
-  ))
+  |> supervisor.add(
+    listener.supervised(host:, port:, on_start:, handle: http.handle(
+      request: _,
+      service: board,
+      config:,
+    )),
+  )
   |> supervisor.add(board_owner.board_child(board))
   |> supervisor.start
 }
