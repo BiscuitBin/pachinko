@@ -1,0 +1,655 @@
+//// `pachinko serve` from its start to its exit status. Expected values come from
+//// docs/reference/configuration.md, "Service flags", and docs/reference/http-api.md,
+//// "Shutdown". "O" numbers are rulings of the Oracle.
+////
+//// The first half starts the real program, as a process of the system, with
+//// scripts/run_gleam_serve.sh. The second half runs `serve.run` inside the test
+//// runner, because it needs another clock or another board.
+
+import gleam/bool
+import gleam/erlang/atom.{type Atom}
+import gleam/erlang/process.{type Pid}
+import gleam/int
+import gleam/list
+import gleam/string
+import pachinko/board.{type Command}
+import pachinko/board_owner.{type Settings, Settings}
+import pachinko/effects.{System}
+import pachinko/lease_id
+import pachinko/log
+import pachinko/serve.{NotStarted, Stopped}
+import pachinko/support/runner.{type Running, Running}
+
+// ----------------------------------------------- the program from outside ---
+
+/// How a program has ended, and what was left in the folder that it ran in.
+type Ended {
+  Ended(status: Int, output: String, errors: String, files: List(String))
+}
+
+/// Starts programs side by side, and returns how each ended.
+fn run_all(commands: List(List(String))) -> List(Ended) {
+  commands
+  |> list.map(start(_, environment: []))
+  |> list.map(wait_for_end)
+}
+
+fn wait_for_end(program: Program) -> Ended {
+  wait(program, within_ms: 20_000)
+}
+
+fn serve(flags: List(String)) -> Program {
+  start(
+    list.append(["serve", "--listen", "127.0.0.1:0"], flags),
+    environment: [],
+  )
+}
+
+/// Returns the port once the program takes requests for the queue.
+fn wait_until_ready(program: Program) -> Int {
+  let port = wait_for_port(program, tries: 1000)
+  wait_for_status(socket: connect(port), status: 204, tries: 1000)
+  port
+}
+
+fn wait_for_port(program: Program, tries tries: Int) -> Int {
+  case output(program) {
+    "listening on " <> address ->
+      case string.split_once(address, on: "\n") {
+        Ok(#(address, "")) -> runner.port_of(address)
+        _ -> wait_again_for_port(program, tries)
+      }
+    _ -> wait_again_for_port(program, tries)
+  }
+}
+
+fn wait_again_for_port(program: Program, tries: Int) -> Int {
+  assert tries > 0 as error_output(program)
+  process.sleep(10)
+  wait_for_port(program, tries: tries - 1)
+}
+
+/// Asks for `/readyz` over one connection until it has this status, and returns the
+/// body.
+fn wait_for_status(
+  socket socket: Socket,
+  status status: Int,
+  tries tries: Int,
+) -> String {
+  let #(got, _headers, body) = get(socket, "/readyz")
+  use <- bool.guard(when: got == status, return: body)
+  assert tries > 0
+  process.sleep(5)
+  wait_for_status(socket:, status:, tries: tries - 1)
+}
+
+fn get(socket: Socket, path: String) -> Reply {
+  send(socket, "GET " <> path <> " HTTP/1.1\r\nhost: localhost\r\n\r\n")
+  receive_reply(socket)
+}
+
+const stopping = "{\"error\":\"not_ready\",\"message\":\"stopping\"}"
+
+const record = "{\"rank\":1,\"payload\":\"c2VjcmV0\"}"
+
+/// Begins to publish a record, and returns when the service waits for the body. It
+/// asks for that only from within the request.
+fn begin_publish(port: Int, record_key: String) -> Socket {
+  let socket = connect(port)
+  send(
+    socket,
+    "PUT /records/p/"
+      <> record_key
+      <> " HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\nexpect: 100-continue\r\ncontent-length: "
+      <> int.to_string(string.length(record))
+      <> "\r\n\r\n",
+  )
+  assert receive_text(socket, 25) == "HTTP/1.1 100 Continue\r\n\r\n"
+  socket
+}
+
+/// The first two rows of the table of start failures. The cases of each row are in
+/// `config_test`.
+pub fn a_wrong_command_line_exits_1_test() -> Nil {
+  let usage = [
+    #([], "pachinko: usage: missing subcommand"),
+    #(["serve", "--bogus"], "pachinko: usage: unknown argument --bogus"),
+    #(["serve", "-s", "x"], "pachinko: usage: unknown argument -s"),
+    #(["serve", "--sweep-ms"], "pachinko: usage: --sweep-ms "),
+    #(["serve", "--sweep-ms", "a b"], "pachinko: usage: --sweep-ms "),
+    #(["serve", "--sweep-ms=0"], "pachinko: usage: --sweep-ms "),
+    #(
+      ["serve", "--sweep-ms", "9223372036854775808"],
+      "pachinko: usage: --sweep-ms ",
+    ),
+  ]
+  list.map2(run_all(list.map(usage, fn(row) { row.0 })), usage, fn(ended, row) {
+    let Ended(status:, output:, errors:, files:) = ended
+    assert #(status, output, files) == #(1, "", [])
+    assert string.starts_with(errors, row.1)
+  })
+  Nil
+}
+
+pub fn an_argument_that_is_no_text_exits_1_test() -> Nil {
+  let program = start_raw([<<"serve">>, <<"--x=", 0xff>>], environment: [])
+  let Ended(status:, output:, errors:, ..) = wait_for_end(program)
+  assert #(status, output) == #(1, "")
+  assert string.starts_with(errors, "pachinko: usage: ")
+}
+
+pub fn broken_bounds_exit_1_in_the_order_of_the_specification_test() -> Nil {
+  let assert [Ended(status: 1, output: "", errors:, files: [])] =
+    run_all([
+      ["serve", "--lease-ttl-ms", "-5", "--max-consecutive-expiries", "0"],
+    ])
+  let assert "pachinko: invalid configuration: " <> broken = errors
+  let assert Ok(#(first, second)) = string.split_once(broken, on: ",")
+  assert string.contains(first, "--max-consecutive-expiries")
+  assert string.contains(second, "--lease-ttl-ms")
+}
+
+pub fn help_exits_0_test() -> Nil {
+  let assert [top, sub] = run_all([["--help"], ["serve", "-h"]])
+  let assert Ended(status: 0, output: "Usage: " <> _, errors: "", files: []) =
+    top
+  assert sub == top
+}
+
+/// The third row of the table. The level makes OTP talk as much as it can.
+pub fn an_address_in_use_exits_1_test() -> Nil {
+  let first = serve([])
+  let port = wait_until_ready(first)
+  let address = "127.0.0.1:" <> int.to_string(port)
+  assert run_all([["serve", "--listen", address, "--log-level", "trace"]])
+    == [
+      Ended(
+        status: 1,
+        output: "",
+        errors: "pachinko: cannot listen on "
+          <> address
+          <> ": the address is in use\n",
+        files: [],
+      ),
+    ]
+  signal(first, "TERM")
+  assert wait_for_end(first).status == 0
+}
+
+/// No variable changes anything: not the one of the Rust service, and not those of
+/// Erlang. The service does not start with `no_time_warp` (O33).
+pub fn two_programs_run_side_by_side_and_read_no_variable_test() -> Nil {
+  let environment = [
+    #("RUST_LOG", "trace"),
+    #("ERL_FLAGS", "+C no_time_warp"),
+    #("ERL_ZFLAGS", "+C no_time_warp"),
+  ]
+  let arguments = ["serve", "--listen", "127.0.0.1:0"]
+  let first = start(arguments, environment:)
+  let second = start(arguments, environment:)
+  let ports = list.map([first, second], wait_until_ready)
+  let assert [one, other] = ports
+  assert one != other
+  use #(program, port) <- list.each(list.zip([first, second], ports))
+  let socket = connect(port)
+  let #(status, _headers, body) = get(socket, "/healthz")
+  assert #(status, body) == #(200, "ok")
+  assert get(socket, "/readyz").0 == 204
+  signal(program, "TERM")
+  let Ended(status:, output:, errors:, files:) = wait_for_end(program)
+  assert #(status, output, files)
+    == #(0, "listening on 127.0.0.1:" <> int.to_string(port) <> "\n", [])
+  assert !string.contains(errors, "readyz")
+}
+
+pub fn an_ipv6_address_is_shown_in_brackets_test() -> Nil {
+  let program = start(["serve", "--listen", "[::1]:0"], environment: [])
+  let _port = wait_for_port(program, tries: 1000)
+  signal(program, "TERM")
+  let assert Ended(
+    status: 0,
+    output: "listening on [::1]:" <> _,
+    errors: _,
+    files: [],
+  ) = wait_for_end(program)
+  Nil
+}
+
+/// What appears in the log at a level, and at no level above it.
+pub fn the_log_obeys_its_level_test() -> Nil {
+  let levels = ["error", "warn", "info", "debug", "trace"]
+  let programs =
+    list.map(levels, fn(level) {
+      serve(["--log-level", level, "--sweep-ms", "1"])
+    })
+  let logs =
+    list.map(programs, fn(program) {
+      let socket = connect(wait_until_ready(program))
+      send(
+        socket,
+        "PUT /records/p/k%00 HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: "
+          <> int.to_string(string.length(record))
+          <> "\r\n\r\n"
+          <> record,
+      )
+      assert receive_reply(socket).0 == 400
+      signal(program, "INT")
+      let Ended(status:, output:, errors:, ..) = wait_for_end(program)
+      assert status == 0
+      let assert [_listening, ""] = string.split(output, on: "\n")
+      errors
+    })
+  let has = fn(text) { list.map(logs, string.contains(_, text)) }
+  assert has(" info: a signal asks the service to stop\n")
+    == [False, False, True, True, True]
+  assert has(" debug: PUT /records/p/k%00: 400 after ")
+    == [False, False, False, True, True]
+  // A report of OTP.
+  assert has(" info: Supervisor: ") == [False, False, False, True, True]
+  assert has(" trace: tick: 0 leases lapsed, 0 discards and 0 dead letters")
+    == [False, False, False, False, True]
+  // O40.
+  assert has("c2VjcmV0") == [False, False, False, False, False]
+  assert list.take(logs, 2) == ["", ""]
+}
+
+/// The limit of OTP is 500 lines in a second, and it drops the rest.
+pub fn no_line_is_lost_in_a_burst_test() -> Nil {
+  let program = serve(["--log-level", "debug"])
+  let port = wait_until_ready(program)
+  // cowboy closes a connection after 1000 requests.
+  list.each([1, 2], fn(_connection) {
+    let socket = connect(port)
+    list.repeat(Nil, times: 750)
+    |> list.each(fn(_nil) { get(socket, "/healthz") })
+  })
+  signal(program, "TERM")
+  let Ended(status:, errors:, ..) = wait_for_end(program)
+  assert status == 0
+  assert list.length(string.split(errors, on: "GET /healthz: 200")) == 1501
+}
+
+/// A dump would hold payloads. SIGUSR1 makes the Erlang VM end with one.
+pub fn a_crash_of_the_vm_leaves_no_dump_test() -> Nil {
+  let program = serve([])
+  let _port = wait_until_ready(program)
+  let _vm = signal_vm(program, "USR1")
+  let Ended(status:, files:, ..) = wait_for_end(program)
+  assert status != 0
+  assert files == []
+}
+
+pub fn a_kill_of_the_launcher_ends_the_vm_test() -> Nil {
+  let program = serve([])
+  let port = wait_until_ready(program)
+  // This signal does nothing. It tells the process id.
+  let vm = signal_vm(program, "0")
+  assert vm_is_alive(vm)
+  signal(program, "KILL")
+  let _ended = wait_for_end(program)
+  wait_until_false(fn() { vm_is_alive(vm) })
+  assert !can_connect(port)
+}
+
+fn wait_until_false(question: fn() -> Bool) -> Nil {
+  do_wait_until_false(question, tries: 500)
+}
+
+fn do_wait_until_false(question: fn() -> Bool, tries tries: Int) -> Nil {
+  use <- bool.guard(when: !question(), return: Nil)
+  assert tries > 0
+  process.sleep(10)
+  do_wait_until_false(question, tries: tries - 1)
+}
+
+/// An idle connection is no reason to wait. The grace is the largest that the flag
+/// takes, and no timer of Erlang takes it.
+pub fn a_service_without_requests_stops_at_once_test() -> Nil {
+  let programs =
+    list.map(["TERM", "INT"], fn(name) {
+      let program = serve(["--shutdown-grace-ms", "9223372036854775807"])
+      #(program, name, connect(wait_until_ready(program)))
+    })
+  use #(program, name, idle) <- list.each(programs)
+  assert get(idle, "/readyz").0 == 204
+  signal(program, name)
+  let Ended(status:, errors:, ..) = wait_for_end(program)
+  assert status == 0
+  assert rest(idle) == ""
+  assert !string.contains(errors, "warning")
+}
+
+/// The first window of docs/reference/http-api/shutdown.svg, and O41.
+pub fn a_request_in_progress_finishes_test() -> Nil {
+  let program = serve(["--shutdown-grace-ms", "60000"])
+  let port = wait_until_ready(program)
+  let open = connect(port)
+  assert get(open, "/readyz").0 == 204
+  let publish = begin_publish(port, "k")
+  signal(program, "TERM")
+  assert wait_for_status(socket: open, status: 503, tries: 1000) == stopping
+  assert !can_connect(port)
+  signal(program, "TERM")
+  signal(program, "INT")
+  // The queue still runs, and so does a request that begins now.
+  let #(status, _headers, _body) = get(open, "/consumers/c/lease")
+  assert status == 204
+  send(publish, record)
+  let #(status, _headers, body) = receive_reply(publish)
+  assert #(status, body) == #(200, "{\"outcome\":\"created\"}")
+  let Ended(status:, errors:, ..) = wait_for_end(program)
+  assert status == 0
+  assert !string.contains(errors, "warning")
+}
+
+/// O4: this is no failure.
+pub fn a_request_that_takes_too_long_is_cut_test() -> Nil {
+  let cut = fn(grace) {
+    let program = serve(["--shutdown-grace-ms", grace])
+    let publish = begin_publish(wait_until_ready(program), "k")
+    signal(program, "TERM")
+    assert rest(publish) == ""
+    let Ended(status:, errors:, ..) = wait_for_end(program)
+    assert status == 0
+    assert string.contains(
+      errors,
+      " warning: the time to finish is over, and requests were cut: 1\n",
+    )
+    assert !string.contains(errors, " error: ")
+  }
+  cut("300")
+  cut("0")
+}
+
+// --------------------------------------------- inside the test runner ---
+
+fn unchanged(settings: Settings) -> Settings {
+  settings
+}
+
+pub fn a_start_without_its_effects_says_why_test() -> Nil {
+  let system = effects.system()
+  let run = runner.run(
+    arguments: ["serve", "--listen", "127.0.0.1:0"],
+    system: _,
+  )
+  assert run(System(..system, wall_clock: fn() { -1 }))
+    == NotStarted("pachinko: the system clock is before 1970")
+  assert run(System(..system, random_bytes: fn(_count) { Error(Nil) }))
+    == NotStarted("pachinko: the system gives no random bytes")
+  let assert NotStarted("pachinko: " <> cause) =
+    run(System(..system, time_warp_mode: fn() { effects.NoTimeWarp }))
+  assert string.contains(cause, "multi_time_warp")
+}
+
+/// The flags come before all else, so this service does not miss its clock.
+pub fn a_wrong_flag_is_found_first_test() -> Nil {
+  let system = System(..effects.system(), wall_clock: fn() { -1 })
+  let assert NotStarted("pachinko: usage: " <> _) =
+    runner.run(arguments: ["serve", "--bogus"], system:)
+  assert runner.run(arguments: ["serve", "--help"], system:) == serve.HelpWanted
+}
+
+/// Returns once the service takes requests for the queue.
+fn start_here(
+  flags flags: List(String),
+  change change: fn(Settings) -> Settings,
+) -> Running {
+  let running = runner.start(flags:, change:)
+  let socket = connect(running.port)
+  let _body = wait_for_status(socket:, status: 204, tries: 1000)
+  running
+}
+
+fn end_of(running: Running) -> serve.Outcome {
+  let assert Ok(outcome) = process.receive(running.outcomes, within: 20_000)
+  outcome
+}
+
+/// A board that does something else for each pull of this consumer.
+fn at_pull(
+  settings: Settings,
+  consumer: String,
+  do: fn(board.Board) -> #(board.Board, board.Answer),
+) -> Settings {
+  Settings(..settings, apply: fn(board, command: Command, now_ms, seed) {
+    case command {
+      board.Pull(consumer: puller, ..) if puller == consumer -> do(board)
+      _ -> settings.apply(board, command, now_ms, seed)
+    }
+  })
+}
+
+fn send_pull(port: Int, consumer: String) -> Socket {
+  let socket = connect(port)
+  send(
+    socket,
+    "POST /consumers/"
+      <> consumer
+      <> "/pull HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: 11\r\n\r\n{\"limit\":1}",
+  )
+  socket
+}
+
+/// O6: the fourth failure in a minute ends the service, in the same order as a
+/// signal does, but with 1.
+pub fn a_board_that_fails_too_often_ends_the_service_test() -> Nil {
+  let Running(port:, ..) as running =
+    start_here(
+      flags: ["--shutdown-grace-ms", "60000"],
+      change: at_pull(_, "crash", fn(_board) {
+        // nolint: avoid_panic -- the crash under test
+        panic as "a fault"
+      }),
+    )
+  let open = connect(port)
+  let crash = fn() {
+    let _body = wait_for_status(socket: open, status: 204, tries: 1000)
+    let #(status, _headers, body) = receive_reply(send_pull(port, "crash"))
+    assert #(status, string.contains(body, "outcome unknown")) == #(503, True)
+  }
+  crash()
+  crash()
+  crash()
+  let _body = wait_for_status(socket: open, status: 204, tries: 1000)
+  let publish = begin_publish(port, "k")
+  crash()
+  let _body = wait_for_stopping(open, tries: 1000)
+  assert !can_connect(port)
+  assert process.receive(running.outcomes, within: 0) == Error(Nil)
+  send(publish, record)
+  let #(status, _headers, body) = receive_reply(publish)
+  assert #(status, body) == #(503, stopping)
+  assert end_of(running) == Stopped(status: 1)
+}
+
+/// The board can restart for a moment before it gives up.
+fn wait_for_stopping(socket: Socket, tries tries: Int) -> Nil {
+  use <- bool.guard(when: get(socket, "/readyz").2 == stopping, return: Nil)
+  assert tries > 0
+  process.sleep(5)
+  wait_for_stopping(socket, tries: tries - 1)
+}
+
+/// O32: the pull gets no reply at all.
+pub fn a_service_without_lease_ids_ends_test() -> Nil {
+  let running =
+    start_here(
+      flags: [],
+      change: at_pull(_, "c", fn(board) {
+        let cause = lease_id.TimestampOutOfRange
+        #(board, board.Failed(defect: board.LeaseIdSourceFailed(cause:)))
+      }),
+    )
+  assert rest(send_pull(running.port, "c")) == ""
+  assert end_of(running) == Stopped(status: 1)
+}
+
+/// The second window: a board that does not end is killed, and the status is 1. With
+/// a grace of 0 that window is 1 second.
+pub fn a_board_that_hangs_is_killed_test() -> Nil {
+  let stop = fn(grace_ms) {
+    let arrivals = process.new_subject()
+    let running =
+      start_here(
+        flags: ["--shutdown-grace-ms", int.to_string(grace_ms)],
+        change: at_pull(_, "hang", fn(_board) {
+          process.send(arrivals, Nil)
+          process.receive_forever(process.new_subject())
+        }),
+      )
+    let pull = send_pull(running.port, "hang")
+    let assert Ok(Nil) = process.receive(arrivals, within: 5000)
+    let began = monotonic_time(millisecond())
+    running.signal()
+    assert rest(pull) == ""
+    assert end_of(running) == Stopped(status: 1)
+    monotonic_time(millisecond()) - began
+  }
+  let took_ms = stop(300)
+  assert took_ms >= 600 && took_ms < 1000
+  let took_ms = stop(0)
+  assert took_ms >= 1000 && took_ms < 1900
+}
+
+/// The reply is larger than what the system keeps for a connection, so it is sent
+/// while the client reads it. The handler has ended by then.
+pub fn a_reply_on_its_way_is_sent_to_its_end_test() -> Nil {
+  let running = start_here(flags: [], change: unchanged)
+  let payload = string.repeat("AAAA", times: 349_000)
+  let body = "{\"rank\":1,\"payload\":\"" <> payload <> "\"}"
+  let publisher = connect(running.port)
+  list.each(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], fn(key) {
+    send(
+      publisher,
+      "PUT /records/p/"
+        <> key
+        <> " HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: "
+        <> int.to_string(string.length(body))
+        <> "\r\n\r\n"
+        <> body,
+    )
+    assert receive_reply(publisher).0 == 200
+  })
+  let puller = connect(running.port)
+  send(
+    puller,
+    "POST /consumers/c/pull HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\r\n{\"limit\":10}",
+  )
+  assert receive_text(puller, 15) == "HTTP/1.1 200 OK"
+  running.signal()
+  // Longer than a connection has to close at the end.
+  process.sleep(1000)
+  let text = rest(puller)
+  assert string.ends_with(text, "}")
+  assert list.length(string.split(text, on: payload)) == 11
+  assert end_of(running) == Stopped(status: 0)
+}
+
+/// The supervisor starts it again. The port is another one, and the program does not
+/// say so on standard output, where a reader expects one line.
+pub fn a_listener_that_fails_comes_back_test() -> Nil {
+  let Running(port:, ..) as running = start_here(flags: [], change: unchanged)
+  let assert [child, _root] = supervisors(port)
+  process.kill(child)
+  let port = next_port(port)
+  assert get(connect(port), "/healthz").0 == 200
+  assert process.receive(running.addresses, within: 0) == Error(Nil)
+  running.signal()
+  assert end_of(running) == Stopped(status: 0)
+  assert !can_connect(port)
+}
+
+/// docs/reference/http-api.md, "Readiness": an ended service task ends the service.
+pub fn a_service_that_ends_by_itself_exits_1_test() -> Nil {
+  let running = start_here(flags: [], change: unchanged)
+  let assert [_child, root] = supervisors(running.port)
+  process.kill(root)
+  assert end_of(running) == Stopped(status: 1)
+}
+
+/// O40: at most 128 bytes, and nothing that a terminal or a reader of lines takes
+/// for more than text.
+pub fn a_quote_is_short_and_plain_test() -> Nil {
+  assert log.quote("/a b~") == "/a b~"
+  assert log.quote("a\r\n\u{1b}[1m\u{7f}\\") == "a\\x0D\\x0A\\x1B[1m\\x7F\\x5C"
+  assert log.quote("é") == "\\xC3\\xA9"
+  let longest = string.repeat("x", times: 128)
+  assert log.quote(longest) == longest
+  assert log.quote(longest <> "x") == longest <> "..."
+}
+
+// ---------------------------------------------------------------- helpers ---
+
+type Program
+
+type Socket
+
+/// Status, headers and body.
+type Reply =
+  #(Int, List(#(String, String)), String)
+
+fn millisecond() -> Atom {
+  atom.create("millisecond")
+}
+
+@external(erlang, "erlang", "monotonic_time")
+fn monotonic_time(unit: Atom) -> Int
+
+@external(erlang, "pachinko_serve_test_ffi", "start")
+fn start(
+  arguments: List(String),
+  environment environment: List(#(String, String)),
+) -> Program
+
+@external(erlang, "pachinko_serve_test_ffi", "start")
+fn start_raw(
+  arguments: List(BitArray),
+  environment environment: List(#(String, String)),
+) -> Program
+
+@external(erlang, "pachinko_serve_test_ffi", "output")
+fn output(program: Program) -> String
+
+@external(erlang, "pachinko_serve_test_ffi", "error_output")
+fn error_output(program: Program) -> String
+
+@external(erlang, "pachinko_serve_test_ffi", "signal")
+fn signal(program: Program, name: String) -> Nil
+
+/// Sends a signal to the Erlang VM itself, and returns its process id.
+@external(erlang, "pachinko_serve_test_ffi", "signal_vm")
+fn signal_vm(program: Program, name: String) -> Int
+
+@external(erlang, "pachinko_serve_test_ffi", "vm_is_alive")
+fn vm_is_alive(process_id: Int) -> Bool
+
+@external(erlang, "pachinko_serve_test_ffi", "wait")
+fn wait(program: Program, within_ms within_ms: Int) -> Ended
+
+@external(erlang, "pachinko_serve_test_ffi", "can_connect")
+fn can_connect(port: Int) -> Bool
+
+/// The child of the top-level supervisor that listens on this port, and that
+/// supervisor.
+@external(erlang, "pachinko_serve_test_ffi", "supervisors")
+fn supervisors(port: Int) -> List(Pid)
+
+/// Waits for a listener on another port than this one.
+@external(erlang, "pachinko_serve_test_ffi", "next_port")
+fn next_port(port: Int) -> Int
+
+@external(erlang, "pachinko_raw_http_ffi", "connect")
+fn connect(port: Int) -> Socket
+
+@external(erlang, "pachinko_raw_http_ffi", "send")
+fn send(socket: Socket, data: String) -> Nil
+
+@external(erlang, "pachinko_raw_http_ffi", "receive_reply")
+fn receive_reply(socket: Socket) -> Reply
+
+@external(erlang, "pachinko_raw_http_ffi", "rest")
+fn rest(socket: Socket) -> String
+
+@external(erlang, "pachinko_serve_test_ffi", "receive_text")
+fn receive_text(socket: Socket, bytes: Int) -> String

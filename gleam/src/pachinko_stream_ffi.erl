@@ -1,5 +1,5 @@
-%% Stands between cowboy and each request. It tells when a request begins and when
-%% its reply has been sent.
+%% Stands between cowboy and each request. It tells when a request begins and
+%% when it ends.
 %%
 %% It also changes the replies that cowboy makes up by itself, as Oracle ruling O51
 %% says. Such a reply has an empty body, and none of ours with the same status has.

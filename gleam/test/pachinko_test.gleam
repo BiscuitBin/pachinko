@@ -1,9 +1,10 @@
-import gleam/erlang/process.{type Pid}
+import gleam/erlang/process
 import gleam/int
 import gleam/string
 import gleeunit
-import pachinko
-import pachinko/listener.{ListenError}
+import pachinko/effects
+import pachinko/serve
+import pachinko/support/runner
 
 pub fn main() -> Nil {
   gleeunit.main()
@@ -77,25 +78,24 @@ fn request(
 }
 
 /// Twice in a row, because what a listener leaves behind shows at the next start.
-pub fn stopping_the_supervisor_frees_the_port_test() -> Nil {
+pub fn stopping_the_service_frees_the_port_test() -> Nil {
   let port = with_service(on_port: 0, run: fn(port) { port })
   assert no_listener_left()
   assert with_service(on_port: port, run: fn(port) { port }) == port
   assert no_listener_left()
 }
 
+/// docs/reference/configuration.md, "Start failures".
 pub fn a_taken_port_is_reported_with_its_cause_test() -> Nil {
   use port <- with_service(on_port: 0)
-  let starts = process.new_subject()
-  // The supervisor that fails is linked to this process.
-  process.trap_exits(True)
-  let assert Error(_) =
-    pachinko.start_supervisor(host: "127.0.0.1", port:, on_start: fn(started) {
-      process.send(starts, started)
-    })
-  process.trap_exits(False)
-  assert process.receive(starts, within: 5000)
-    == Ok(Error(ListenError("eaddrinuse")))
+  let address = "127.0.0.1:" <> int.to_string(port)
+  assert runner.run(
+      arguments: ["serve", "--listen", address],
+      system: effects.system(),
+    )
+    == serve.NotStarted(
+      "pachinko: cannot listen on " <> address <> ": the address is in use",
+    )
 }
 
 /// Sends the service one request over a real socket.
@@ -113,22 +113,17 @@ fn ask(
   )
 }
 
-/// Runs a function with the port of a started service, and then stops the
-/// service. The tests of a module share one process, so it would live on.
+/// Runs a function with the port of a started service, and then stops the service.
 fn with_service(on_port port: Int, run run: fn(Int) -> result) -> result {
-  let starts = process.new_subject()
-  let assert Ok(supervisor) =
-    pachinko.start_supervisor(host: "127.0.0.1", port:, on_start: fn(started) {
-      process.send(starts, started)
-    })
-  let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
-  let result = run(port)
-  stop(supervisor.pid)
+  let listen = "127.0.0.1:" <> int.to_string(port)
+  let running =
+    runner.start(flags: ["--listen", listen], change: fn(settings) { settings })
+  let result = run(running.port)
+  running.signal()
+  assert process.receive(running.outcomes, within: 5000)
+    == Ok(serve.Stopped(status: 0))
   result
 }
-
-@external(erlang, "gen_server", "stop")
-fn stop(supervisor: Pid) -> Nil
 
 @external(erlang, "pachinko_test_ffi", "no_listener_left")
 fn no_listener_left() -> Bool
