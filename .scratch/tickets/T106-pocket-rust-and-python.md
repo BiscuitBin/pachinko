@@ -265,3 +265,134 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 `just check-specs`, `just test`, `just effects`, `just public-api`, `just test-doc-default`,
 `just py-lint && just py-typecheck && just py-test`, then `just check`.
+
+## Hand-back notes
+
+Quoted outputs are from commit `6cd04b8`, unless a line names another commit. The commits after it
+change only this ticket.
+
+- **Baseline:** `just check` at `ef815f0`, before any edit: "All checks passed and the worktree is
+  unchanged."
+- **Commits**, from `0d397e7`: `d63e28f` and `72e329b` (the pocket and its model), `327542d` and
+  `579c955` (Python and its model), `f950599` (`test-doc-default`), `5017887` (handbook), `6cd04b8`
+  (gaps in the tests, found by planting faults).
+
+### Allowed by the maintainer on 2027-01-01, by question dialog
+
+- One run of `just lock` and `just sync`, with `thiserror` `2.0.31`. `Cargo.lock` gained `thiserror`,
+  `thiserror-impl` and the dependency lists of `pocket` and `libpachinko-py`. No version moved.
+- Two sentences in decision `0043`, which is outside "Files touched". This ticket made them untrue.
+- `NewRecord` in the Rust interface (see below).
+- Three review rounds, in place of the one checkpoint that this ticket names.
+
+### Three builds
+
+The maintainer asked for a rebuild after the first complete build. The second changed two things
+inside. Asked whether that was enough, the maintainer chose to start from an empty file. The third
+build is the one here. It keeps the specifications, the public interface and the tests of the first
+build, and `6cd04b8` adds tests. The first two are not pushed.
+
+| | First | Second | Third |
+| --- | --- | --- | --- |
+| Stored, beside the key and the records | a position or none, and `parked` | the last number, and `parked` | the last number, or none while parked |
+| A payload panics at the end of a hold | a `Drop` guard places the pocket | the place is set before the records change | as in the second |
+| A refusal reaches Python as | a tag, which a table in Python turns into a class | a class defined in Rust | a class defined in Python, looked up by name |
+| Lines of code, without tests and comments | 760 | 722 | 699 |
+
+### Differences from this ticket
+
+- **`NewRecord`.** The ticket's `with_rank_memory` has six parameters, and `just metrics` allows five.
+  The key, the rank and the payload are now one value, `NewRecord::new(key, rank, payload)`. There is
+  one constructor, `Pocket::create(key, next_number, record, rank_memory)`, with an optional rank
+  memory as in the rule, and `publish(record, next_number)`. Python does not change.
+- **Names.** `PocketPublishResult` is `PocketPublished`, as in `pocket.allium`. `PublishResult` is not
+  exported again, because no signature of `pocket` has it.
+- **`PyPocket`** is the Python `Pocket`: the specification has no such entity. `OneObjectPerPocket` and
+  `LostAnswer` are tested too.
+- **Dependencies.** Each came with the first code that uses it, because the `deps-unused` hook refuses
+  an unused one.
+- **`test-doc-default`.** Its loops were copies of each other, and `pocket` needed a third. They are
+  one function now.
+
+### Choices of the team, not the maintainer's
+
+- **No `parked` field.** The ticket stores a position or none, and `parked`. `Pocket` stores one
+  number, or none while it is parked, and works out the position and the four states from that and its
+  records. An idle pocket keeps its last number inside and does not show it.
+- **No guard at the end of a hold.** The ticket asks for a small `Drop` guard. `end_hold` sets the
+  place before the record queue changes the records, so a payload that panics leaves nothing to
+  repair.
+- **Exceptions.** The ticket asks for a `_NativeRefusal` that carries a tag. The bridge raises the
+  classes of `_exceptions.py` themselves. It does not use `import_exception!` of PyO3, which panics if
+  the import fails. Here a failed lookup raises its own error, and the pocket is unchanged. Outcomes,
+  reasons, marks, places and fates still cross as tags.
+- **No `__clear__`.** The ticket asks for one. A cycle goes through the Python `Pocket`, and the
+  collector clears that. `test_gc.py` frees a cycle through a queued, a held and a deferred payload
+  and through a note, and each of the four fails without `__traverse__`. See "Limits" for the one case
+  that leaks.
+- **Refusals.** `Refusal` is one flat enum. The reasons of the record queue that are about which held
+  set is open map to `NotHeld`, and no caller meets them: a pocket passes only its own open held set.
+
+### Limits
+
+- A payload or a note leaks if it refers to the native object behind a `Pocket`, and not to the
+  `Pocket`. No call of the package gives that object out, but `gc.get_referents(pocket)` does, and so
+  does the private attribute `_native`.
+- A `record_key` or a `rank` of the wrong type raises `TypeError` with a text about "argument
+  'record'", because the two cross to Rust with the payload as one tuple.
+- While the bridge makes an exception, some Python code runs and the pocket is in use. A signal handler
+  that calls the same pocket at that moment should get PyO3's `RuntimeError`. This was not tested.
+
+### Obligations
+
+- `pocket`: 69 obligations, 65 covered, 4 uncovered.
+- `libpachinko-py`: 58 obligations, 56 covered, 2 uncovered.
+
+| Uncovered | Reason |
+| --- | --- |
+| `surface-actor` for `PocketCreation`, `PocketAccess`, `PyPocketCreation`, `PyPocketAccess` | Surface names no actor |
+| `rule-failure.EndHoldMovesPocket.3` | The type cannot express a breach: `Place::Move` holds its position |
+| `invariant.OneRecordQueuePerPocket` | The storage cannot express a breach: a `Pocket` owns its `RecordQueue` by value |
+
+The planner lists nothing for a guarantee. These have tests of their own:
+
+| Guarantee | Test |
+| --- | --- |
+| `HoldEndsWhole` | `hold_ends_whole.rs`, all six cases |
+| `HeldRecordsOldestFirst`, `RecordOrder` | `pocket.rs`, `test_session.py`, both models |
+| `MovesOnlyWhenTold` | both models, after every step |
+| `NoEffects` | `just effects` |
+| `PythonNames`, `PythonSignatures`, `ExceptionHierarchy`, `OneObjectPerPocket` | `test_pocket.py` |
+| `ArgumentTypes` | `test_arguments.py` |
+| `PythonAnswers`, `ContainerInspection` | `test_pocket.py`, `test_model.py` |
+| `LostAnswer` | `test_lost_answer.py` |
+
+Not covered in `LostAnswer`: a failure in native code after the pocket has changed. Only memory can
+run out there, and the specification excludes that. The advice to go on from `position + 1` after a
+move is arithmetic, and has no test.
+
+### Verification
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.11% |
+| `just test`, in it | 0 | "84 tests run: 84 passed, 0 skipped" |
+| `just test-doc-default`, in it | 0 | 29 doc examples of `pocket`; no `testing` feature is on |
+| `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
+| `just effects`, in it | 0 | passed |
+| `just check-specs`, in it | 0 | 1, 2 and 3 files, each "0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed" |
+| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "119 passed" (`libpachinko-py`) |
+| `just check-agents`, in it | 0 | `AGENTS.md` has 234 words |
+
+**Faults were planted in scratch copies** to see the tests fail:
+
+- `just mutants --package pocket`: "60 mutants tested in 31s: 46 caught, 14 unviable".
+- 15 faults by hand in `pocket`, with the tests of `6cd04b8`: 15 caught.
+- 23 faults by hand in the bridge and the Python package at `327542d`, and 16 more with the tests of
+  `6cd04b8`: all caught.
+- One fault cannot be seen: ignoring `rank_memory`. `EveryKey` is both the only kind and the default.
+- `testing` turned on in each of four manifests, for the function in `test-doc-default`: exit 1 each
+  time, with the name of the package and the library.
+
+The random walk of the Python model fails if its 200 examples miss one of the 27 rules. The rarest one
+comes up in 12 of them.
