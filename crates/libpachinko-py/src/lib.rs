@@ -1,4 +1,6 @@
-//! Python bindings (`PyO3`) for [`libpachinko`].
+//! Python bindings (`PyO3`) for [`libpachinko`] and for the pocket.
+
+mod pocket;
 
 use pyo3::prelude::*;
 
@@ -11,7 +13,8 @@ const fn version() -> &'static str {
 /// Native extension module exposed as `libpachinko._native`.
 #[pymodule(name = "_native")]
 fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(version, module)?)
+    module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add_class::<pocket::NativePocket>()
 }
 
 #[cfg(test)]

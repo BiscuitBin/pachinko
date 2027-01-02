@@ -79,6 +79,7 @@ name = "libpachinko-py"
 version = "0.1.0"
 dependencies = [
  "libpachinko",
+ "pocket",
  "pyo3",
 ]
 

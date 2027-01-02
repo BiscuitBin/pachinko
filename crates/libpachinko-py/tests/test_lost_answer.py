@@ -1,0 +1,135 @@
+"""Calls that an exception interrupts, so that their answer is lost."""
+
+import sys
+from collections.abc import Callable
+from itertools import count
+
+import libpachinko as lp
+import pytest
+
+
+def interrupt(call: Callable[[], object], moment: int) -> None:
+    """Call `call`, and raise `RecursionError` at its numbered function call or return, if any."""
+    moments = count()
+
+    def profile(_frame: object, _event: str, function: object) -> None:
+        if function is not sys.setprofile and next(moments) == moment:
+            raise RecursionError
+
+    sys.setprofile(profile)
+    try:
+        call()
+    finally:
+        sys.setprofile(None)
+
+
+def shown(pocket: lp.Pocket[str]) -> object:
+    states = pocket.is_queued, pocket.is_held, pocket.is_idle, pocket.parked
+    keys = [key for key in ("a", "b", "new") if key in pocket]
+    return states, pocket.position, keys, pocket.held_records, pocket.remembered_key_count
+
+
+def queued() -> lp.Pocket[str]:
+    """Return a pocket with "a" at 1 and "b" at 2. The next number is 3."""
+    created = lp.Pocket.create("pocket", next_number=0, record_key="a", rank=1, payload="a1")
+    created.pocket.publish("b", rank=1, next_number=2, payload="b1")
+    return created.pocket
+
+
+def held() -> lp.Pocket[str]:
+    """Return the same pocket with "a" held."""
+    pocket = queued()
+    pocket.pull(1)
+    return pocket
+
+
+def nacked() -> lp.Pocket[str]:
+    pocket = held()
+    pocket.nack("a")
+    return pocket
+
+
+def parked() -> lp.Pocket[str]:
+    pocket = nacked()
+    pocket.end_hold(lp.Place.PARK)
+    return pocket
+
+
+def publish(pocket: lp.Pocket[str], next_number: int) -> lp.PocketPublished[str]:
+    return pocket.publish("new", rank=1, next_number=next_number, payload="new1")
+
+
+@pytest.mark.parametrize(
+    ("start", "call"),
+    [
+        (queued, lambda pocket: publish(pocket, 3)),
+        (parked, lambda pocket: publish(pocket, 3)),
+        (queued, lambda pocket: pocket.pull(2)),
+        (held, lambda pocket: pocket.pull(2)),
+        (held, lambda pocket: pocket.ack("a")),
+        (held, lambda pocket: pocket.nack("a")),
+        (nacked, lambda pocket: pocket.end_hold(lp.Place.KEEP)),
+        (nacked, lambda pocket: pocket.end_hold(lp.Place.MOVE, position=3)),
+        (nacked, lambda pocket: pocket.end_hold(lp.Place.PARK)),
+    ],
+)
+def test_an_interrupted_call_has_happened_or_it_has_not(
+    start: Callable[[], lp.Pocket[str]], call: Callable[[lp.Pocket[str]], object]
+) -> None:
+    before = shown(start())
+    completed = start()
+    call(completed)
+    after = shown(completed)
+    happened = set()
+    for moment in count():
+        pocket = start()
+        try:
+            interrupt(lambda pocket=pocket: call(pocket), moment)
+        except RecursionError:
+            assert shown(pocket) in (before, after)
+            happened.add(shown(pocket) == after)
+        else:
+            break
+    assert happened == {False, True}
+
+
+@pytest.mark.parametrize("start", [queued, parked])
+def test_a_publish_can_be_made_again_two_numbers_later(start: Callable[[], lp.Pocket[str]]) -> None:
+    refused = set()
+    for moment in count():
+        pocket = start()
+        try:
+            interrupt(lambda pocket=pocket: publish(pocket, 3), moment)
+        except RecursionError:
+            happened = "new" in pocket
+            if happened:
+                with pytest.raises(lp.EqualRank):
+                    publish(pocket, 5)
+            else:
+                publish(pocket, 5)
+            refused.add(happened)
+            assert "new" in pocket and pocket.is_queued
+        else:
+            break
+    assert refused == {False, True}
+
+
+def nested(call: Callable[[], object], depth: int) -> None:
+    if depth == 0:
+        call()
+    else:
+        nested(call, depth - 1)
+
+
+def test_a_refusal_that_runs_out_of_stack_is_an_ordinary_exception() -> None:
+    pocket = queued()
+    raised: set[type[Exception]] = set()
+    for depth in count():
+        try:
+            nested(lambda: pocket.ack("a"), depth)
+        except (lp.NotHeld, RecursionError) as error:
+            raised.add(type(error))
+            if isinstance(error, RecursionError):
+                break
+    assert raised == {lp.NotHeld, RecursionError}
+    assert pocket.is_queued
