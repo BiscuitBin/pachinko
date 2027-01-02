@@ -208,11 +208,16 @@ maintainer, so the status stays `todo` and trial 1 keeps its `[OPEN]` mark.
   | `<candidate> trial N` and `broken N`, for N = 1, 1f, 1g, 2, 3 | 30 | 30 with exit 0 |
   | `plain-tokio-candidate broken 1g`, again | 20 | 20 with exit 0 |
   | `<candidate> trial N` with the clean version (`just clean-one`) | 15 | 15 with exit 0 |
-  | `<candidate> trial4`, files of `242e65a`, five rounds for each cell | 3 | 3 with exit 0 |
+  | `<candidate> trial4`, five rounds for each cell | 3 | 3 with exit 0 |
+
+  Trial 4 ran from a frozen copy. Its driver and the candidates' `actor.rs` are those of `242e65a`
+  and `f0de0e8`; only the clean versions beside them, which it does not use, changed afterwards.
 
   At `55f997a` it was 29 of 30: the fault `SingleTimerAsRefused` escaped once on plain Tokio,
   because it picked at random when two events were ready. It was repaired after that.
 - **Baseline** on `40a13dc`: `just check`, exit 0, "All checks passed and the worktree is unchanged."
+- **Final check** on `1e12a68`, the commit before this note: `just check`, exit 0, "All checks passed
+  and the worktree is unchanged." This note changes only the ticket, and the check ran on it again.
 - **Found on the way:** `ractor-supervisor` 0.2.0 does not compile with `ractor` 0.16.7, so the
   spike has a supervisor of its own, as the ticket allows. In Kameo 0.22.2,
   for a message type other than `()`, `try_enqueue` panics in the caller when the mailbox is full or
