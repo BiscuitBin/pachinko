@@ -62,7 +62,8 @@
 --   this module brings to it. Decided by the maintainer on 2026-12-30.
 --   Board: the layer above the pockets, one for each deployment. It gives
 --     out the numbers, keeps the time and the shed queues, and is the only
---     caller of a pocket. Decided by the maintainer on 2027-01-01.
+--     caller of a pocket in a deployment. Decided by the maintainer on
+--     2027-01-01.
 --   Lease facility: what grants the leases. It keeps the last lease id,
 --     and how often in a row the leases of a pocket have lapsed. Decided
 --     by the maintainer on 2027-01-01.
@@ -532,7 +533,7 @@ rule RefuseStartInvalidConfig {
 -- Calls to a pocket ----------------------------------------
 -- The board keeps the promise that a pocket relies on (BoardPromises):
 -- every number comes from next_position. A pocket does not check its key,
--- so the board checks the record name before it calls one
+-- so the board checks the record name before a publish reaches one
 -- (PocketKeyValid). A call to a pocket is one outcome with everything that
 -- the pocket does in answer to it.
 --
@@ -554,11 +555,13 @@ rule RefuseStartInvalidConfig {
 -- publish that creates a pocket, or that revives one with a new key. A
 -- tick uses none.
 --
--- These rules hold while next_position is at most 2^63 - 3, so that a call
--- that uses two numbers leaves next_position a signed 64-bit integer. Past
--- that, this module promises nothing for a publish or a release, and no
--- rule answers the number_out_of_range of a pocket. At a million numbers a
--- second that is about 290,000 years away, and the count starts at 0 with
+-- The counter has a limit: next_position is at most 2^63 - 3 before a
+-- publish or a release. That call may leave it above the limit, and still
+-- a signed 64-bit integer. Beyond the limit this module promises nothing
+-- about a publish or a release, its guarantees on the surfaces included,
+-- and no rule answers the number_out_of_range of a pocket. It is no limit
+-- of memory, so NeverRefusedForCapacity stands. At a million numbers a
+-- second it is about 290,000 years away, and the count starts at 0 with
 -- each fresh start. Chosen by the team.
 
 -- Publish --------------------------------------------------
@@ -1459,8 +1462,8 @@ invariant OnePocketPerKey {
             a != b implies a.key != b.key
 }
 
--- The board checks the record name before it calls a pocket, and that
--- makes the pocket key valid too (see Pocket in Vocabulary).
+-- The board checks the record name before a publish reaches a pocket, and
+-- that makes the pocket key valid too (see Pocket in Vocabulary).
 invariant PocketKeyValid {
     for p in pockets/Pockets:
         valid_pocket_key(p.key)
