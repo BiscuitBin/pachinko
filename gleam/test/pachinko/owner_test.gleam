@@ -8,6 +8,7 @@
 
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/erlang/reference.{type Reference}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
@@ -32,7 +33,7 @@ import pachinko/effects.{
 }
 import pachinko/gate.{type Address, GateEnded, TimedOut}
 import pachinko/lease_id.{type LeaseId}
-import pachinko/payload.{type Payload, Payload}
+import pachinko/payload.{type Payload, Payload, TraceContext}
 import pachinko/pocket.{BatchRecord, Unsettled}
 import pachinko/record_name.{type RecordName, RecordName}
 import pachinko/support/bench.{type Bench, Applied, Crash}
@@ -43,7 +44,13 @@ import pachinko/warden.{
 const name = RecordName(pocket_key: "p", record_key: "r")
 
 fn payload() -> Payload {
-  Payload(bytes: <<"secret">>, trace_context: None)
+  Payload(
+    bytes: <<"secret":utf8>>,
+    trace_context: Some(TraceContext(
+      traceparent: "parent-mark",
+      tracestate: Some("state-mark"),
+    )),
+  )
 }
 
 fn publish(name: RecordName, rank rank: Int) -> Command {
@@ -391,8 +398,18 @@ pub fn a_gate_that_fails_logs_no_payload_test() -> Nil {
       ticks: process.new_subject(),
       withdrawals: process.new_subject(),
     )
-  let assert Ok(started) = gate.start(board:, now_ms:)
-  process.unlink(started.pid)
+  let gates = process.new_subject()
+  let assert Ok(supervisor) =
+    supervisor.new(supervisor.OneForOne)
+    |> supervisor.add(
+      supervision.worker(fn() {
+        let started = gate.start(board:, now_ms:)
+        process.send(gates, started)
+        started
+      }),
+    )
+    |> supervisor.start
+  let assert Ok(Ok(started)) = process.receive(gates, within: 1000)
   let gate =
     GateBench(gate: started.data, board:, clock:, alarms: process.new_subject())
   let logs =
@@ -403,8 +420,15 @@ pub fn a_gate_that_fails_logs_no_payload_test() -> Nil {
       process.send(go_on, Nil)
       assert ending_of(first) == GateEnded(sent: False)
       assert ending_of(second) == GateEnded(sent: False)
+      // The supervisor has logged the failure before it starts the next gate.
+      let assert Ok(Ok(_next)) = process.receive(gates, within: 1000)
+      Nil
     })
+  let assert [_, ..] =
+    list.filter(logs, fn(log) { string.contains(log.1, "child_terminated") })
   assert list.filter(logs, fn(log) { holds_payload(log.1) }) == []
+  process.unlink(supervisor.pid)
+  stop_supervisor(supervisor.pid)
 }
 
 /// O28: the gate looks at the deadline itself when the turn of a request comes.
@@ -1097,6 +1121,24 @@ fn register_gate(warden: warden.Warden, gate: Pid) -> Nil {
   warden.gate_started(warden:, address:)
 }
 
+/// O3: nothing has served yet, so this is still the start.
+pub fn a_gate_that_fails_during_the_first_start_is_no_restart_test() -> Nil {
+  let warden = warden.new()
+  let assert Ok(_) = warden.start(warden, on_failure: fn(_failure) { Nil })
+  let idle = fn() { process.spawn_unlinked(process.sleep_forever) }
+  let gate = idle()
+  register_board(warden, idle())
+  register_gate(warden, gate)
+  kill_and_wait(gate)
+  // The end of the gate was sent before this, and so is known.
+  assert warden.gate(warden) == Error(Starting)
+  warden.ticker_started(warden:, pid: idle())
+  assert warden.readiness(warden) == Error(Starting)
+  register_gate(warden, idle())
+  warden.ticker_started(warden:, pid: idle())
+  assert warden.readiness(warden) == Ok(Nil)
+}
+
 /// A new board is there, and the warden has not heard yet that the gate and the
 /// ticker of the old one have ended.
 pub fn a_new_board_does_not_serve_with_the_old_gate_test() -> Nil {
@@ -1182,7 +1224,32 @@ pub fn a_stop_of_the_top_level_supervisor_is_no_failure_test() -> Nil {
   assert process.receive(failures, within: 10) == Error(Nil)
 }
 
+/// O6: the board's supervisor has given up, and a stop comes before the warden knows
+/// that it was not the top-level supervisor that ended it.
+pub fn a_stop_does_not_hide_that_the_board_gave_up_test() -> Nil {
+  let bench = start()
+  let assert [_warden, _sibling, supervisor] = children(bench.root)
+  let logs =
+    capture_logs(fn() {
+      let _reply = suspend(bench.root)
+      kill_and_wait(supervisor)
+      assert board_owner.readiness(bench.service) == Error(Stopping)
+      let _report = board_owner.stop(bench.service)
+      let _reply = resume(bench.root)
+      assert process.receive(bench.failures, within: 1000)
+        == Ok(RestartLimitReached)
+    })
+  assert list.contains(own(logs), #(
+    "error",
+    "the board does not start again, and the service stops",
+  ))
+  bench.end(bench)
+}
+
 type SysReply
+
+@external(erlang, "sys", "resume")
+fn resume(process: Pid) -> SysReply
 
 @external(erlang, "sys", "suspend")
 fn suspend(process: Pid) -> SysReply
@@ -1247,9 +1314,16 @@ pub fn a_failure_is_logged_without_the_payload_test() -> Nil {
 @external(erlang, "erlang", "abs")
 fn absolute(command: Command) -> #(board.Board, board.Answer)
 
-/// As text, or as the list of its bytes.
+/// Looks for the bytes and the trace context of `payload`, as text and as lists of
+/// bytes.
 fn holds_payload(text: String) -> Bool {
-  string.contains(text, "secret") || string.contains(text, "115,101,99,114")
+  use mark <- list.any(["secret", "parent-mark", "state-mark"])
+  let bytes =
+    string.to_utf_codepoints(mark)
+    |> list.map(string.utf_codepoint_to_int)
+    |> list.map(int.to_string)
+    |> string.join(with: ",")
+  string.contains(text, mark) || string.contains(text, bytes)
 }
 
 /// O57: a damaged board makes way for a new one, and the failure counts as any
@@ -1405,7 +1479,8 @@ pub fn a_stop_waits_for_parts_that_are_starting_test() -> Nil {
   let idle = fn() { process.spawn_unlinked(process.sleep_forever) }
   let #(supervisor, board, gate, ticker) = #(idle(), idle(), idle(), idle())
   let answers = process.new_subject()
-  process.spawn(fn() { process.send(answers, warden.begin_stop(warden)) })
+  let stop = fn() { process.send(answers, warden.begin_stop(warden)) }
+  process.spawn(stop)
   let _stopping =
     wait_until(fn() {
       case warden.readiness(warden) {
@@ -1413,18 +1488,22 @@ pub fn a_stop_waits_for_parts_that_are_starting_test() -> Nil {
         _ -> Error(Nil)
       }
     })
+  // Another stop gets the same answer.
+  process.spawn(stop)
   register_board(warden, board)
   register_gate(warden, gate)
   warden.ticker_started(warden:, pid: ticker)
   assert process.receive(answers, within: 10) == Error(Nil)
   warden.supervisor_started(warden:, pid: supervisor)
-  assert process.receive(answers, within: 1000)
-    == Ok(Running(
+  let running =
+    Running(
       supervisor: Some(supervisor),
       board: Some(board),
       gate: Some(gate),
       ticker: Some(ticker),
-    ))
+    )
+  assert process.receive(answers, within: 1000) == Ok(running)
+  assert process.receive(answers, within: 1000) == Ok(running)
 }
 
 /// The same when they start again. The ticker starts last, and waits for the test.
@@ -1445,7 +1524,7 @@ pub fn a_stop_during_a_restart_stops_the_new_parts_test() -> Nil {
 }
 
 /// Something killed the supervisor of the board, and the board is in a command.
-pub fn a_stop_ends_a_board_that_lost_its_supervisor_test() -> Nil {
+pub fn a_stop_waits_for_a_board_that_lost_its_supervisor_test() -> Nil {
   let bench = start()
   let _active = bench.send(bench:, command: marker(1))
   let arrival = bench.next_arrival(bench)
@@ -1453,7 +1532,38 @@ pub fn a_stop_ends_a_board_that_lost_its_supervisor_test() -> Nil {
   kill_and_wait(supervisor)
   assert process.receive(bench.failures, within: 1000)
     == Ok(RestartLimitReached)
-  assert board_owner.stop(bench.service).board == board_owner.Killed
+  let reports = process.new_subject()
+  process.spawn(fn() { process.send(reports, board_owner.stop(bench.service)) })
+  assert process.receive(reports, within: 10) == Error(Nil)
+  bench.let_go(arrival)
+  assert process.receive(reports, within: 1000)
+    == Ok(StopReport(EndedByItself, EndedByItself, EndedByItself))
+  bench.end(bench)
+}
+
+/// O4: a stop has an end, also if the supervisor dies when `stop` has begun to wait
+/// for it.
+pub fn a_stop_has_an_end_if_the_supervisor_dies_test() -> Nil {
+  let bench =
+    bench.start_with(holds: holds_low_markers, change: fn(settings) {
+      Settings(..settings, stop_within_ms: 10)
+    })
+  let _active = bench.send(bench:, command: marker(1))
+  let arrival = bench.next_arrival(bench)
+  let assert [_warden, _sibling, supervisor] = children(bench.root)
+  let _true = suspend_process(supervisor)
+  let reports = process.new_subject()
+  process.spawn(fn() { process.send(reports, board_owner.stop(bench.service)) })
+  let _stop_has_begun =
+    wait_until(fn() {
+      case board_owner.readiness(bench.service) {
+        Error(Stopping) -> Ok(Nil)
+        _ -> Error(Nil)
+      }
+    })
+  kill_and_wait(supervisor)
+  let assert Ok(report) = process.receive(reports, within: 1000)
+  assert report.board == board_owner.Killed
   assert !process.is_alive(arrival.board)
   bench.end(bench)
 }
