@@ -87,6 +87,22 @@ pub fn a_step_past_48_bits_gives_no_id_test() -> Nil {
     == Error(lease_id.TimestampOutOfRange)
 }
 
+pub fn a_last_id_of_another_source_gives_no_id_test() -> Nil {
+  // Too wide, negative, version 15, version 4, and no RFC 9562 variant. The id
+  // after the third would be below it.
+  let last_ids = [
+    0x100000000000000000000000000000000,
+    -1,
+    number("00000000-0001-f000-8000-000000000000"),
+    number("f47ac10b-58cc-4372-a567-0e02b2c3d479"),
+    number("00000000-0001-7000-c000-000000000000"),
+  ]
+  assert list.map(last_ids, fn(last_id) {
+      lease_id.next(at_ms: 0, seed: 0, last_id:)
+    })
+    == list.repeat(Error(lease_id.LastIdInvalid), times: 5)
+}
+
 pub fn any_lower_case_uuid_parses_and_prints_as_sent_test() -> Nil {
   // Version 7, version 4, no RFC 9562 variant, and the Nil and Max UUIDs (O24).
   let texts = [

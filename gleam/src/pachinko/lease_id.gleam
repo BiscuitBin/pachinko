@@ -17,6 +17,9 @@ pub opaque type LeaseId {
 /// service stops for it (docs/reference/http-api.md, "Error codes").
 pub type SourceFailure {
   TimestampOutOfRange
+  /// The last id is neither 0 nor one that `next` gives, so what follows it is
+  /// not known to be above it.
+  LastIdInvalid
 }
 
 /// 2^48 - 1, the last millisecond that fits in an id.
@@ -40,6 +43,11 @@ pub fn next(
   last_id last_id: Int,
 ) -> Result(LeaseId, SourceFailure) {
   let #(last_ms, counter) = unpack(last_id)
+  let is_own =
+    last_ms >= 0
+    && last_ms <= last_timestamp
+    && pack(timestamp: last_ms, counter:) == LeaseId(last_id)
+  use <- bool.guard(when: last_id != 0 && !is_own, return: Error(LastIdInvalid))
   use <- bool.guard(
     when: at_ms < 0 || at_ms > last_timestamp,
     return: Error(TimestampOutOfRange),

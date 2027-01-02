@@ -84,7 +84,7 @@ fn check_record_key(key: String) -> Result(Nil, KeyFault) {
 fn check_segment(segment: String) -> Result(Nil, KeyFault) {
   use <- bool.guard(when: segment == "", return: Error(EmptySegment))
   use <- bool.guard(
-    when: has(segment, any: ["\u{0}", "\r", "\n"]),
+    when: has_forbidden_character(<<segment:utf8>>),
     return: Error(ForbiddenCharacter),
   )
   use <- bool.guard(
@@ -92,6 +92,16 @@ fn check_segment(segment: String) -> Result(Nil, KeyFault) {
     return: Error(DotSegment),
   )
   Ok(Nil)
+}
+
+/// A walk, because a search with patterns costs more than most segments are long,
+/// and a key may hold millions of segments.
+fn has_forbidden_character(segment: BitArray) -> Bool {
+  case segment {
+    <<0, _rest:bytes>> | <<"\r", _rest:bytes>> | <<"\n", _rest:bytes>> -> True
+    <<_byte, rest:bytes>> -> has_forbidden_character(rest)
+    _ -> False
+  }
 }
 
 /// Splits what follows `/records/` in a raw path, a query string included, at
