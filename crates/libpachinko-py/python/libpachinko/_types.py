@@ -132,7 +132,7 @@ class ConfigBound(Enum):
 
 @dataclass(frozen=True)
 class TraceContext:
-    """A trace context to send with a payload. Nothing reads it, and it comes back as it was.
+    """A trace context to send with a payload. Nothing reads it, and its text comes back as it was.
 
     It is carried as UTF-8, so a lone surrogate is a `UnicodeEncodeError`.
     """
@@ -144,7 +144,7 @@ class TraceContext:
         texts = [self.traceparent]
         if self.tracestate is not None:
             texts.append(self.tracestate)
-        if not all(isinstance(text, str) for text in texts):
+        if not all(issubclass(type(text), str) for text in texts):
             raise TypeError("traceparent must be a str, and tracestate a str or None")
         for text in texts:
             str.encode(text)

@@ -410,7 +410,7 @@ metrics: _env
         exit 1
     fi
     want=$(cd "$fixture" && grep -Hn '// breaks: ' src/*.rs | sed 's|^\([^:]*\):\([0-9]*\):.*// breaks: \(.*\)$|\1,line=\2::architecture/pattern/\3|' | sort)
-    out=$(rustqual "$fixture" --config rustqual.toml --fail-on-warnings --format github) && status=0 || status=$?
+    out=$(rustqual "$fixture" --config rustqual.toml --fail-on-warnings --format github 2>&1) && status=0 || status=$?
     got=$(printf '%s\n' "$out" | sed -e '/^::error::Quality analysis: /d' -e 's/^::warning file=//' -e 's/ — .*//' | sort)
     if [ "$status" -ne 1 ] || [ "$got" != "$want" ]; then
         printf 'metrics: %s must break its rules exactly here (exit 1):\n%s\nrustqual exited %s:\n%s\n' "$fixture" "$want" "$status" "$out" >&2

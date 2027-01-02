@@ -644,8 +644,9 @@ surface PyBoardAccess {
         -- the team.
 
     @guarantee BoardPayloads
-        -- The bytes and the trace context of a discard are equal to those
-        -- that were published. They need not be the same objects.
+        -- A discard gives back the bytes of the payload and the text of its
+        -- trace context as they were published, as plain bytes and str. They
+        -- need not be the same objects.
 
     @guarantee BoardLostAnswer
         -- If an ordinary exception such as RecursionError interrupts a

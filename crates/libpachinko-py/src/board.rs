@@ -58,7 +58,7 @@ impl NativeBoard {
         Ok(Self { board })
     }
 
-    /// Returns the outcome. Everything that can fail in Python comes before the call on the board.
+    /// Returns the outcome. Every argument is read before the call on the board.
     fn publish(
         &mut self,
         pocket_key: &Bound<'_, PyString>,

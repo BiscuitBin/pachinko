@@ -61,7 +61,7 @@ class Board:
             if value is None:
                 continue
             kind = type(least)
-            if not isinstance(value, kind):
+            if not issubclass(type(value), kind):
                 raise TypeError(f"{name} must be {kind.__name__} or None")
             # The built-in type compares, because a subclass can have a `<` of its own.
             if kind.__lt__(value, least):

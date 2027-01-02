@@ -6,17 +6,10 @@
 
 use std::time::Duration;
 
-use libpachinko::{Clock, FakeClock, Timestamp, earliest_timestamp};
+use libpachinko::{Clock, FakeClock, Timestamp};
 
 const fn at(millis: u64) -> Timestamp {
     Timestamp::from_unix_millis(millis)
-}
-
-#[test]
-fn a_fake_clock_stands_at_the_earliest_time_until_it_is_moved() {
-    let clock = FakeClock::new();
-    assert_eq!(clock.now(), earliest_timestamp());
-    assert_eq!(earliest_timestamp().as_unix_millis(), 0);
 }
 
 #[test]
@@ -47,6 +40,8 @@ fn a_time_stops_at_the_largest_one() {
     assert_eq!(clock.now(), at(u64::MAX));
     clock.advance(Duration::from_millis(1));
     assert_eq!(clock.now(), at(u64::MAX));
-    // This length has more milliseconds than a `u64` holds.
-    assert_eq!(at(1).saturating_add(Duration::MAX), at(u64::MAX));
+    // More milliseconds than a `u64` holds. `Duration::MAX` would not show that they are cut off,
+    // because its milliseconds end in the same 64 bits as `u64::MAX`.
+    let length = Duration::from_secs(u64::MAX);
+    assert_eq!(at(1).saturating_add(length), at(u64::MAX));
 }

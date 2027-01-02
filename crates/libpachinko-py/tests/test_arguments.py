@@ -32,13 +32,10 @@ class Int(int):
 
 
 class Length:
-    """Compares and divides like a `timedelta`, but is not one."""
+    """Compares like a `timedelta`, but is not one."""
 
     def __lt__(self, _: object) -> bool:
         return False
-
-    def __floordiv__(self, _: object) -> int:
-        return 1
 
 
 class Moment:
@@ -192,7 +189,7 @@ def test_a_payload_and_a_note_come_back_unread() -> None:
     assert held.payload is newer
 
 
-# Each row of the next two tests has one wrong type too.
+# Each case in the next three tests supplies a wrong type. Some also supply an invalid value.
 @pytest.mark.parametrize(
     "changes",
     [
@@ -210,7 +207,7 @@ def test_a_start_refuses_a_wrong_type_before_any_bound(changes: dict[str, Any]) 
         lp.Board.start(**arguments | changes)
 
 
-@pytest.mark.parametrize("value", ["1", 1.0, Index()])
+@pytest.mark.parametrize("value", ["1", 1.0, Index(), Mock(spec=int), Mock(spec=timedelta)])
 @pytest.mark.parametrize(
     ("name", "kind"),
     [
@@ -280,6 +277,7 @@ def test_a_clock_refuses_a_wrong_type(call: Callable[[Any], object]) -> None:
     [
         ((b"a",), TypeError),
         ((BROKEN, 1), TypeError),
+        ((BROKEN, Mock(spec=str)), TypeError),
         ((BROKEN,), UnicodeEncodeError),
         (("a", BROKEN), UnicodeEncodeError),
     ],

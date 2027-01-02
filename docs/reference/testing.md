@@ -41,8 +41,8 @@ code to see a new test fail before trusting a passing run.
 
 ### Queue suite design and scenarios
 
-> **Design, not yet built.** The [specification](../specs/pachinko.allium) wins where
-> they differ.
+> **Partly built:** the start of a board and its publish. The
+> [specification](../specs/pachinko.allium) wins where they differ.
 
 - Discards show in the order they were created. Positions show on no public surface, so the
   `testing` feature of `crates/libpachinko` lets a test read the positions of the pockets and
