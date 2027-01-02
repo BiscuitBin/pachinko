@@ -5,7 +5,7 @@ use std::time::Duration;
 use libpachinko::{Clock, FakeClock, Timestamp, earliest_timestamp};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDateTime, PyTzInfo, PyTzInfoAccess};
+use pyo3::types::{PyDateTime, PyDelta, PyTzInfo, PyTzInfoAccess};
 
 /// How long after 1970 the last `datetime` is, in the year 9999.
 const LAST: Duration = Duration::new(253_402_300_799, 999_999_000);
@@ -34,8 +34,9 @@ impl PyFakeClock {
     }
 
     /// Move the clock forward, as far as its largest time. A negative step is a `ValueError`.
-    fn advance(&self, by: Duration) {
-        self.clock.advance(by);
+    fn advance(&self, by: &Bound<'_, PyDelta>) -> PyResult<()> {
+        self.clock.advance(length(by, "by must not be negative")?);
+        Ok(())
     }
 
     /// Move the clock to `moment`, forward or back.
@@ -43,16 +44,23 @@ impl PyFakeClock {
     /// Any time zone will do, but a `datetime` without one is a `TypeError`. An instant before 1970
     /// in UTC is a `ValueError`.
     fn set(&self, moment: &Bound<'_, PyDateTime>) -> PyResult<()> {
+        let py = moment.py();
         let no_time_zone = || PyTypeError::new_err("moment must have a time zone");
         moment.get_tzinfo().ok_or_else(no_time_zone)?;
-        let since_first = moment.sub(first(moment.py())?)?.extract();
-        // A negative length of time is the one that does not fit.
-        let since_first = since_first
-            .map_err(|_| PyValueError::new_err("moment must not be before 1970-01-01 00:00 UTC"))?;
+        // `datetime` itself subtracts, because a subclass can have a `-` of its own.
+        let datetime = py.get_type::<PyDateTime>();
+        let since_first = datetime.call_method1("__sub__", (moment, first(py)?))?;
+        let too_early = "moment must not be before 1970-01-01 00:00 UTC";
+        let since_first = length(since_first.cast()?, too_early)?;
         self.clock
             .set(earliest_timestamp().saturating_add(since_first));
         Ok(())
     }
+}
+
+/// Reads a length of time. The only one that does not fit is negative, and `text` says so.
+fn length(delta: &Bound<'_, PyDelta>, text: &'static str) -> PyResult<Duration> {
+    delta.extract().map_err(|_| PyValueError::new_err(text))
 }
 
 /// Returns a time as a `datetime` in UTC, or the last one that there is.

@@ -385,7 +385,7 @@ clippy:
 # gate 8 (`effects`).
 [group('gate')]
 [doc('Check complexity, cohesion, and coupling with rustqual')]
-metrics:
+metrics: _env
     #!/bin/sh
     set -eu
     pin=$(sed -n 's/^rustqual@//p' tools-source.txt)
@@ -404,7 +404,7 @@ metrics:
     # every rule needs such a line, and nothing else may be reported.
     fixture=tests/fixtures/metrics-violation
     want=$(cd "$fixture" && sed -n 's|^.*// breaks: \(.*\)$|\1|p' src/*.rs | sort -u)
-    rules=$(sed -n '/^\[\[architecture.pattern\]\]$/,/^name = /s/^name = "\(.*\)"$/\1/p' rustqual.toml | sort)
+    rules=$(python -B -c 'import tomllib; config = tomllib.load(open("rustqual.toml", "rb")); print(*(rule["name"] for rule in config["architecture"]["pattern"]), sep="\n")' | sort)
     if [ -z "$rules" ] || [ "$want" != "$rules" ]; then
         printf 'metrics: rustqual.toml has the rules:\n%s\n%s breaks:\n%s\n' "$rules" "$fixture" "$want" >&2
         exit 1

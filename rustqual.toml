@@ -36,7 +36,9 @@ enabled = true
 # The globs start at each crate that is checked. In crates/libpachinko, `board` is the top
 # module. The rule holds in crates/libpachinko-py on purpose too: a `board` module there is
 # the bridge to it, and only lib.rs registers that. No other crate has a `board`. The
-# `crate::Board` and `super::Board` forms are the same type through lib.rs.
+# `crate::Board` and `super::Board` forms are the same type through lib.rs. rustqual matches
+# the text of a path, so the rule refuses these usual forms and no others: a path through
+# `use crate as root;` or `super::super` gets past it, and is for code review to find.
 [[architecture.pattern]]
 name = "only_lib_uses_board"
 forbid_path_prefix = ["crate::board", "crate::Board", "super::board", "super::Board"]

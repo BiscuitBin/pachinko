@@ -2,7 +2,9 @@
 
 import copy
 import pickle
-from datetime import UTC, datetime, timedelta, timezone
+from dataclasses import FrozenInstanceError, fields
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from typing import Any
 
 import libpachinko as lp
 import pytest
@@ -128,16 +130,31 @@ def test_a_clock_is_set_to_an_instant_whatever_its_offset() -> None:
     ]:
         with pytest.raises(ValueError):
             clock.set(moment)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="by must not be negative"):
         clock.advance(-MICROSECOND)
     assert clock.now() == MIDNIGHT + HOUR
 
 
 def test_a_moment_needs_a_time_zone() -> None:
+    nowhere: Any = type("Nowhere", (tzinfo,), {"utcoffset": lambda *_: None})
     clock = lp.FakeClock()
     with pytest.raises(TypeError, match="time zone"):
         clock.set(datetime(1970, 1, 2))
+    with pytest.raises(TypeError):
+        clock.set(datetime(1970, 1, 2, tzinfo=nowhere()))
     assert clock.now() == MIDNIGHT
+
+
+def test_a_moment_of_a_subclass_is_read_without_its_own_subtraction() -> None:
+    class Moment(datetime):
+        def __sub__(self, _: object) -> Any:
+            return HOUR
+
+    clock = lp.FakeClock()
+    clock.set(Moment(1970, 1, 2, tzinfo=UTC))
+    assert clock.now() == MIDNIGHT + 24 * HOUR
+    with pytest.raises(ValueError, match="before 1970"):
+        clock.set(Moment(1969, 1, 1, tzinfo=UTC))
 
 
 def test_two_boards_share_the_built_in_part_of_a_clock() -> None:
@@ -216,3 +233,10 @@ def test_a_board_is_made_by_start_alone_and_its_views_are_read_only() -> None:
     for view in ("latest", "discards"):
         with pytest.raises(AttributeError):
             setattr(board, view, None)
+
+
+@pytest.mark.parametrize("value", [lp.TraceContext("parent"), shed_one(None)])
+def test_the_values_of_a_board_are_frozen(value: Any) -> None:
+    for field in fields(value):
+        with pytest.raises(FrozenInstanceError):
+            setattr(value, field.name, None)

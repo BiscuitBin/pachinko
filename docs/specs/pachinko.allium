@@ -1665,9 +1665,8 @@ rule LeaseExpiryKeepsPlace {
 -- can panic, and the shed versions and the fate are then lost. That cannot
 -- happen on the board. Its payloads are plain bytes with an optional trace
 -- context, and dropping one runs no code that could panic (see Payload in
--- Vocabulary). So the calls of a board return normally, and the contract
--- is enough for EveryDropIsVisible. Decided by the maintainer on
--- 2027-01-01.
+-- Vocabulary). So the contract is enough for EveryDropIsVisible. Decided
+-- by the maintainer on 2027-01-01.
 --
 -- The board keeps each shed version: a nacked one as a DeadLetter, with
 -- the consumer of the lease and the time of the nack, which is the note

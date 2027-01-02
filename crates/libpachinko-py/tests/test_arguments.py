@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any, Never
+from unittest.mock import Mock
 
 import libpachinko as lp
 import pytest
@@ -48,6 +49,10 @@ class Moment:
 
     def __sub__(self, _: object) -> timedelta:
         return timedelta(0)
+
+
+class Trace(lp.TraceContext):
+    """A subclass, which a board could not give back."""
 
 
 class Untouchable:
@@ -193,6 +198,7 @@ def test_a_payload_and_a_note_come_back_unread() -> None:
     [
         dict(clock=None, max_pull_batch=0),
         dict(clock=SimpleNamespace(now=lp.FakeClock().now), max_pull_batch=0),
+        dict(clock=Mock(spec=lp.FakeClock), max_pull_batch=0),
         dict(max_pull_batch=0, lease_ttl=Length()),
         dict(max_pull_batch=0, discard_ttl=Length()),
         dict(max_pull_batch=0, dead_letter_ttl=1),
@@ -226,6 +232,8 @@ def test_a_start_says_that_a_limit_is_an_int(name: str, limit: Any) -> None:
         dict(payload=[1, 2]),
         dict(trace_context=("parent", None)),
         dict(trace_context="parent"),
+        dict(trace_context=Trace("parent")),
+        dict(trace_context=Mock(spec=lp.TraceContext, traceparent="parent", tracestate=None)),
     ],
 )
 def test_a_board_refuses_a_wrong_type_before_anything_else(changes: dict[str, Any]) -> None:

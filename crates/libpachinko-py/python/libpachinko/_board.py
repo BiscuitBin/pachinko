@@ -52,7 +52,7 @@ class Board:
         """
         limits = max_consecutive_expiries, max_pull_batch
         ttls = lease_ttl, discard_ttl, dead_letter_ttl
-        if not isinstance(clock, FakeClock):
+        if not issubclass(type(clock), FakeClock):
             raise TypeError("clock must be a FakeClock")
         broken_bounds = []
         for bound, (name, least), value in zip(
@@ -89,10 +89,11 @@ class Board:
         Raises, in this order: `RankOutOfRange`; `InvalidRecordName`, also if a key has a lone
         surrogate; and `EqualRank`.
         """
-        if not isinstance(trace_context, TraceContext | None):
-            raise TypeError("trace_context must be a TraceContext or None")
         trace = None
         if trace_context is not None:
+            # A discard gives back a `TraceContext`, which no object of a subclass is equal to.
+            if type(trace_context) is not TraceContext:
+                raise TypeError("trace_context must be None or a TraceContext, not of a subclass")
             trace = trace_context.traceparent, trace_context.tracestate
         return Outcome(self._native.publish(pocket_key, record_key, rank, (payload, trace)))
 

@@ -60,9 +60,10 @@ Rust modules follow the direction of the crates
 the specifications. The board calls a pocket, and never the reverse, but its specification
 imports nothing; the [Specification layer map](../reference/spec-layer-map.md) matches the
 two. Inside `libpachinko` the module `board` uses the others, and none of them uses it. `rustc`
-allows such a cycle, so `just metrics` refuses it with an `[[architecture.pattern]]` entry in
-[`rustqual.toml`](../../rustqual.toml), which a fixture proves
-([decision 0012](../decisions/0012-metrics-gate.md)).
+allows such a cycle, so `just metrics` refuses the usual ways to write one, with an
+`[[architecture.pattern]]` entry in [`rustqual.toml`](../../rustqual.toml) that a fixture proves
+([decision 0012](../decisions/0012-metrics-gate.md)). The entry matches the text of a path, so
+code review looks for the unusual ways.
 
 `lib.rs` re-exports the public interface at the crate root. Code inside `libpachinko` still
 names each item by its module path, such as `crate::clock::Timestamp` and never

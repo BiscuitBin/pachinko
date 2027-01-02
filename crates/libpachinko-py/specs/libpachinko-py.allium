@@ -627,7 +627,9 @@ surface PyBoardAccess {
     @guarantee PublishArguments
         -- A wrong type raises TypeError before any other check, and the
         -- rules on int in ArgumentTypes hold. payload is a bytes and no
-        -- other object, where a Pocket takes any. After the types the order
+        -- other object, where a Pocket takes any. trace_context is of no
+        -- subclass, because a discard gives back a TraceContext (chosen by
+        -- the team). After the types the order
         -- is that of boards: RankOutOfRange, InvalidRecordName, EqualRank.
         --
         -- A key with a lone surrogate has no UTF-8 form, so it makes no

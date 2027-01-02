@@ -85,6 +85,16 @@ mod tests {
     }
 
     #[test]
+    fn it_starts_at_the_wall_time() -> Result<(), ClockError> {
+        let clock = SystemClock::start()?;
+        let now = SystemTime::UNIX_EPOCH + Duration::from_millis(clock.now().as_unix_millis());
+        // An hour either way: someone can set the machine's clock while this runs.
+        let an_hour_ago = SystemTime::now() - Duration::from_hours(1);
+        assert!((an_hour_ago..an_hour_ago + Duration::from_hours(2)).contains(&now));
+        Ok(())
+    }
+
+    #[test]
     fn it_does_not_start_before_1970() {
         let started = SystemClock::start_at(SystemTime::UNIX_EPOCH - Duration::from_millis(1));
         assert_eq!(started.map(|_| ()), Err(ClockError::BeforeUnixEpoch));

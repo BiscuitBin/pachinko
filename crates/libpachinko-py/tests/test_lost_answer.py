@@ -140,11 +140,11 @@ def test_a_publish_can_be_made_again_two_numbers_later(start: Callable[[], lp.Po
 
 
 @pytest.mark.parametrize(
-    ("record_key", "rank", "shed"),
-    [("k", 2, [b"first"]), ("k", 0, [b"second"]), ("new", 1, [])],
+    ("pocket_key", "record_key", "rank", "shed"),
+    [("p", "k", 2, [b"first"]), ("p", "k", 0, [b"second"]), ("p", "new", 1, []), ("q", "k", 1, [])],
 )
 def test_an_interrupted_publish_loses_no_version_of_a_board(
-    record_key: str, rank: int, shed: list[bytes]
+    pocket_key: str, record_key: str, rank: int, shed: list[bytes]
 ) -> None:
     def start() -> lp.Board:
         clock = lp.FakeClock()
@@ -153,36 +153,41 @@ def test_an_interrupted_publish_loses_no_version_of_a_board(
         clock.advance(timedelta(hours=1))
         return board
 
-    def publish(board: lp.Board) -> lp.Outcome:
-        return board.publish("p", record_key, rank=rank, payload=b"second")
+    def publish(board: lp.Board) -> object:
+        """Return the outcome, or the class of the refusal."""
+        trace = lp.TraceContext("parent", "state")
+        try:
+            return board.publish(
+                pocket_key, record_key, rank=rank, payload=b"second", trace_context=trace
+            )
+        except lp.EqualRank as refused:
+            return type(refused)
 
     def shown(board: lp.Board) -> object:
         return board.latest, board.discards
 
     completed = start()
     before = shown(completed)
-    outcome = publish(completed)
+    first = publish(completed)
     after = shown(completed)
     assert [discard.payload for discard in completed.discards] == shed
-    happened = set()
+    second = publish(completed)
+    twice = shown(completed)
+    # What the board shows, and what one more publish answers and leaves.
+    not_happened, has_happened = (before, first, after), (after, second, twice)
+    assert not_happened != has_happened
+    happened = []
     for moment in count():
         board = start()
         try:
             interrupt(lambda board=board: publish(board), moment)
         except RecursionError:
-            state = shown(board)
-            assert state in (before, after)
-            # A second publish shows whether the first has happened, and then completes the work.
-            try:
-                again: object = publish(board)
-            except lp.EqualRank as refused:
-                again = type(refused)
-            has_happened = again is not outcome or len(board.discards) > len(shed)
-            assert state == (after if has_happened else before)
-            happened.add(has_happened)
+            state = shown(board), publish(board), shown(board)
+            assert state in (not_happened, has_happened)
+            happened.append(state == has_happened)
         else:
             break
-    assert happened == {False, True}
+    assert set(happened) == {False, True}
 
 
 @pytest.mark.parametrize(
