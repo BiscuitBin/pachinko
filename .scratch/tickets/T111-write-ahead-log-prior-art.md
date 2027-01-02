@@ -136,3 +136,50 @@ Ask before running `just check-links-online` (a `network` recipe).
   edits touch `T112`–`T116`.
 - `just check` passes (and `just check-links-online` if authorised), `git diff --name-only
   origin/main...HEAD` stays inside `Files touched`, and `git status --short` is empty.
+
+## Hand-back notes
+
+**Not done yet.** The research is finished, and its proposals wait for the maintainer (step 5). Until
+they are ruled on and applied, the status stays `todo`, and `T112` to `T116` are unchanged.
+
+| Waits for the maintainer | Where it stands |
+| --- | --- |
+| Four changes to `T112`, `T113`, `T114` and `T116` | Report, "Proposed changes to T112–T116". Proposed by the team, not approved |
+| What becomes of leases after an outage that is longer than a lease | Report, "For the maintainer: lease time after a restart". It needs no change to the spike |
+
+- **Outcome:** `.scratch/research/write-ahead-log/prior-art.md`. Prior art does not choose between A, B
+  and C. RabbitMQ's quorum queues are closest to A, and Redis and Taquba are closest to B. None of
+  the seven is a C. Each of the seven had an answer that left before its save, in some mode or
+  release. In the paths of RabbitMQ's quorum queues that were checked, none was found.
+- **How it was checked:** two agents collected the claims. One reader checked the 84 claims on code
+  at the cited place (15 upheld, 69 narrowed, none dropped). Another checked the claims from
+  documentation. Nothing was installed, built or run.
+- **etcd:** the newest stable release at pickup was `v3.7.5`, with Raft `v3.7.0`.
+
+Where this ticket's text was not followed:
+
+| Asked | Done | Decided by |
+| --- | --- | --- |
+| Start from `main` after the merge (§11) | Started at `a12026b` while its pull request was open, which merged during the work. `main` was merged in at `905fa92` | The maintainer asked to start at once |
+| `just initialize` at pickup | Not run: a `network` recipe, and the worktree was already set up | The team |
+| `just check-links-online` | Not run: a `network` recipe, and it needs the maintainer's leave | The team |
+| One review checkpoint | Two rounds, because round 1 found two high points. Round 2 read only the changed passages | The team |
+
+- **Verification:**
+
+| Command | Commit | Exit | Result |
+| --- | --- | --- | --- |
+| `just check` (baseline) | `a12026b` | 0 | "All checks passed and the worktree is unchanged." |
+| `just check` | `ea156c7` | 0 | "All checks passed and the worktree is unchanged." Later commits change only wording in the report and these notes |
+| `git diff --name-only origin/main...HEAD` | `ea156c7` | 0 | The report and this ticket |
+
+- **Review record:** two rounds of §14 on the report. Written by Antigravity CLI with Gemini 4
+  Neon. Triage by a Claude Opus 5.6 session that did not review, and that wrote a few passages.
+  - Round 1, `ai_tmp/review/T111-1/verdicts.md`: conformance by Codex CLI with gpt-6.2-sol, 9
+    findings; breakage by Claude Code with Claude Opus 5.6, 8. All valid. The high ones: the draft
+    said that etcd saved first and still answered early, which its own issue denies; and that an
+    outage alone ends every lease.
+  - Round 2, `ai_tmp/review/T111-1-2/verdicts.md`, on commit `4f308fa`: conformance by Codex CLI, 7
+    findings; breakage by Gemini 4 Neon, 8. All valid. The high one: the lease question still left
+    out a clock that comes back behind the saved time.
+  - The corrections after round 2 were compared with the findings and not reviewed again.
