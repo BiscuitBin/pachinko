@@ -108,7 +108,7 @@ Nothing removes a discard before slice 4 has the tick, so a discard stays after 
 
 ### Rust core (`crates/libpachinko`) and real clock (`crates/pachinko`)
 
-Chosen by the team; names of `Pocket` types to be checked against `T106`:
+Chosen by the team (the calls on a pocket are under "What the board needs from a pocket"):
 
 | Rust | Result |
 | --- | --- |
@@ -137,8 +137,8 @@ Chosen by the team; names of `Pocket` types to be checked against `T106`:
   target-relative scope keeps all six normal crate checks green. Split `publish` into small
   helpers to pass IOSP.
 - **Feature-graph check:** In `Justfile`'s `test-doc-default`, add `libpachinko` and
-  `pachinko` to the `pocket` and `record-queue` loops (recheck against merged `T106` and
-  keep existing positive and negative assertions).
+  `pachinko` to the `testing_is_off` calls for `record-queue` and `pocket`. Keep the
+  function, its assertions and the loop of doc tests.
 - **Start and configuration:** Implement `StartDeployment` and `RefuseStartInvalidConfig`.
   Store the five `config` defaults as named constants with a test each
   (`docs/reference/configuration.md`). Type `max_consecutive_expiries` and `max_pull_batch`
@@ -175,9 +175,11 @@ Chosen by the team; names of `Pocket` types to be checked against `T106`:
   limit). `valid_pocket_key` needs no function of its own; a test checks that valid
   `(p, k)` makes `valid_record_name(p, "x")` true. Keep a private validator that checks
   decision `0030`'s three steps in order (`pocket_key`, `record_key`, total length) and
-  returns the first broken rule (chosen by the team). `InvalidRecordName` carries no extra
-  structured field (`Refusal` in Vocabulary); only its error message names the first broken
-  rule (decision `0030`). Across Rust and Python, decision `0030`'s order holds for what
+  returns the first broken rule (chosen by the team). In Rust, the variant
+  `InvalidRecordName` carries one opaque value with no public field (`Refusal` in
+  Vocabulary). Its text names the first broken rule (decision `0030`), and it is no `Error`
+  itself, because `just public-api` accepts only an enum as an error (chosen by the team).
+  Across Rust and Python, decision `0030`'s order holds for what
   the message names among keys that have a UTF-8 form; if a key has no UTF-8 form, the
   message says that and may hide a second fault in the other key (chosen by the team).
 - **Publish:** Implement `PublishIntoNewPocket`, `PublishShedsNothing`,
@@ -201,13 +203,18 @@ Chosen by the team; names of `Pocket` types to be checked against `T106`:
   `PocketWork.Deterministic`, `PocketWork.PerPocketNamesAndRanks`,
   `PocketWork.ContiguousPrefixAllocation`, `PocketWork.MonotonicKeyRanks`,
   `PocketWork.NoSilentDropOnNormalReturn`, and `BoardPromises.NumbersRise`. Offer
-  `board.next_position` and advance it by `used`. Exact Rust `Pocket` signatures and types
-  are **to be checked against `T106`**. Without a pocket-queue index, `Board::publish`
+  `board.next_position` and advance it by `used`. Make the record with
+  `pocket::NewRecord::new(record_key, rank, payload)`. Call
+  `Pocket::create(pocket_key, next_position, record, None)` for a new pocket, which answers
+  `PocketCreated` (`pocket`, `used`), or `pocket.publish(record, next_position)`, which
+  answers `PocketPublished` (`outcome`, `shed`, `revived`, `used`). `None` means that the
+  pocket remembers the rank of every key. Without a pocket-queue index, `Board::publish`
   needs no `revived` branch yet (chosen by the team; slice 2 adds index updates and slice 3
-  reaches the first revival). Map any unexpected `#[non_exhaustive]` pocket refusal arm to
-  an existing refusal without `unreachable!`, with a comment noting that
-  `docs/reference/spec-layer-map.md` rules out those refusals while `board.next_position`
-  is at most `2^63 - 3` before a publish.
+  reaches the first revival). Map the pocket's `EqualRank` to the board's. Map
+  `NumberOutOfRange` and the wildcard arm that `#[non_exhaustive]` asks for to an existing
+  refusal, without a panic. A comment there says that `docs/reference/spec-layer-map.md`
+  rules out `NumberOutOfRange` while `board.next_position` is at most `2^63 - 3` before a
+  publish, and that `create` and `publish` of a pocket give no other refusal today.
 
 ### Python `Board` contract
 
@@ -248,7 +255,7 @@ rank-before-name order come from `docs/specs/pachinko.allium`.
 | Times | A time is a `datetime` in UTC, and a length of time a `timedelta`. Any time zone goes in |
 | Parts of a millisecond | Dropped, in a time, a step of the clock and a TTL. Two steps of 500 microseconds move nothing. A TTL of -1 microsecond is still negative, and is refused |
 | Times after the year 9999 | Read as `datetime.max` in UTC (a clamp on reading only, not infinite retention), so `discard_ttl=timedelta.max` keeps `discards` readable |
-| Large integers in the config | Any size. `max_pull_batch=2**70` starts a board and means the largest limit there is; `-2**70` breaks its bound |
+| Large integers in the config | Any size. `max_pull_batch=2**70` starts a board and means the largest limit there is; `-2**70` breaks its bound. No code of a subclass of `int` runs here either, so compare with `int` itself |
 | `int` and `bool` | As for `Pocket`: `True` is 1, a `float` is refused |
 | Payload | `bytes` only. `bytearray`, `str` and a list of numbers raise `TypeError`. Bytes come back equal; `Board` stores owned bytes and object identity is not promised |
 | One object | `Board()`, copying and pickling a `Board` raise `TypeError`, and so does copying a `FakeClock` |
@@ -259,8 +266,14 @@ rank-before-name order come from `docs/specs/pachinko.allium`.
 
 - **`CREATED` on `Outcome`:** A separate enum would make `board.publish(...) == lp.Outcome.STALE` silently `False`.
 - **No Python `Config` or `Payload` class:** Pass config fields as keyword arguments to `Board.start` and pass `bytes` with optional `TraceContext` to `publish`.
+- **Where exceptions are raised:** The Python half checks the five bounds and raises
+  `ConfigRefused` with its `broken_bounds`, because the bridge's helper for refusals passes
+  only a text. That helper looks up a class by name in `_exceptions.py`, so every new
+  refusal goes there, and a test raises each.
+- **Rank before the key:** The bridge's `new_record` reads the key before the rank, as
+  `Pocket` needs, so `Board` cannot use it.
 - **Trace bounds:** `T108` adds no bounds to a trace context; `T70` decides where they go.
-- **No GC traversal on `Board`:** `_NativeBoard` holds no Python objects, so it needs no `__traverse__` (`Pocket` still does). Update docstrings of `Refusal`, `EqualRank`, `Outcome`, and `discards` so they cover `Board` too.
+- **No GC traversal on `Board`:** `_NativeBoard` holds no Python objects, so it needs no `__traverse__` (`Pocket` still does). Update the docstrings of `Refusal`, `EqualRank`, `Outcome` and `ShedReason`, and the summary of `_types.py`, so they cover `Board` too.
 
 ## Specification and decision updates
 
@@ -297,8 +310,7 @@ for the maintainer):
     (checked by `scripts/check_specs.py`).
   - Section 4 (`bd5483e:docs/reference/spec-layer-map.md:70`): note that slice 1 checks
     pocket-position uniqueness and `next_position`, while slices 2 and 3 test pull order
-    and exact counter values against the model (no call exposes a record's position, to be
-    checked against `T106`).
+    and exact counter values against the model (no call exposes a record's position).
 - `docs/decisions/0038-shed-listing-and-new-pocket-first.md`:
   - Update Status (currently "Not in the specification yet"), add a "Changed on 2027-01-01"
     note, and update the `Listing order`, `Listing scope`, and `Public names` rows in
@@ -317,7 +329,8 @@ for the maintainer):
     `RefuseBoardPublishRankOutOfRange`), map both `core/PublishOutcome` and the board's
     `PublishOutcome` to `Outcome` in `PythonNames`, keep `Shed` distinct from `Discard`,
     and explain why one package answers a lone surrogate in two ways (`Board` follows
-    `pachinko.allium`; `Pocket` does not judge names and raises `UnicodeEncodeError`).
+    `pachinko.allium`; `Pocket` does not judge names, so `create` and `publish` raise
+    `UnicodeEncodeError`, after the types and before the range of the rank).
   - Add `docs/specs/` to the `libpachinko-py` spec group in both `Justfile` and
     `scripts/check_specs.py` while keeping `docs/specs/` checked alone, and update
     `tests/scripts/test_check_specs.py`.
@@ -361,8 +374,11 @@ for the maintainer):
   every step and failing if any slice-1 outcome is missed, and `just metrics` catching each
   named boundary rule on the `tests/fixtures/` violation.
 - **Python tests:** Turn the canonical `Board` session into a `pytest` test. Update
-  `crates/libpachinko-py/tests/test_pocket.py` (to be checked against `T106`) for the new
-  `lp.__all__` exports and `Outcome.CREATED`. Test the two cases the session cannot see:
+  `crates/libpachinko-py/tests/test_pocket.py`: the exact list of `lp.__all__`, the members
+  of `Outcome` (`CREATED` first) and of `ConfigBound`, and the base class of the new
+  refusals. The Rust test `the_python_tests_pass` runs every Python test but
+  `test_smoke.py`, so they count for the coverage of the bridge, which needs no second set
+  in Rust. Test the two cases the session cannot see:
   (1) discard creation order interleaved across two pockets, and (2) one call combining
   rank overflow with each kind of bad name (including
   `board.publish("p", "\ud800", rank=2**63, payload=b"")` raising `RankOutOfRange`), then
@@ -402,7 +418,7 @@ for the maintainer):
 | `crates/pachinko/Cargo.toml`, `src/*.rs` | `thiserror` and exported real clock with doc example and tests |
 | `rustqual.toml`, `tests/fixtures/` (new) | First `[[architecture.pattern]]` rules for `libpachinko` and violation fixture |
 | `crates/libpachinko-py/src/*.rs`, `crates/libpachinko-py/python/libpachinko/*.py`, `crates/libpachinko-py/python/libpachinko/_native.pyi`, `crates/libpachinko-py/tests/*.py` | Python `Board`, `FakeClock`, `TraceContext`, `Discard`, `ConfigBound`, exceptions, `Outcome.CREATED`, docstrings, `test_pocket.py`, stubs, and tests |
-| `AGENTS.md`, `docs/explanation/architecture.md`, `docs/explanation/tick-order.md`, `docs/project/repository-map.md`, `docs/README.md`, `docs/explanation/specifications.md`, `docs/reference/testing.md`, `CHANGELOG.md` | Remove stub wording for `libpachinko`/`Board`; update `bd5483e:docs/explanation/tick-order.md:38,40–43` and `bd5483e:docs/reference/testing.md:47` for visible discard creation order; keep `AGENTS.md` under 300 words |
+| `AGENTS.md`, `docs/explanation/architecture.md`, `docs/explanation/tick-order.md`, `docs/project/repository-map.md`, `docs/README.md`, `docs/explanation/specifications.md`, `docs/reference/testing.md`, `CHANGELOG.md` | Remove the stub wording for `libpachinko` and `pachinko` (the `pachinko` binary still only prints its version); in `architecture.md`, also correct "None exists yet" (effects) and the `just metrics` rule that is still to come; in `repository-map.md`, add the new fixture; update `bd5483e:docs/explanation/tick-order.md:38,40–43` and `bd5483e:docs/reference/testing.md:47` for visible discard creation order; keep `AGENTS.md` under 300 words |
 
 ## Steps
 
