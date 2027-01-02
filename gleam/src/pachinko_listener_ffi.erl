@@ -114,10 +114,11 @@ sockets(Connection) ->
         undefined -> []
     end.
 
-%% busy     a process handles a request, a part of the reply has not been sent, or a
-%%          request or a reply still waits in the inbox
+%% busy     a process handles a request, or a part of the reply has not been sent
 %% closing  the reply has been sent, and cowboy waits for the client to close. It has
 %%          set the socket option `linger`
+%% waiting  something is in the inbox: a request, a reply, or only the news that the
+%%          client has gone. So nobody can say that a reply was cut
 %% idle     anything else
 state(Connection) ->
     case process_info(Connection, [links, message_queue_len]) of
@@ -129,7 +130,7 @@ state(Connection) ->
             case {IsBusy, IsClosing} of
                 {true, _} -> busy;
                 {false, true} -> closing;
-                {false, false} when Waiting > 0 -> busy;
+                {false, false} when Waiting > 0 -> waiting;
                 {false, false} -> idle
             end;
         undefined ->

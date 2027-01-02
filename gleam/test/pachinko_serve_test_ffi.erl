@@ -236,12 +236,19 @@ receive_text(Socket, Bytes) ->
 %% The process at the other end of this socket, which runs in this VM too.
 hold_connection(Socket) ->
     {ok, Ours} = inet:sockname(Socket),
-    Belongs = fun(Pid) ->
-        {links, Links} = process_info(Pid, links),
-        lists:any(fun(Link) -> is_port(Link) andalso inet:peername(Link) =:= {ok, Ours} end, Links)
+    %% Idle: linked to the socket and to its supervisor, and nothing in the inbox.
+    IsIdle = fun(Pid) ->
+        case process_info(Pid, [links, message_queue_len]) of
+            [{links, [_, _] = Links}, {message_queue_len, 0}] ->
+                lists:any(fun(Link) -> is_port(Link) andalso inet:peername(Link) =:= {ok, Ours} end, Links);
+            _ ->
+                false
+        end
     end,
-    All = lists:append([ranch:procs(Name, connections) || Name <- maps:keys(ranch:info())]),
-    [Connection] = lists:filter(Belongs, All),
+    Find = fun() ->
+        [Pid || Name <- maps:keys(ranch:info()), Pid <- ranch:procs(Name, connections), IsIdle(Pid)]
+    end,
+    Connection = wait_for(Find, 3000),
     true = erlang:suspend_process(Connection),
     Connection.
 
