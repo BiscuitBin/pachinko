@@ -25,7 +25,7 @@ first error.
 | 4 | `fmt-check` | Rust files match `rustfmt` output | `just fix` |
 | 5 | `toml-check` | TOML files are formatted and pass `taplo` lint | `just fix` |
 | 6 | `clippy` | No lint warnings in any target, with every feature | Fix the code |
-| 7 | `metrics` | Complexity, cohesion, coupling and size fit `rustqual.toml` | Split the item; on a version mismatch, `just install-tools` |
+| 7 | `metrics` | Complexity, cohesion, coupling, size and module boundaries fit `rustqual.toml`, and each boundary rule fires on its fixture | Split the item or turn the import round; on a version mismatch, `just install-tools` |
 | 8 | `effects` | `libpachinko`, `pocket` and `record-queue` use no banned crate or `std` API, and every ban fires | Move the effect behind a trait |
 | 9 | `features` | Every combination of features compiles | Fix the named combination; on a version mismatch, `just install-tools` |
 | 10 | `test-doc` | Every doc example passes with all features | Fix the example or the item |
@@ -88,7 +88,8 @@ cannot see `shellcheck`, so run `shellcheck` by hand on multi-line `run:` blocks
 
 A new gate 8 ban needs a list entry and one break in `tests/fixtures/effects-violation/`,
 or gate 8 fails. Gate 13 proves each of its rules once against
-`tests/fixtures/public-api-violation/`.
+`tests/fixtures/public-api-violation/`. A new `[[architecture.pattern]]` rule needs a tagged
+break in `tests/fixtures/metrics-violation/`, or gate 7 fails.
 
 ## Continuous integration
 
