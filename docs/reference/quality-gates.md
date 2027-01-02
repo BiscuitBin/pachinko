@@ -26,7 +26,7 @@ first error.
 | 5 | `toml-check` | TOML files are formatted and pass `taplo` lint | `just fix` |
 | 6 | `clippy` | No lint warnings in any target, with every feature | Fix the code |
 | 7 | `metrics` | Complexity, cohesion, coupling and size fit `rustqual.toml` | Split the item; on a version mismatch, `just install-tools` |
-| 8 | `effects` | `libpachinko` and `record-queue` use no banned crate or `std` API, and every ban fires | Move the effect behind a trait |
+| 8 | `effects` | `libpachinko`, `pocket` and `record-queue` use no banned crate or `std` API, and every ban fires | Move the effect behind a trait |
 | 9 | `features` | Every combination of features compiles | Fix the named combination; on a version mismatch, `just install-tools` |
 | 10 | `test-doc` | Every doc example passes with all features | Fix the example or the item |
 | 11 | `coverage` | Unit and integration tests pass, covering at least 90% of lines | Test the line, or delete it if nothing can reach it |
@@ -36,7 +36,7 @@ first error.
 | 15 | `deps-unused` | No crate declares an unused dependency | Remove it |
 | 16 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
 | 17 | `check-agents` | The agent contract, Justfile metadata, recipe links and script unit tests pass | [Agent contract](agent-contract.md) |
-| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
+| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/`, `crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
 | 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
 | 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
 | 21 | `py-lint` | Python bindings and tests pass `ruff` lint and format checks | `just fix` |

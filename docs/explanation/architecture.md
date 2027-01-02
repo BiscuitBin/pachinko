@@ -8,20 +8,21 @@ requires: []
 
 # Architecture
 
-The workspace holds four crates
+The workspace holds five crates
 ([decision 0001](../decisions/0001-library-and-service.md),
-[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md)).
-`libpachinko` holds the multi-pocket domain and performs no effect; `pachinko` is the
-service and supplies real effects; `record-queue` (working placeholder name) holds the
-queue within a single pocket with no effects; and `record-queue-py` exposes
-`record-queue` to Python via PyO3. `pachinko` depends on `libpachinko` and
-`record-queue-py` depends on `record-queue`, never the reverse. The
-[specification](../specs/pachinko.allium), `crates/record-queue/specs/` and
-`crates/record-queue-py/specs/` decide behaviour.
+[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md),
+[decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md)).
+`libpachinko` holds the board, its leases and the pocket queue, and performs no effect;
+`pachinko` is the service and supplies real effects; `pocket` holds one pocket with no
+effects; `record-queue` (working placeholder name) holds the queue within a single pocket
+with no effects; and `record-queue-py` exposes `record-queue` to Python via PyO3.
+`pachinko` depends on `libpachinko` and `record-queue-py` depends on `record-queue`, never
+the reverse. `libpachinko` will use `pocket`, and `pocket` will use `record-queue`. The
+specifications in `docs/specs/` and `crates/*/specs/` decide behaviour.
 
-`libpachinko` and `pachinko` are stubs today: the library exports `version()`, and the
-binary prints `pachinko <version>` and exits. `record-queue` and `record-queue-py` create
-queues, publish versions and inspect which keys have a record.
+`libpachinko`, `pachinko` and `pocket` are stubs today: the two libraries export
+`version()`, and the binary prints `pachinko <version>` and exits. `record-queue` and
+`record-queue-py` create queues, publish versions and inspect which keys have a record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 
@@ -40,8 +41,8 @@ standard error.
 Tests inject fakes through the traits and never stub a global. A stubbed global leaks
 state between tests and hides external reach.
 
-`libpachinko` uses the standard library and enforces the boundary through `just effects`
-([decision 0008](../decisions/0008-std-library.md)).
+`libpachinko`, `pocket` and `record-queue` use the standard library, and `just effects`
+enforces the boundary ([decision 0008](../decisions/0008-std-library.md)).
 [`scripts/check-effects.sh`](../../scripts/check-effects.sh) owns the crate bans,
 [`crates/libpachinko/clippy.toml`](../../crates/libpachinko/clippy.toml) owns the
 standard-library bans, and [Quality gates](../reference/quality-gates.md) lists the gate
@@ -51,10 +52,10 @@ steps.
 
 Inside `libpachinko`, Rust modules will follow the specification's import graph, so each
 module uses only what its specification module imports. Because `rustc` allows cycles
-between modules, `just metrics` will hold that rule once a second specification module
-exists. It will use `[[architecture.pattern]]` entries in
-[`rustqual.toml`](../../rustqual.toml) and a fixture
-([decision 0012](../decisions/0012-metrics-gate.md)).
+between modules, `just metrics` will hold that rule once `libpachinko` has a second module
+to bound. It will use `[[architecture.pattern]]` entries in
+[`rustqual.toml`](../../rustqual.toml) and a fixture ([decision
+0012](../decisions/0012-metrics-gate.md)).
 
 `lib.rs` will re-export the public interface at the crate root. Code inside `libpachinko`
 still names each item by its module path, such as `crate::ids::Rank` and never
@@ -72,13 +73,13 @@ The rulings below stand for the rebuild
 
 | Ruling | Owner |
 | --- | --- |
-| Behaviour: pockets, leases, marks, refusals and the tick | [specification](../specs/pachinko.allium) |
-| One task owns the queue; handlers send commands on a bounded channel with no mutex; the tick uses its own lane, polled first | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
+| Behaviour: leases, refusals and the tick; one pocket; records and marks | [board](../specs/pachinko.allium), [pocket](../../crates/pocket/specs/pocket.allium), [record queue](../../crates/record-queue/specs/record-queue.allium) |
+| One task owns the board; handlers send commands on a bounded channel with no mutex; the tick uses its own lane, polled first | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | A late action applied before the lapse succeeds; tests cover both orders | [specification](../specs/pachinko.allium), [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
-| Records stay in memory behind a `PocketRecords` trait, with one contract check every store passes | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
+| Records stay in memory, with no trait for the store until there is a second one | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Runtime uses tokio, axum and HTTP/1.1 with JSON; no authentication or TLS; binds loopback by default | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Request limits bound shape, never capacity | [specification](../specs/pachinko.allium), [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
-| Pocket position rules; O(log N) target at 100,000 pockets | [specification](../specs/pachinko.allium), [decision 0023](../decisions/0023-pocket-order.md) |
+| Pocket position rules; O(log N) target at 100,000 pockets | [pocket](../../crates/pocket/specs/pocket.allium), [pocket queue](../specs/pocket-queue.allium), [decision 0023](../decisions/0023-pocket-order.md) |
 | Answers, refusal order, transport and domain refusals; rising UUIDv7 lease ids from a `LeaseIds` trait | [specification](../specs/pachinko.allium), [decision 0025](../decisions/0025-caller-contract.md) |
 | Wall clock read once at start plus monotonic elapsed time; a lapse applies whole | [decision 0026](../decisions/0026-clock-model.md) |
 | Consumer ids accepted on first use; publishers send none | [specification](../specs/pachinko.allium), [decision 0027](../decisions/0027-no-joining.md) |

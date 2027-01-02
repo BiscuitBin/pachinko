@@ -8,23 +8,26 @@ requires: []
 
 # Terminology
 
-Two specifications define every domain word, each in its Vocabulary section. Add a new word
+Four specifications define every domain word, each in its Vocabulary section. Add a new word
 to the one that owns the thing it names.
 
 | Specification | Defines |
 | --- | --- |
 | [`record-queue.allium`](../../crates/record-queue/specs/record-queue.allium) | What happens inside one pocket: record, version, rank, payload, position, mark, held set, supersede, stale, deferred, shed, discard, dead letter, remembered rank, rank memory |
-| [`pachinko.allium`](../specs/pachinko.allium) | Everything around it: queue, pocket, lease, consumer, publisher, tick, shed queues |
+| [`pocket.allium`](../../crates/pocket/specs/pocket.allium) | One pocket: key, position in line, number, hold, and the states queued, held, idle and parked |
+| [`pocket-queue.allium`](../specs/pocket-queue.allium) | The order of the pockets: pocket queue |
+| [`pachinko.allium`](../specs/pachinko.allium) | Everything around the pockets: board, lease, lease facility, consumer, publisher, tick, shed queues |
 
 Refusals are the exception: each specification, `record-queue-py.allium` included, defines
 its own.
 
 ## Domain words
 
-![One queue. Each pocket has a record queue, and one pocket is leased. Beside the pockets, the deployment keeps two shed queues: the discard queue and the dead-letter queue.](terminology/queue.svg)
+![One board. Each pocket has a record queue, and one pocket is held. Beside the pockets, the deployment keeps two shed queues: the discard queue and the dead-letter queue.](terminology/queue.svg)
 
-"Queue" alone means the deployment's one queue. Name the others in full. Only inside the
-`record-queue` and `record-queue-py` specifications does "queue" alone mean a record queue.
+Name each queue in full: record queue, pocket queue, discard queue, dead-letter queue. Only
+inside the `record-queue` and `record-queue-py` specifications does "queue" alone mean a
+record queue.
 
 A version leaves its record queue acked or shed. A shed version is a discard or a dead
 letter, and stays visible until it decays or its space is needed:
@@ -35,9 +38,11 @@ Avoid the synonyms below in addition to the words the specifications already ban
 
 | Say | Avoid |
 | --- | --- |
+| board (the layer above the pockets, one per deployment) | "queue" alone, outer queue |
 | pocket | group, partition |
 | record | item, event |
-| record queue (one per pocket) | inner queue, pocket queue |
+| record queue (one per pocket) | inner queue |
+| pocket queue (the order of the queued pockets) | queue of pockets |
 | supersede | dedupe, upsert |
 | shed | drop, evict; "discard" as a verb |
 | discard (a version shed as superseded or stale) | superseded record, outranked version |
@@ -46,20 +51,21 @@ Avoid the synonyms below in addition to the words the specifications already ban
 | lease | lock |
 | payload | body, value |
 | held set | transaction |
-| deployment (one queue each) | topic |
+| deployment (one board each) | topic |
 
 ## Repository terms
 
 | Say | Means | Avoid |
 | --- | --- | --- |
-| the library | `libpachinko` | "the crate" (there are four), core, engine, SDK |
-| `record-queue`, `record-queue-py` | The single-pocket crate and its Python bindings, always by name | the library, the queue |
+| the library | `libpachinko` | "the crate" (there are five), core, engine, SDK |
+| `pocket` | The crate for one pocket, always by name | the library |
+| `record-queue`, `record-queue-py` | The crate for the queue inside a pocket and its Python bindings, always by name | the library, the queue |
 | the service | `pachinko`; bare `pachinko` means the service, never the repository | server, daemon, app |
-| caller | Code that calls `libpachinko`, `record-queue` or `record-queue-py` | consumer (a domain word) |
+| caller | Code that calls `libpachinko`, `pocket`, `record-queue` or `record-queue-py` | consumer (a domain word) |
 | client | A program that calls the service over HTTP | caller, user |
 | effect | Clock, randomness, filesystem, network, environment or threads ([Architecture](../explanation/architecture.md)) | I/O (standard input and output are not effects) |
 | effect trait, fake | The library's trait for one effect; its working in-memory implementation for tests | port, adapter; mock, stub (a fake behaves and records no calls) |
 | specification module | One `.allium` file without its extension, as `just plan-spec <module>` takes | module alone, where a Rust module could be meant |
 | recipe | A `Justfile` target, the only interface to the checks | script, task |
-| workspace | The four Cargo crates only, never the whole repository | |
+| workspace | The five Cargo crates only, never the whole repository | |
 | gate | Any check that can fail the build ([Quality gates](../reference/quality-gates.md)) | `lint` or `test` (`lint` is one recipe; `test` runs outside `just check`) |

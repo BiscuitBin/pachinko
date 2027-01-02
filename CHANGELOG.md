@@ -17,13 +17,16 @@ They stay in Git history at commit `aa5ca5b`.
 
 ### Added
 
-- The queue's behavioural specification, `docs/specs/pachinko.allium`. The library does
-  not implement it yet. A version that loses on rank is a discard, and
-  `discard_ttl` sets when it is due to decay.
+- The behavioural specification of the board, its leases and its clock,
+  `docs/specs/pachinko.allium`. The library does not implement it yet. A version that loses on
+  rank is a discard, and `discard_ttl` sets when it is due to decay.
 - The specification now remembers the rank at which a key last left its pocket, with no limit on
   how many it remembers. While the key has no record, a publish at a lower rank is stale and one
   at the same rank is refused. To put a dead letter back, publish it at a higher rank than the
   key's stored or remembered one.
+- The specification is split into the board, the pocket queue (`docs/specs/pocket-queue.allium`)
+  and the pocket, which has a crate of its own. A pocket is now held, where it was leased. What a
+  consumer or a publisher sees does not change.
 - An Apache-2.0 library that exposes only its version, through `version()`.
 
 ## pachinko [Unreleased][pachinko-unreleased]
@@ -32,6 +35,16 @@ They stay in Git history at commit `aa5ca5b`.
 
 - An Apache-2.0 binary that prints `pachinko <version>` and exits. It serves nothing yet.
 - A container image, built with `just image` and not published.
+
+## pocket [Unreleased][pocket-unreleased]
+
+### Added
+
+- Scaffolding for the library of one pocket, with `version()`. It does nothing else yet.
+- The specification of a pocket, `crates/pocket/specs/pocket.allium`: one call to publish, which
+  also creates or revives a pocket and answers how many numbers it used; one call to end a hold,
+  which keeps the place, moves the pocket or parks it; and named refusals for a call that does not
+  fit the pocket's state.
 
 ## record-queue [Unreleased][record-queue-unreleased]
 
@@ -102,5 +115,6 @@ They stay in Git history at commit `aa5ca5b`.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
+[pocket-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [record-queue-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [record-queue-py-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

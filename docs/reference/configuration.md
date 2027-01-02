@@ -65,9 +65,9 @@ Config files explain their own keys in comments. Renovate moves most pins; see
 | Crates | `Cargo.toml` (bare `x.y.z` + rationale comment; checked by `dependency-policy`) | `Cargo.lock` |
 | Hooks | `.pre-commit-config.yaml` (`rev`) | `.pre-commit-fix.yaml` (markdownlint), `LYCHEE_VERSION` (checked by `check-pins`) |
 | Actions and base images | 40-hex SHA or digest where used | `# v...` version comment (actions checked by `check-pins`) or tag |
-| Clippy settings | `clippy.toml` | `crates/libpachinko/clippy.toml` and `crates/record-queue/clippy.toml` line for line, or gate 8 fails |
+| Clippy settings | `clippy.toml` | `clippy.toml` in `crates/libpachinko`, `crates/pocket` and `crates/record-queue`, line for line, or gate 8 fails |
 | Workspace lints | `Cargo.toml` (`[workspace.lints]`) | `crates/record-queue-py/Cargo.toml` (differs only on `unsafe_code = "deny"`) |
-| Complexity, nesting, length and parameter limits | `clippy.toml` | `rustqual.toml`, `crates/libpachinko/clippy.toml`, and `crates/record-queue/clippy.toml` |
+| Complexity, nesting, length and parameter limits | `clippy.toml` | `rustqual.toml`, and `clippy.toml` in `crates/libpachinko`, `crates/pocket` and `crates/record-queue` |
 | Coverage floor | `Justfile` (`coverage_floor`) | None; never lower it |
 | Gate list | `pyproject.toml` (`recipes`) | `.github/workflows/ci.yml` |
 

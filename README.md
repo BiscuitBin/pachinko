@@ -8,7 +8,7 @@ Pachinko is a work queue over HTTP/JSON. Publishers put records into named pocke
 as one pocket for each tenant. Each consumer works on one pocket at a time, under an
 exclusive lease, and a newer version of a record replaces the one still waiting.
 
-![One queue. Each pocket has a record queue, and one pocket is leased. Beside the pockets, the deployment keeps two shed queues: the discard queue and the dead-letter queue.](docs/project/terminology/queue.svg)
+![One board. Each pocket has a record queue, and one pocket is held. Beside the pockets, the deployment keeps two shed queues: the discard queue and the dead-letter queue.](docs/project/terminology/queue.svg)
 
 ## Ranks and leases
 
@@ -37,7 +37,7 @@ so consumers must tolerate repeats.
 | One tenant's work must run in one place | Many consumers share one key at once |
 | Publishers can republish after a restart | You need durability: state lives in memory |
 | It runs privately or behind a proxy | You need built-in authentication or TLS |
-| One queue per deployment is enough | You need topics, pools or priorities: run separate deployments |
+| One board per deployment is enough | You need topics, pools or priorities: run separate deployments |
 | | You must read or replay dead letters: nothing can yet |
 
 ## Documentation

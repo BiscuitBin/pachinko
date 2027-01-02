@@ -17,8 +17,8 @@ requires: []
 
 ## Tests from the specifications
 
-`just plan-spec pachinko` prints test obligations from the
-[specification](../specs/pachinko.allium) covering each rule, invariant, transition and
+`just plan-spec <module>` prints test obligations for one specification module, such as
+`pachinko`, `pocket-queue` or `pocket`, covering each rule, invariant, transition and
 surface clause. They are a base suggestion list and no gate reads them
 ([Work with the specifications](../how-to/work-with-the-specs.md)).
 
@@ -28,8 +28,9 @@ The planner emits nothing for these, so write tests by hand:
   tick order, tick report.
 - Deadlines: the three rules a tick drives.
 - What a rule must leave unchanged.
-- Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `oldest`,
-  `min_by`, `max`, `filter`.
+- Black-box functions: `valid_rank`, `valid_record_name`, `new_lease_id`, `min`,
+  `min_by`, `max`, `filter`, `is_last_number`.
+- The states of a pocket: they are worked out, so the planner sees no transition.
 - Boundary values and the order of two outcomes.
 - Trace context, the wire ([HTTP API](http-api.md)) and the command line.
 
@@ -80,7 +81,7 @@ code to see a new test fail before trusting a passing run.
 - Pockets are claimed in the order they entered. A pocket whose lease lapsed keeps its
   place, whichever of two leases lapses first.
 - A record keeps its position when superseded, however often, and when a lease end queues
-  it unsettled. A publish does not move a queued or leased pocket.
+  it unsettled. A publish does not move a queued or held pocket.
 - The lease read, and the entries a lease end creates, list held records smallest
   position first.
 

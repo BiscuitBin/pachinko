@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 284" width="760" height="284" role="img" aria-labelledby="title desc">
 <title id="title">When a pocket has a position</title>
-<desc id="desc">A pocket has a position only while it is queued or leased. The first publish gives it one. A pull keeps it. A release with records left gives it a new one at the back. A lapse with records left keeps it. A release, or a lapse below the expiry limit, that leaves no records makes the pocket idle and clears it. A lapse at the expiry limit parks the pocket and clears it. A publish revives an idle or parked pocket with a new position at the back.</desc>
+<desc id="desc">A pocket has a position only while it is queued or held. The first publish gives it one. A pull keeps it. A release with records left gives it a new one at the back. A lapse with records left keeps it. A release, or a lapse below the expiry limit, that leaves no records makes the pocket idle and clears it. A lapse at the expiry limit parks the pocket and clears it. A publish revives an idle or parked pocket with a new position at the back.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -27,7 +27,7 @@ text.muted { fill: var(--muted); }
 <rect x="146" y="120" width="92" height="40" rx="6" class="box info"/>
 <text x="192" y="140" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="192" dy="0">queued</tspan></text>
 <rect x="364" y="120" width="92" height="40" rx="6" class="box info"/>
-<text x="410" y="140" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="410" dy="0">leased</tspan></text>
+<text x="410" y="140" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="410" dy="0">held</tspan></text>
 <rect x="618" y="78" width="96" height="40" rx="6" class="box none"/>
 <text x="666" y="98" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="666" dy="0">idle</tspan></text>
 <rect x="618" y="172" width="96" height="40" rx="6" class="box none"/>
