@@ -644,7 +644,8 @@ py-typecheck: _env
 
 # Runs pytest once for each package, because both have a tests/test_smoke.py. A
 # path runs only the package that owns it. pytest exits 5 when it selects no test:
-# with arguments, such as `-k`, that fails only if neither package has a match.
+# with a filter (-k, -m or --deselect), that fails only if neither package has a
+# match.
 [group('gate')]
 [doc('Build Python bindings offline and run the pytest suites (args go to pytest)')]
 py-test *args: lock-check py-build
@@ -658,11 +659,19 @@ py-test *args: lock-check py-build
         python -B -m pytest -o cache_dir="{{justfile_directory()}}/target/pytest-cache/$package" -c "crates/$package/pyproject.toml" "$@"
     }
     owner=""
+    filtered=""
+    value_next=""
     for arg; do
+        if [ -n "$value_next" ]; then
+            value_next=""
+            continue
+        fi
         case ${arg#./} in
+            -k | -m | --deselect) filtered=1; value_next=1; continue ;;
+            -k* | -m* | --deselect=*) filtered=1; continue ;;
             -*) continue ;;
-            crates/record-queue-py/*) package=record-queue-py ;;
-            crates/libpachinko-py/*) package=libpachinko-py ;;
+            crates/record-queue-py | crates/record-queue-py/*) package=record-queue-py ;;
+            crates/libpachinko-py | crates/libpachinko-py/*) package=libpachinko-py ;;
             */*) printf 'py-test: %s: write a path as crates/record-queue-py/... or crates/libpachinko-py/...\n' "$arg" >&2; exit 2 ;;
             *) continue ;;
         esac
@@ -682,7 +691,7 @@ py-test *args: lock-check py-build
         run_pytest "$package" "crates/$package/tests" "$@" || rc=$?
         case $rc in
             0) status=0 ;;
-            5) [ "$#" -gt 0 ] || exit 5 ;;
+            5) [ -n "$filtered" ] || exit 5 ;;
             *) exit "$rc" ;;
         esac
     done

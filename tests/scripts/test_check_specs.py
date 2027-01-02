@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,12 @@ class CheckSpecsTests(unittest.TestCase):
                     specs_dir, display_root=REPO_ROOT, gate_set=gate_set
                 )
                 self.assertEqual(errors, [])
+
+    def test_spec_groups_match_the_gate_calls(self) -> None:
+        justfile = (REPO_ROOT / "Justfile").read_text(encoding="utf-8")
+        calls = re.findall(r"alliumpy gate .*\\\n(.*)", justfile)
+        groups = [" ".join(f"{d.as_posix()}/" for d in group) for group in check_specs.SPEC_GROUPS]
+        self.assertEqual(groups, [folders.strip() for folders in calls])
 
     def test_valid_spec_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -381,7 +381,8 @@ def check_specs(
     return errors
 
 
-# Must match the three `alliumpy gate` calls in the Justfile's `check-specs` recipe.
+# Must match the `alliumpy gate` calls in the Justfile's `check-specs` recipe, as
+# tests/scripts/test_check_specs.py verifies.
 SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
     (
         Path("docs") / "specs",
