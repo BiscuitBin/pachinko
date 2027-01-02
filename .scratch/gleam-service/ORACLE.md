@@ -753,3 +753,6 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
   level, so it is not used. OTP's `logger` does the work.
 - **O56** allows a message without a row. `docs/reference/http-api.md`, "Order of checks", asks for
   the first bad row, and that page wins. GS03 names the row for these faults too.
+- **O5 and O28** say that a caller watches board and gate. It watches the gate only, because the
+  gate ends with the board. Storms with 14,259 random kills and the black-box suite found no
+  difference from outside.
