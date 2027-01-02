@@ -1,4 +1,6 @@
-"""Two longer sequences of calls, each with every answer written out."""
+"""Longer sequences of calls, each with every answer written out."""
+
+from datetime import UTC, datetime, timedelta
 
 import libpachinko as lp
 import pytest
@@ -98,3 +100,57 @@ def test_three_records_pulled_in_two_calls_keep_their_order() -> None:
         ),
     )
     assert p.pull(5) == [lp.HeldView("b", 2, "b2", lp.Mark.UNSETTLED)]
+
+
+def test_the_canonical_session_of_a_board() -> None:
+    hour = timedelta(hours=1)
+    clock = lp.FakeClock()  # stands still until you move it; starts at 1970-01-01 00:00 UTC
+    with pytest.raises(lp.ConfigRefused) as refused:
+        lp.Board.start(clock=clock, max_pull_batch=0, discard_ttl=-hour)
+    bounds = lp.ConfigBound
+    assert refused.value.broken_bounds == (
+        bounds.PULL_BATCH_POSITIVE,
+        bounds.DISCARD_TTL_NON_NEGATIVE,
+    )
+    board = lp.Board.start(clock=clock, discard_ttl=2 * hour)
+
+    # A pocket key and a record key name a record. Publishing makes the pocket.
+    assert board.publish("tenant/a", "k1", rank=2, payload=b"v2") is lp.Outcome.CREATED
+    clock.advance(hour)
+    assert board.publish("tenant/a", "k2", rank=1, payload=b"other") is lp.Outcome.NEW_KEY
+    midnight = datetime(1970, 1, 1, tzinfo=UTC)
+    assert board.latest == midnight  # only a publish that sheds a version moves the board's time
+
+    # The highest rank wins. The version that loses is kept as a discard.
+    trace = lp.TraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+    outcome = board.publish("tenant/a", "k1", rank=5, payload=b"v5", trace_context=trace)
+    assert outcome is lp.Outcome.SUPERSEDED
+    one = midnight + hour
+    assert board.latest == one
+    assert board.discards == (
+        lp.Discard("tenant/a", "k1", 2, b"v2", None, lp.ShedReason.SUPERSEDED, one, one + 2 * hour),
+    )
+
+    # The clock goes back. The board's time does not.
+    clock.set(midnight)
+    assert board.publish("tenant/a", "k1", rank=1, payload=b"v1") is lp.Outcome.STALE
+    assert clock.now() == midnight and board.latest == one
+    clock.set(midnight + 5 * hour)
+    assert board.publish("tenant/a", "k1", rank=6, payload=b"v6") is lp.Outcome.SUPERSEDED
+    assert [(d.rank, d.reason.value, d.shed_at.hour) for d in board.discards] == [
+        (2, "superseded", 1),
+        (1, "stale", 1),
+        (5, "superseded", 5),  # in the order they were made
+    ]
+    assert board.discards[2].trace_context == trace  # it stays with its version
+
+    # A refused publish changes nothing. The rank is checked before the name.
+    clock.advance(hour)
+    before = (board.latest, board.discards)
+    with pytest.raises(lp.EqualRank):
+        board.publish("tenant/a", "k1", rank=6, payload=b"again")
+    with pytest.raises(lp.RankOutOfRange):
+        board.publish("tenant//a", "k1", rank=2**63, payload=b"v7")
+    with pytest.raises(lp.InvalidRecordName):
+        board.publish("tenant//a", "k1", rank=7, payload=b"v7")
+    assert (board.latest, board.discards) == before

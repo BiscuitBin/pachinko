@@ -138,6 +138,25 @@ def test_a_publish_can_be_made_again_two_numbers_later(start: Callable[[], lp.Po
     assert refused == {False, True}
 
 
+@pytest.mark.parametrize(("rank", "payload"), [(2, b"first"), (0, b"second")])
+def test_an_interrupted_publish_loses_no_version_of_a_board(rank: int, payload: bytes) -> None:
+    happened = set()
+    for moment in count():
+        board = lp.Board.start(clock=lp.FakeClock())
+        board.publish("p", "k", rank=1, payload=b"first")
+        try:
+            interrupt(
+                lambda board=board: board.publish("p", "k", rank=rank, payload=b"second"), moment
+            )
+        except RecursionError:
+            shed = [discard.payload for discard in board.discards]
+            assert shed in ([], [payload])
+            happened.add(shed == [payload])
+        else:
+            break
+    assert happened == {False, True}
+
+
 @pytest.mark.parametrize(
     "refused",
     [

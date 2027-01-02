@@ -3,6 +3,8 @@
 An enum crosses as the value of its Python member.
 """
 
+type _Trace = tuple[str, str | None]
+type _Discard = tuple[str, str, int, bytes, _Trace | None, str, int, int]
 type _Record[T] = tuple[str, int, T]
 type _Held[T] = tuple[str, int, T, str]
 type _Shed[T] = tuple[str, int, T, str, object]
@@ -43,3 +45,27 @@ class _NativePocket[T]:
     def held_records(self) -> list[_Held[T]]: ...
     def __len__(self) -> int: ...
     def __contains__(self, record_key: object) -> bool: ...
+
+class _NativeFakeClock:
+    """The clock behind `FakeClock`, in whole milliseconds since 1970-01-01 00:00 UTC."""
+
+    def now(self) -> int: ...
+    def advance(self, millis: int) -> None: ...
+    def set(self, millis: int) -> None: ...
+
+class _NativeBoard:
+    """The board behind `Board`, which documents the calls. Times are as in `_NativeFakeClock`."""
+
+    @staticmethod
+    def start(
+        clock: _NativeFakeClock,
+        limits: tuple[int | None, int | None],
+        ttls: list[int | None],
+    ) -> _NativeBoard: ...
+    def publish(
+        self, name: tuple[str, str], rank: int, payload: tuple[bytes, _Trace | None]
+    ) -> str: ...
+    @property
+    def latest(self) -> int: ...
+    @property
+    def discards(self) -> list[_Discard]: ...

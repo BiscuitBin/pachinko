@@ -195,9 +195,9 @@ impl NativePocket {
     }
 }
 
-/// Stands for a value that `pocket` may add one day. No Python enum has it, so it cannot pass
+/// Stands for a value that a library may add one day. No Python enum has it, so it cannot pass
 /// unnoticed.
-const UNKNOWN: &str = "unknown";
+pub(crate) const UNKNOWN: &str = "unknown";
 
 fn new_record((key, rank, payload): RecordArgument<'_>) -> PyResult<NewRecord<Object>> {
     let key = key.to_str()?.to_owned();
@@ -210,13 +210,13 @@ fn number(number: &Bound<'_, PyInt>) -> PyResult<i64> {
 }
 
 /// Reads an `int`, and raises `exception` if it does not fit. That is the only way to fail here.
-fn signed_64_bit(int: &Bound<'_, PyInt>, exception: &str) -> PyResult<i64> {
+pub(crate) fn signed_64_bit(int: &Bound<'_, PyInt>, exception: &str) -> PyResult<i64> {
     let too_big = |_| refusal(exception, "it does not fit in a signed 64-bit integer");
     int.extract().map_err(too_big)
 }
 
 /// Reads a limit of any size as the nearest `i64` that means the same.
-fn nearest(limit: &Bound<'_, PyInt>) -> PyResult<i64> {
+pub(crate) fn nearest(limit: &Bound<'_, PyInt>) -> PyResult<i64> {
     if let Ok(limit) = limit.extract() {
         return Ok(limit);
     }
@@ -241,9 +241,9 @@ fn refused(reason: Refusal) -> PyErr {
 }
 
 /// Makes the exception of the Python package that has this name.
-// If Python fails on the way, this is that error, and the pocket is still unchanged. PyO3's
+// If Python fails on the way, this is that error, and nothing has changed. PyO3's
 // `import_exception!` would panic.
-fn refusal(exception: &str, text: &str) -> PyErr {
+pub(crate) fn refusal(exception: &str, text: &str) -> PyErr {
     Python::attach(|py| {
         let module = py.import("libpachinko._exceptions");
         let class = module.and_then(|module| module.getattr(exception));

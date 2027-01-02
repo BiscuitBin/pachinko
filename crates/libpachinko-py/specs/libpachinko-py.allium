@@ -41,8 +41,8 @@
 --   pockets says board, and keeps its BoardPromises. A Board keeps them
 --   itself.
 --   Refusal: the base class in ExceptionHierarchy, and not the enums
---     core/Refusal, pockets/Refusal and boards/Refusal. A refusing rule here emits
---     Refused(pocket, record_key, reason) with a core/Refusal,
+--     core/Refusal, pockets/Refusal and boards/Refusal. A refusing rule
+--     here emits Refused(pocket, record_key, reason) with a core/Refusal,
 --     PyRefused(pocket?, pocket_key?, record_key?, reason) with a
 --     PyRefusal, or Raised(pocket?, pocket_key?, record_key?, clock?,
 --     error) with a PyError, and only the arguments that identify the
@@ -124,8 +124,8 @@ entity FakeClock {
 -- pockets/Pocket. They check what Python lets through, and then make the
 -- pocket's own call. Where a rule here emits no answer, the pocket's answer
 -- is the call's, its refusals included (PythonAnswers,
--- ExceptionHierarchy). Any exception but the one in LostAnswer changes
--- nothing.
+-- ExceptionHierarchy). Any exception but the ones in LostAnswer and
+-- BoardLostAnswer changes nothing.
 --
 -- No rule here is about a Board: boards already has every check of a start
 -- and of a publish, in its order, and PyBoardCreation and PyBoardAccess say
