@@ -11,9 +11,6 @@
 %% What a connection that is not idle has at least to close.
 -define(closing_ms, 500).
 
-%% 49 days, the longest time that Erlang's timers take everywhere.
--define(longest_wait_ms, 16#ffffffff).
-
 %% Starts the listener as a child of the calling supervisor. Started with
 %% cowboy:start_clear it would be a child of ranch, and outlive our supervisor.
 start_link(Name, Host, Port, Handle, LogCrash, OnActivity) ->
@@ -30,6 +27,9 @@ listen(Name, Address, Port, Environment) ->
         connection_type => supervisor,
         %% Connection supervisors stop one after another.
         num_conns_sups => 1,
+        %% What a connection has to close when the listener stops. An idle one would
+        %% otherwise take the whole linger below.
+        shutdown => 500,
         %% docs/explanation/security-model.md leaves a cap to what stands in front.
         max_connections => infinity,
         %% terminate/4 sets another.
@@ -143,10 +143,18 @@ answer(Request, Handle) ->
     Headers = maps:to_list(cowboy_req:headers(Request)),
     case Handle({request, Method, cowboy_req:path(Request), Headers, Request}) of
         {reply, {response, Status, ReplyHeaders, Body}} ->
-            cowboy_req:reply(Status, maps:from_list(ReplyHeaders), Body, Request);
+            Reply = close_open_ended(Request, maps:from_list(ReplyHeaders)),
+            cowboy_req:reply(Status, Reply, Body, Request);
         hang_up ->
             hang_up(Request)
     end.
+
+%% cowboy may wait for more of such a body after the reply, and sets no limit to that:
+%% for the end of the trailer of a chunked one, or for bytes after a length of `00`.
+close_open_ended(#{has_body := true, body_length := Length}, Headers) when Length =:= undefined; Length =:= 0 ->
+    Headers#{<<"connection">> => <<"close">>};
+close_open_ended(_Request, Headers) ->
+    Headers.
 
 %% cowboy makes up a reply for a request that gets none, unless its connection
 %% process is killed. This process is linked to that one, and dies with it.
@@ -165,21 +173,20 @@ read_body(Request, MaxBytes, WithinMs) ->
         %% cowboy would wait for the end of a length that is written as `00`.
         0 -> {ok, <<>>};
         Length when is_integer(Length), Length > MaxBytes -> {error, too_large};
-        _ -> read_on(Request, MaxBytes, WithinMs, <<>>)
+        _ -> read_at_most(Request, MaxBytes, WithinMs)
     end.
 
-read_on(Request, MaxBytes, WithinMs, Before) ->
-    Period = max(0, min(WithinMs, ?longest_wait_ms)),
+read_at_most(Request, MaxBytes, WithinMs) ->
     %% cowboy answers at the end of the body, or when it has `length` bytes, or
     %% when the period is over.
-    Options = #{length => MaxBytes + 1, period => Period, timeout => infinity},
+    Options = #{
+        length => MaxBytes + 1,
+        %% 49 days, the longest time that Erlang's timers take everywhere.
+        period => max(0, min(WithinMs, 16#ffffffff)),
+        timeout => infinity
+    },
     case cowboy_req:read_body(Request, Options) of
-        {_, Data, _} when byte_size(Data) > MaxBytes ->
-            {error, too_large};
-        {ok, Data, _} ->
-            {ok, <<Before/binary, Data/binary>>};
-        {more, Data, _} when WithinMs > Period ->
-            read_on(Request, MaxBytes - byte_size(Data), WithinMs - Period, <<Before/binary, Data/binary>>);
-        {more, _, _} ->
-            {error, too_slow}
+        {_, Body, _} when byte_size(Body) > MaxBytes -> {error, too_large};
+        {ok, Body, _} -> {ok, Body};
+        {more, _, _} -> {error, too_slow}
     end.

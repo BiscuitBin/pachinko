@@ -38,15 +38,12 @@ body(Socket, Length) ->
     {ok, Body} = gen_tcp:recv(Socket, binary_to_integer(Length), 5000),
     Body.
 
-%% All that still comes until the server closes the connection, which then closes here
-%% too. It fails if that
+%% All that still comes until the server closes the connection. It fails if that
 %% takes 2 seconds: cowboy closes an idle connection after 5.
 rest(Socket) ->
     case gen_tcp:recv(Socket, 0, 2000) of
         {ok, Data} -> <<Data/binary, (rest(Socket))/binary>>;
-        {error, Reason} when Reason =:= closed; Reason =:= econnreset ->
-            close(Socket),
-            <<>>
+        {error, Reason} when Reason =:= closed; Reason =:= econnreset -> <<>>
     end.
 
 close(Socket) ->

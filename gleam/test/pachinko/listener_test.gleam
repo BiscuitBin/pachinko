@@ -200,23 +200,27 @@ pub fn a_large_body_arrives_whole_test() -> Nil {
   assert exchange(port, get <> chunk <> "1\r\nx\r\n0\r\n\r\n").2 == "too large"
 }
 
-/// The largest `--request-timeout-ms`. The body comes late, so that a timer runs.
+/// The largest `--request-timeout-ms`. The client is asked for its body, which shows
+/// that the timer runs.
 pub fn a_body_may_have_all_the_time_there_is_test() -> Nil {
   use port, _root, _starts <- with_listener(handle: fn(request) {
     echo_body(request, within_ms: 9_223_372_036_854_775_807)
   })
   let socket = connect(port)
-  send(socket, get <> "content-length: 2\r\n\r\n")
-  process.sleep(1100)
+  send(socket, get <> "expect: 100-continue\r\ncontent-length: 2\r\n\r\n")
+  assert receive_reply(socket) == #(100, [], "")
   send(socket, "hi")
   assert receive_reply(socket).2 == "hi"
   assert rest(socket) == ""
 }
 
-/// The size of this body is 0, written in another way.
+/// The size of this body is 0, written in another way. cowboy would wait for more of
+/// it without an end, so the connection closes.
 pub fn a_length_of_00_is_an_empty_body_test() -> Nil {
   use port, _root, _starts <- with_listener(handle: echo_body(_, within_ms: 100))
-  assert exchange(port, get <> "content-length: 00\r\n\r\n").0 == 200
+  let empty = [#("connection", "close"), #("content-length", "0")]
+  let head = "GET / HTTP/1.1\r\nhost: localhost\r\ncontent-length: 00\r\n\r\n"
+  assert exchange(port, head) == #(200, empty, "")
 }
 
 /// Answers with the body, or with the fault.
@@ -275,7 +279,7 @@ pub fn a_broken_end_after_the_body_gets_no_answer_test() -> Nil {
   assert rest(socket) == ""
 }
 
-/// The rest of a request has a second after its answer.
+/// No answer leaves a connection open on which a trailer may still come.
 pub fn a_trailer_that_never_ends_closes_the_connection_test() -> Nil {
   use port, _root, _starts <- with_listener(handle: echo_body(
     _,
@@ -283,7 +287,10 @@ pub fn a_trailer_that_never_ends_closes_the_connection_test() -> Nil {
   ))
   let socket = connect(port)
   send(socket, chunked_get <> "2\r\nhi\r\n0\r\nx: 1\r\n")
-  assert receive_reply(socket).2 == "hi"
+  let reply = receive_reply(socket)
+  assert reply.2 == "hi"
+  assert list.key_find(reply.1, "connection") == Ok("close")
+  send(socket, "y")
   assert rest(socket) == ""
 }
 
@@ -342,6 +349,18 @@ pub fn clients_that_reset_at_once_do_not_end_the_listener_test() -> Nil {
   assert process.receive(starts, within: 0) == Error(Nil)
 }
 
+/// A client that keeps its connection open must not hold up a stop.
+pub fn an_idle_connection_does_not_hold_up_a_stop_test() -> Nil {
+  use port, root, _starts <- with_listener(handle: echo_request)
+  let socket = connect(port)
+  send(socket, "GET / HTTP/1.1\r\nhost: localhost\r\n\r\n")
+  assert receive_reply(socket).0 == 200
+  let assert [listener] = children(root)
+  let started_at = monotonic_time(Millisecond)
+  stop(listener)
+  assert monotonic_time(Millisecond) - started_at < 1000
+}
+
 pub fn an_address_that_is_none_is_reported_test() -> Nil {
   let starts = process.new_subject()
   // The supervisor that fails is linked to this process.
@@ -370,6 +389,13 @@ type Socket
 /// Status, headers and body.
 type Reply =
   #(Int, List(#(String, String)), String)
+
+type TimeUnit {
+  Millisecond
+}
+
+@external(erlang, "erlang", "monotonic_time")
+fn monotonic_time(unit: TimeUnit) -> Int
 
 @external(erlang, "gen_server", "stop")
 fn stop(supervisor: Pid) -> Nil

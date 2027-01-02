@@ -262,6 +262,8 @@ fn to_answer(answer answer: board.Answer, command command: Command) -> Answer {
       refuse(wire.RecordNotHeld(name:))
     board.Refused(board.MarkConflict(name:)), _ ->
       refuse(wire.MarkConflict(name:))
+    // `Failed` never comes here. `run` takes the failed lease-id source, and
+    // `board_process` ends the board at any other defect.
     board.Refused(board.RankOutOfRange(..)), _
     | board.Refused(board.InvalidRecordName(..)), _
     | board.Refused(board.EqualRank(..)), _
