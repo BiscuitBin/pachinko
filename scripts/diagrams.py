@@ -365,7 +365,7 @@ def owner_task():
     b.append(arrow([(128, 118), (216, 118)]))
     b.append(text(162, 98, "HTTP/1.1\nJSON", size=11, muted=True, anchor="middle", middle=True))
     b.append(box(478, 86, 124, 64, "Kameo actor:\nowns the board", fill="info", bold=True))
-    b.append(box(426, 90, 52, 28, "inbox", size=12))
+    b.append(box(426, 86, 52, 36, "limited\ninbox", size=12))
     b.append(arrow([(340, 104), (426, 104)]))
     b.append(text(383, 92, "commands", size=12, anchor="middle"))
     b.append(arrow([(478, 134), (328, 134)], dash=True))
@@ -380,8 +380,8 @@ def owner_task():
         760, 270,
         "One Kameo actor owns the board",
         "Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each "
-        "handler sends a command to the inbox of one Kameo actor, which owns the board, and waits for its "
-        "reply. The sweep timer sends ticks, which go ahead of the commands that wait. The actor applies every "
+        "handler sends a command to the limited inbox of one Kameo actor, which owns the board, and waits for "
+        "its reply. The sweep timer sends ticks, which go ahead of the commands that wait. The actor applies every "
         "command and tick in one order, without a mutex, and keeps the records in memory.",
         b,
     )

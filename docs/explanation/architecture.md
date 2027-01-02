@@ -79,7 +79,7 @@ The rulings below stand for the rebuild
 | --- | --- |
 | Behaviour: leases, refusals and the tick; one pocket; records and marks | [board](../specs/pachinko.allium), [pocket](../../crates/pocket/specs/pocket.allium), [record queue](../../crates/record-queue/specs/record-queue.allium) |
 | One Kameo actor owns the board, with no mutex; handlers send commands to its inbox; ticks go first | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
-| A crashed board restarts visibly, and waiting commands run on the new one; a full inbox makes a command wait briefly, then refuses it | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
+| A crashed board is started again, and commands that wait in its inbox can still apply, on the new board; repeated failures stop the service. When the inbox is full, a command waits briefly for a place and is refused if none opens. The specification and the HTTP API do not say this yet | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | A late action applied before the lapse succeeds; tests cover both orders | [specification](../specs/pachinko.allium), [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Records stay in memory, with no trait for the store until there is a second one; a restart is meant to rebuild the board from a write-ahead log, and starts empty until there is one | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Runtime uses tokio, axum and HTTP/1.1 with JSON; no authentication or TLS; binds loopback by default | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |

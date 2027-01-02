@@ -35,8 +35,8 @@ Request limits bound shape, never capacity; see
 [decision 0033](../decisions/0033-distributed-tracing-context-propagation.md).
 
 Memory is unbounded. A publisher inside every request limit can grow memory without end,
-because the queue never refuses a publish for capacity and never removes a live record to
-make room. The deployment must bound memory.
+because the board has no cap on stored records and never removes a live one to make room.
+The deployment must bound memory.
 
 The service bounds handler run time only. Silent connections, slow request heads and open
 connections stay uncapped, so a proxy or firewall must add connection limits and header
