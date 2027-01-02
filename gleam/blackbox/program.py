@@ -28,6 +28,10 @@ START_S = 20.0
 STOP_S = 20.0
 ANY_PORT = ("--listen", "127.0.0.1:0")
 
+# A job that a shell runs in the background starts with SIGINT ignored. Every program
+# started here would inherit that, and a shell cannot trap a signal it inherits ignored.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+
 
 def command(variable: str) -> list[str]:
     """The words of a start command. A missing one fails the tests that need it: a test
