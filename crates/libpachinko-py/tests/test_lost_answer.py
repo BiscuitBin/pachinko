@@ -138,22 +138,21 @@ def test_a_publish_can_be_made_again_two_numbers_later(start: Callable[[], lp.Po
     assert refused == {False, True}
 
 
-def nested(call: Callable[[], object], depth: int) -> None:
-    if depth == 0:
-        call()
-    else:
-        nested(call, depth - 1)
-
-
-def test_a_refusal_that_runs_out_of_stack_is_an_ordinary_exception() -> None:
+@pytest.mark.parametrize(
+    "refused",
+    [
+        lambda pocket: pocket.ack("a"),
+        lambda pocket: publish(pocket, 2**63),
+        lambda pocket: pocket.publish("a", rank=1, next_number=3, payload="equal"),
+    ],
+)
+def test_a_refusal_whose_exception_cannot_be_made_is_an_ordinary_exception(
+    refused: Callable[[lp.Pocket[str]], object], monkeypatch: pytest.MonkeyPatch
+) -> None:
     pocket = queued()
-    raised: set[type[Exception]] = set()
-    for depth in count():
-        try:
-            nested(lambda: pocket.ack("a"), depth)
-        except (lp.NotHeld, RecursionError) as error:
-            raised.add(type(error))
-            if isinstance(error, RecursionError):
-                break
-    assert raised == {lp.NotHeld, RecursionError}
-    assert pocket.is_queued
+    before = shown(pocket)
+    # Python then fails to import the module that has the exceptions.
+    monkeypatch.setitem(sys.modules, "libpachinko._exceptions", None)
+    with pytest.raises(ModuleNotFoundError):
+        refused(pocket)
+    assert shown(pocket) == before

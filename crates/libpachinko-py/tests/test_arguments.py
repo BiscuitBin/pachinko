@@ -1,6 +1,7 @@
 """What a call makes of its arguments before it reaches the pocket."""
 
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any, Never
 
 import libpachinko as lp
@@ -56,6 +57,7 @@ def create(**changes: Any) -> lp.PocketCreated[Any]:
         lambda p: create(key=BROKEN, record_key=BROKEN, rank=TOO_BIG, next_number=1.0),
         lambda p: create(key=BROKEN, record_key=BROKEN, rank=TOO_BIG, next_number=Index()),
         lambda p: create(key=BROKEN, rank_memory="every_key"),
+        lambda p: create(key=BROKEN, rank_memory=SimpleNamespace(value="every_key")),
         lambda p: p.publish(1, rank=TOO_BIG, next_number=TOO_BIG, payload="v"),
         lambda p: p.publish(BROKEN, rank=Index(), next_number=TOO_BIG, payload="v"),
         lambda p: p.publish(BROKEN, rank=TOO_BIG, next_number=Index(), payload="v"),
@@ -65,6 +67,7 @@ def create(**changes: Any) -> lp.PocketCreated[Any]:
         lambda p: p.nack(None),
         lambda p: p.end_hold("keep"),
         lambda p: p.end_hold(lp.PocketFate.PARKED),
+        lambda p: p.end_hold(SimpleNamespace(value="keep")),
         lambda p: p.end_hold(lp.Place.MOVE, position=Index()),
         lambda p: p.end_hold(lp.Place.KEEP, position="1"),
         # The position has to come with MOVE, and only with it.
@@ -93,6 +96,7 @@ def test_a_wrong_type_is_refused_before_anything_else(
     [
         ({"key": BROKEN, "record_key": BROKEN, "rank": TOO_BIG}, UnicodeEncodeError),
         ({"record_key": BROKEN, "rank": TOO_BIG, "next_number": TOO_BIG}, UnicodeEncodeError),
+        ({"record_key": BROKEN, "next_number": TOO_BIG}, UnicodeEncodeError),
         ({"rank": TOO_BIG, "next_number": TOO_BIG}, lp.RankOutOfRange),
         ({"rank": -TOO_BIG - 1}, lp.RankOutOfRange),
         ({"next_number": TOO_BIG}, lp.NumberOutOfRange),

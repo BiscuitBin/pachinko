@@ -163,8 +163,7 @@ impl NativePocket {
         record_key.is_ok_and(|record_key| self.pocket.contains_key(record_key))
     }
 
-    // Python is not attached while this runs, so it must not clone an object. There is no
-    // `__clear__`, because only the Python half refers to this object, and the collector clears that.
+    // Python is not attached while this runs, so it must not clone an object.
     #[expect(
         clippy::same_name_method,
         reason = "`#[pymethods]` puts a trait method of this name beside it"
@@ -172,6 +171,15 @@ impl NativePocket {
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
         let mut objects = self.pocket.payloads().chain(self.pocket.notes());
         objects.try_for_each(|object| visit.call(&object.0))
+    }
+
+    /// Lets go of every payload and note, and leaves a pocket that holds only `None`.
+    fn __clear__(&mut self, py: Python<'_>) {
+        let record = NewRecord::new(String::new(), 0, Object(py.None()));
+        // A create with these numbers is never refused.
+        if let Ok(created) = Pocket::create(String::new(), 0, record, None) {
+            self.pocket = created.pocket;
+        }
     }
 }
 

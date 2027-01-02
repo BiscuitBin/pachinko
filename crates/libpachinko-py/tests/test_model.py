@@ -388,6 +388,7 @@ def test_every_rule_fires() -> None:
     fired = run(
         [
             Publish("\ud800", MAX + 1, "too_big"),
+            Publish("\ud800", 1, "too_big"),
             Publish("a", MAX + 1, "too_big"),
             Publish("a", 1, "too_big"),
             Publish("a", 1, "too_small"),

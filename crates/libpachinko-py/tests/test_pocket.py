@@ -4,7 +4,7 @@ import copy
 import inspect
 import pickle
 from collections.abc import Callable
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, fields
 from typing import Any
 
 import libpachinko as lp
@@ -139,6 +139,15 @@ def test_the_package_has_the_names_of_the_specification() -> None:
     }
     for enum, names in enums.items():
         assert [member.name for member in enum] == names
+    answers: dict[type[Any], str] = {
+        lp.PocketCreated: "pocket used",
+        lp.PocketPublished: "outcome shed revived used",
+        lp.HoldEnded: "fate shed",
+        lp.Shed: "key rank payload reason note",
+        lp.HeldView: "key rank payload mark",
+    }
+    for answer, names in answers.items():
+        assert [field.name for field in fields(answer)] == names.split()
     required, keyword = inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY
     signatures: dict[Callable[..., object], tuple[list[str], list[str], dict[str, None]]] = {
         lp.Pocket.create: (
