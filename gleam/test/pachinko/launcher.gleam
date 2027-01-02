@@ -19,7 +19,8 @@ pub fn main() -> Nil {
   let host =
     Host(
       system: effects.system(),
-      on_stop_signal: on_sigterm,
+      // The tests kill it, and test a stop on the program itself.
+      on_stop_signal: fn(_stop) { Nil },
       on_listening: fn(level, address) {
         log.open(level)
         io.println("listening on " <> address)
@@ -38,9 +39,6 @@ pub fn main() -> Nil {
 
 @external(erlang, "pachinko_launcher_ffi", "obey_standard_input")
 fn obey_standard_input(main: Pid) -> Nil
-
-@external(erlang, "pachinko_serve_ffi", "on_sigterm")
-fn on_sigterm(run: fn() -> Nil) -> Nil
 
 @external(erlang, "pachinko_serve_ffi", "end_program")
 fn end_program(status: Int) -> Nil

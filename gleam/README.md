@@ -117,7 +117,7 @@ and invariant.
 | Noticing that a client has gone after it sent another request on the same connection. Its waiting pull may then still take a lease, which ends after `--lease-ttl-ms` | A known limit of `cowboy`. A client that only leaves is noticed (O17) |
 | A client that closes only its sending half and still waits for the answer | It counts as gone, and its waiting pull is left out |
 | A log without a reader. When standard error is closed, the service goes on, and logs nothing more | O70 |
-| The exit status when nobody reads the output at the end | After 5 seconds the service gives up writing, and ends with 255 and not with 0 or 1 |
+| The exit status when nobody reads the output at the end | After 5 seconds the service gives up writing, and ends with 255 and not with 0 or 1 (O73) |
 | Any system but macOS | The started program was tried on macOS only. Its CI run on Linux is still open: CI on Linux has run only for the parts up to the HTTP routes (GS06) |
 | The three open questions at the end of the specification | For the maintainer |
 
@@ -137,7 +137,7 @@ before it says that it is ready.
 ## Who decided what the documents leave open
 
 Not the maintainer, but an **Oracle**: a model that built nothing and ruled on each
-question, O1 to O72. [Its rulings](../.scratch/gleam-service/ORACLE.md) give the reason for
+question, O1 to O73. [Its rulings](../.scratch/gleam-service/ORACLE.md) give the reason for
 each and what speaks against it. The maintainer can overturn every one. Those that a user is
 most likely to notice:
 
@@ -153,3 +153,4 @@ most likely to notice:
 | O51 | Which broken requests get no JSON error |
 | O70 | When nobody reads the log any more, the service goes on without it |
 | O71 | The service waits when its output is full and nobody reads it |
+| O73 | At the end it waits 5 seconds for that reader, and then ends with the status 255 |
