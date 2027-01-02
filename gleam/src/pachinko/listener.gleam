@@ -39,10 +39,23 @@ pub type ListenError {
   ListenError(cause: String)
 }
 
+/// A listener that runs, and the port that it took.
+pub type Listening {
+  Listening(port: Int, name: Reference)
+}
+
+/// From the first to the second, a request is in progress: it is handled, or its
+/// reply is being sent. A connection that is killed in between sends no second one.
+pub type Activity {
+  RequestBegan(connection: Pid)
+  RequestEnded(connection: Pid)
+}
+
 /// The listener as a child for a supervisor. `host` is an IP address, and port 0
-/// takes a free port. Each time that the listener starts, `on_start` receives the
-/// port that it took, or the error, of which the supervisor itself keeps only that
-/// a child failed.
+/// takes a free port. Each time that the listener starts, `on_start` receives it,
+/// or the error, of which the supervisor itself keeps only that a child failed.
+///
+/// `on_activity` runs in the process of the connection.
 ///
 /// `handle` runs in a process of its own for each request. That process is killed
 /// when the client closes the connection. If it crashes, the client gets a 503
@@ -50,15 +63,16 @@ pub type ListenError {
 pub fn supervised(
   host host: String,
   port port: Int,
-  on_start on_start: fn(Result(Int, ListenError)) -> Nil,
+  on_start on_start: fn(Result(Listening, ListenError)) -> Nil,
+  on_activity on_activity: fn(Activity) -> Nil,
   handle handle: fn(Request) -> Answer,
 ) -> ChildSpecification(Nil) {
   use <- supervision.supervisor
   // A new name for each start, because ranch clears up after an old one late.
   let name = reference.new()
-  case start_link(name:, host:, port:, handle:, log_crash:) {
+  case start_link(name:, host:, port:, handle:, log_crash:, on_activity:) {
     Ok(pid) -> {
-      on_start(Ok(listener_port(name)))
+      on_start(Ok(Listening(port: listener_port(name), name:)))
       Ok(actor.Started(pid:, data: Nil))
     }
     Error(error) -> {
@@ -66,6 +80,21 @@ pub fn supervised(
       Error(actor.InitFailed(error.cause))
     }
   }
+}
+
+/// Refuses new connections from now on. Those that are open go on.
+pub fn refuse_connections(listening: Listening) -> Nil {
+  suspend(listening.name)
+}
+
+/// Ends the listener, which is a child of this supervisor, for good. Idle
+/// connections close. A request in progress has half a second left, so wait for
+/// those or end their connections before.
+pub fn close(
+  listening listening: Listening,
+  supervisor supervisor: Pid,
+) -> Nil {
+  terminate(name: listening.name, supervisor:)
 }
 
 /// `cause` names the failure and holds no value of the request (ruling O40).
@@ -95,10 +124,17 @@ fn start_link(
   port port: Int,
   handle handle: fn(Request) -> Answer,
   log_crash log_crash: fn(String) -> Nil,
+  on_activity on_activity: fn(Activity) -> Nil,
 ) -> Result(Pid, ListenError)
 
 @external(erlang, "pachinko_listener_ffi", "port")
 fn listener_port(name: Reference) -> Int
+
+@external(erlang, "pachinko_listener_ffi", "suspend")
+fn suspend(name: Reference) -> Nil
+
+@external(erlang, "pachinko_listener_ffi", "terminate")
+fn terminate(name name: Reference, supervisor supervisor: Pid) -> Nil
 
 @external(erlang, "pachinko_owner_ffi", "log_error")
 fn log_error(message: String) -> Nil

@@ -1,5 +1,8 @@
-%% Changes the replies that cowboy makes up by itself, as Oracle ruling O51 says.
-%% Such a reply has an empty body, and none of ours with the same status has.
+%% Stands between cowboy and each request. It tells when a request begins and when
+%% its reply has been sent.
+%%
+%% It also changes the replies that cowboy makes up by itself, as Oracle ruling O51
+%% says. Such a reply has an empty body, and none of ours with the same status has.
 %%
 %% Nothing is logged here. Each failure behind such a reply is logged where it is
 %% found: by pachinko_listener_ffi or by cowboy.
@@ -9,17 +12,28 @@
 -behaviour(cowboy_stream).
 -export([init/3, data/4, info/3, terminate/3, early_error/5]).
 
-init(Stream, Request, Options) -> change(cowboy_stream:init(Stream, Request, Options)).
-data(Stream, IsLast, Data, Next) -> change(cowboy_stream:data(Stream, IsLast, Data, Next)).
-info(Stream, Message, Next) -> change(cowboy_stream:info(Stream, Message, Next)).
-terminate(Stream, Reason, Next) -> cowboy_stream:terminate(Stream, Reason, Next).
+%% All of this runs in the process of the connection.
+init(Stream, Request, #{env := #{on_activity := OnActivity}} = Options) ->
+    OnActivity({request_began, self()}),
+    change(OnActivity, cowboy_stream:init(Stream, Request, Options)).
+
+data(Stream, IsLast, Data, {OnActivity, Next}) ->
+    change(OnActivity, cowboy_stream:data(Stream, IsLast, Data, Next)).
+
+info(Stream, Message, {OnActivity, Next}) ->
+    change(OnActivity, cowboy_stream:info(Stream, Message, Next)).
+
+terminate(Stream, Reason, {OnActivity, Next}) ->
+    OnActivity({request_ended, self()}),
+    cowboy_stream:terminate(Stream, Reason, Next).
 
 %% A request that cowboy cannot parse never reaches our code, and the body of its
 %% reply stays empty.
 early_error(Stream, Reason, Request, Reply, Options) ->
     hide_server(hide_failure(cowboy_stream:early_error(Stream, Reason, Request, Reply, Options))).
 
-change({Commands, Next}) -> {[change_command(Command) || Command <- Commands], Next}.
+change(OnActivity, {Commands, Next}) ->
+    {[change_command(Command) || Command <- Commands], {OnActivity, Next}}.
 
 %% cowboy could not decode the chunked body of a request that is running.
 change_command({response, 400, _, <<>>}) ->

@@ -4,13 +4,14 @@
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
 -behaviour(cowboy_middleware).
--export([start_link/5, port/1, execute/2, has_body/1, read_body/3]).
+-export([start_link/6, port/1, suspend/1, terminate/2, execute/2, has_body/1, read_body/3]).
 
 %% Starts the listener as a child of the calling supervisor. Started with
 %% cowboy:start_clear it would be a child of ranch, and outlive our supervisor.
-start_link(Name, Host, Port, Handle, LogCrash) ->
+start_link(Name, Host, Port, Handle, LogCrash, OnActivity) ->
+    Environment = #{handle => Handle, log_crash => LogCrash, on_activity => OnActivity},
     case inet:parse_strict_address(binary_to_list(Host)) of
-        {ok, Address} -> listen(Name, Address, Port, #{handle => Handle, log_crash => LogCrash});
+        {ok, Address} -> listen(Name, Address, Port, Environment);
         {error, Reason} -> {error, {listen_error, cause(Reason)}}
     end.
 
@@ -20,7 +21,10 @@ listen(Name, Address, Port, Environment) ->
         connection_type => supervisor,
         %% Connection supervisors stop one after another. With one of them, and a
         %% short linger for each connection, a shutdown keeps to its time.
-        num_conns_sups => 1
+        num_conns_sups => 1,
+        %% What a connection has to close when the listener ends. An idle one needs
+        %% the linger_timeout below.
+        shutdown => 500
     },
     Protocol = #{
         connection_type => supervisor,
@@ -49,6 +53,25 @@ cause(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
 cause(Error) -> iolist_to_binary(io_lib:format("~0p", [Error])).
 
 port(Name) -> ranch:get_port(Name).
+
+%% A listener that is just failing or starting again takes no connection either.
+suspend(Name) ->
+    try
+        ok = ranch:suspend_listener(Name)
+    catch
+        _:_ -> ok
+    end,
+    nil.
+
+terminate(Name, Supervisor) ->
+    try
+        Pid = ranch_server:get_listener_sup(Name),
+        {Id, Pid, _, _} = lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)),
+        ok = supervisor:terminate_child(Supervisor, Id)
+    catch
+        _:_ -> ok
+    end,
+    nil.
 
 %% cowboy calls this in a process of its own for each request, and ends that
 %% process when the client goes away.
