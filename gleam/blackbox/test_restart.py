@@ -106,18 +106,19 @@ class Restarts(LaunchedCase):
         self.assert_outcome(self.api.put("p", "k", 1), "created")
 
     def test_callers_across_a_crash(self) -> None:
-        """One whose command was sent to the board, and some that still wait (O5, O28)."""
+        """One whose command was sent to the board, and some that still wait (O5, O28).
+
+        Without `hold`: that keeps the supervisor from ending the gate as well, which is
+        what answers the callers."""
         self.service.tell("suspend")
         sent = self.put_later("p", "sent", 1)
         waiting = [self.put_later("p", f"waits-{number}", 1) for number in range(3)]
-        self.service.tell("hold")
         self.service.tell("crash")
         message = self.assert_refused(sent.result(10), 503, "not_ready")
         self.assertEqual(message, UNKNOWN_OUTCOME)
         for reply in waiting:
             message = self.assert_refused(reply.result(10), 503, "not_ready")
             self.assertEqual(message, "restarting")
-        self.service.tell("go")
         self.assertTrue(poll(lambda: self.readiness() == "ready", 10))
         # None of them reached the new board.
         self.assert_outcome(self.api.pull("c"), "no_pocket")

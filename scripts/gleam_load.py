@@ -8,7 +8,7 @@ What counts: a publish that stored its version, and a record that was pulled, ac
 whose lease was then released. Any other answer fails the run, and so does a phase in
 which nothing was done. A failed run prints no figures.
 
-    PACHINKO='<start command>' python -B scripts/gleam_load.py
+`just gleam-load` builds the service first and then runs this.
 """
 
 import os

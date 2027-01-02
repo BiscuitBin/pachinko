@@ -5,24 +5,23 @@ started, never by port or by name.
 """
 
 import contextlib
-import os
 import re
-import shlex
 import signal
 import socket
 import subprocess
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import IO
 
 import wire
 from wire import Address
 
-# The two commands, each in one place. A command must replace itself with the program
-# (`exec`), because signals go to the process that this module starts.
-PROGRAM = "PACHINKO"  # `pachinko`, without `serve`
-LAUNCHER = "PACHINKO_LAUNCHER"  # the test launcher; see launcher.py
+# `pachinko`, without `serve`. A signal to this script reaches the service, and the service
+# ends with the script.
+ROOT = Path(__file__).resolve().parents[2]
+PROGRAM = [str(ROOT / "scripts" / "run_gleam_serve.sh")]
 
 START_S = 20.0
 STOP_S = 20.0
@@ -31,15 +30,6 @@ ANY_PORT = ("--listen", "127.0.0.1:0")
 # A job that a shell runs in the background starts with SIGINT ignored. Every program
 # started here would inherit that, and a shell cannot trap a signal it inherits ignored.
 signal.signal(signal.SIGINT, signal.default_int_handler)
-
-
-def command(variable: str) -> list[str]:
-    """The words of a start command. A missing one fails the tests that need it: a test
-    that is skipped silently would pass for one that ran."""
-    words = shlex.split(os.environ.get(variable, ""))
-    if not words:
-        raise RuntimeError(f"set {variable} to the start command")
-    return words
 
 
 class Output:
@@ -186,7 +176,7 @@ class Service:
         if accepts(self.address):
             raise AssertionError(
                 f"{self.address} still accepts connections after the program ended: "
-                "the start command must replace itself with the program"
+                "the start script left the service behind"
             )
 
     def discard(self) -> None:
@@ -197,7 +187,7 @@ class Service:
 
 def serve(*flags: str) -> Service:
     """Start `pachinko serve` on a free port and wait until it is ready."""
-    return Service(Program([*command(PROGRAM), "serve", *ANY_PORT, *flags]))
+    return Service(Program([*PROGRAM, "serve", *ANY_PORT, *flags]))
 
 
 def parse_address(text: str) -> Address:

@@ -10,7 +10,7 @@ from typing import override
 import wire
 from api import Api, row
 from case import Checks, FreshCase
-from program import ANY_PORT, PROGRAM, Program, command, poll, serve
+from program import ANY_PORT, PROGRAM, Program, poll, serve
 
 AT_ONCE = 4  # programs started side by side
 TOO_BIG = str(2**63)
@@ -46,7 +46,7 @@ class Ended:
 
 def run(*arguments: str) -> Ended:
     """Run `pachinko` with arguments that must not start the service."""
-    program = Program([*command(PROGRAM), *arguments])
+    program = Program([*PROGRAM, *arguments])
     address = program.address()
     if address is not None:
         program.kill()

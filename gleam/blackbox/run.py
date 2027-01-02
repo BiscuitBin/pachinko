@@ -7,7 +7,7 @@ too long has failed.
     python -B gleam/blackbox/run.py                 every group
     python -B gleam/blackbox/run.py Routes Order    these groups
 
-`program.py` names the two start commands that the environment must give.
+`just gleam-blackbox` builds the program and the test launcher first.
 """
 
 import os
