@@ -182,6 +182,10 @@ pub fn refuse_create_pocket_number_out_of_range_test() -> Nil {
   let assert Ok(#(pocket, CreateAnswer(used: 2))) =
     create_at(number: last - 1, rank: 1)
   assert pocket.position(pocket) == Some(last - 1)
+  // The record took the last number: it stands behind "b" at the one before,
+  // and beside "b" at its own, where the key decides.
+  assert pocket |> publish("b", 1, last - 1) |> waiting == ["b1", "v"]
+  assert pocket |> publish("b", 1, last) |> waiting == ["v", "b1"]
 }
 
 pub fn create_refuses_a_rank_and_then_a_number_beyond_64_bits_test() -> Nil {
@@ -535,9 +539,24 @@ pub fn take_ordered_breaks_ties_by_code_point_test() -> Nil {
     |> publish("y", 1, lowest)
   assert waiting(pocket)
     == ["y1", "z1", "a5", "B1", "aa1", "b1", "é1", "\u{ffff}1", "😀1"]
+  assert pocket |> pull(9) |> shed_when_nacked
+    == ["y1", "z1", "a5", "B1", "aa1", "b1", "é1", "\u{ffff}1", "😀1"]
 }
 
-/// A record that is pulled later can stand ahead of one that is held already.
+/// Nacks every held record, and gives the payloads that the end sheds.
+fn shed_when_nacked(pocket: TestPocket) -> List(String) {
+  let assert Ok(#(_, answer)) =
+    pocket.end_hold(pocket: nack_held(pocket), place: Keep)
+  list.map(answer.shed, fn(version) { version.payload })
+}
+
+fn nack_held(pocket: TestPocket) -> TestPocket {
+  use pocket, record <- list.fold(pocket.held_records(pocket), pocket)
+  pocket |> nack(record.key, None)
+}
+
+/// A record that is pulled later can stand ahead of one that is held already,
+/// and is then shed ahead of it (`EndReportsShedInOrder`).
 pub fn held_records_ordered_by_position_test() -> Nil {
   let pocket =
     queued()
@@ -546,6 +565,7 @@ pub fn held_records_ordered_by_position_test() -> Nil {
     |> publish("c", 1, 3)
     |> pull(2)
   assert held_payloads(pocket) == ["c1", "a5", "b1"]
+  assert shed_when_nacked(pocket) == ["c1", "a5", "b1"]
 }
 
 pub fn held_view_stability_test() -> Nil {
@@ -718,10 +738,11 @@ pub fn end_hold_keeps_place_test() -> Nil {
 }
 
 pub fn end_hold_moves_pocket_test() -> Nil {
+  use position <- list.each([last, 50, -1, lowest])
   let assert Ok(#(pocket, answer)) =
-    pocket.end_hold(pocket: held(), place: Move(last))
+    pocket.end_hold(pocket: held(), place: Move(position))
   assert answer == EndHoldAnswer(fate: Queued, shed: [])
-  assert pocket.position(pocket) == Some(last)
+  assert pocket.position(pocket) == Some(position)
   assert state(pocket) == is_queued
 }
 
@@ -773,10 +794,19 @@ pub fn kept_places_keep_the_order_test() -> Nil {
       rank: 1,
       payload: "a1",
     )
-  let first = held() |> end(Keep)
-  let second = other |> pull(1) |> end(Keep)
-  assert pocket.position(first) == Some(10)
-  assert pocket.position(second) == Some(12)
+  let first = held()
+  let second = other |> pull(1)
+  use holds <- list.each([[first, second], [second, first]])
+  let in_line =
+    holds
+    |> list.map(fn(pocket) {
+      let pocket = pocket |> end(Keep)
+      #(pocket.position(pocket), pocket.key(pocket))
+    })
+    |> list.sort(fn(one, other) {
+      int.compare(option.unwrap(one.0, 0), option.unwrap(other.0, 0))
+    })
+  assert in_line == [#(Some(10), "p"), #(Some(12), "q")]
 }
 
 // --- States and remembered ranks --------------------------------------------
@@ -862,18 +892,19 @@ fn large(held held: Int, records records: Int, keys keys: Int) -> TestPocket {
     use pocket, number <- int.range(0, count, pocket)
     pocket |> publish(name <> int.to_string(number), 1, 20 + number)
   }
-  let ack_all = fn(pocket) {
-    use pocket, record <- list.fold(pocket.held_records(pocket), pocket)
-    pocket |> ack(record.key)
-  }
   queued()
   |> add(keys, "left")
   |> pull(keys + 1)
-  |> ack_all
+  |> ack_held
   |> end(Keep)
   |> add(held, "held")
   |> pull(held)
   |> add(records, "queued")
+}
+
+fn ack_held(pocket: TestPocket) -> TestPocket {
+  use pocket, record <- list.fold(pocket.held_records(pocket), pocket)
+  pocket |> ack(record.key)
 }
 
 /// The calls that touch at most ten records, whatever the pocket has.
@@ -902,18 +933,39 @@ fn costs(pocket: TestPocket) -> List(#(String, Int)) {
 
 /// The calls that touch every held record.
 fn costs_of_hold(pocket: TestPocket) -> List(#(String, Int)) {
+  let mixed = mark_in_six_ways(pocket)
+  let nacked = nack_held(pocket)
   [
-    #("end_hold", cost(fn() { pocket |> end(Keep) })),
+    #("end_hold", cost(fn() { mixed |> end(Keep) })),
+    #("end_hold, all shed", cost(fn() { nacked |> end(Keep) })),
     #("held_records", cost(fn() { pocket.held_records(pocket) })),
   ]
 }
 
-fn assert_below_double(
+/// Spreads the six cases of the end of a hold over the held records.
+fn mark_in_six_ways(pocket: TestPocket) -> TestPocket {
+  let held = pocket.held_records(pocket)
+  use pocket, record, index <- list.index_fold(held, pocket)
+  let marked = case index % 3 {
+    0 -> pocket
+    1 -> pocket |> ack(record.key)
+    _ -> pocket |> nack(record.key, Some(index))
+  }
+  case index % 2 {
+    0 -> marked
+    _ -> marked |> publish(record.key, 2, 100_000 + index)
+  }
+}
+
+/// `times` says how much more work the large pocket asks for. Less than double
+/// that passes.
+fn assert_cost(
   small small: List(#(String, Int)),
   large large: List(#(String, Int)),
+  times times: Int,
 ) -> Nil {
   use #(#(name, before), #(_, after)) <- list.each(list.zip(small, large))
-  assert #(name, after < 2 * before) == #(name, True)
+  assert #(name, after < 2 * times * before) == #(name, True)
 }
 
 /// Forty times as many held records, queued records or remembered keys, and
@@ -926,16 +978,49 @@ pub fn cost_does_not_follow_what_a_call_does_not_touch_test() -> Nil {
   let many_records = large(held: 500, records: 20_000, keys: 500)
   let many_keys = large(held: 500, records: 500, keys: 20_000)
   list.each([many_held, many_records, many_keys], fn(large) {
-    assert_below_double(small: costs(small), large: costs(large))
+    assert_cost(small: costs(small), large: costs(large), times: 1)
   })
   list.each([many_records, many_keys], fn(large) {
-    assert_below_double(
+    assert_cost(
       small: costs_of_hold(small),
       large: costs_of_hold(large),
+      times: 1,
     )
   })
+  // Forty times the held records, each at 1.6 times the logarithm, is about
+  // 64 times the work. Work that grows with the square would be 1,600 times.
+  assert_cost(
+    small: costs_of_hold(small),
+    large: costs_of_hold(many_held),
+    times: 64,
+  )
   let walk = fn(pocket) { cost(fn() { pocket |> pull(last) }) }
   assert walk(many_records) > 20 * walk(small)
+}
+
+pub fn cost_of_a_pull_with_every_record_held_test() -> Nil {
+  let pull_nothing = fn(held) {
+    let pocket = large(held:, records: 0, keys: 0) |> pull(1)
+    [#("pull", cost(fn() { pocket |> pull(10) }))]
+  }
+  assert_cost(small: pull_nothing(500), large: pull_nothing(20_000), times: 1)
+}
+
+/// From idle, and from parked with every record of the pocket left.
+pub fn cost_of_a_revival_test() -> Nil {
+  let revivals = fn(size) {
+    let empty =
+      large(held: 1, records: 0, keys: size) |> pull(1) |> ack_held |> end(Keep)
+    let parked = large(held: size, records: size, keys: size) |> end(Park)
+    assert state(empty) == is_idle
+    assert state(parked) == is_parked
+    [
+      #("idle", cost(fn() { empty |> publish("new", 1, last - 1) })),
+      #("parked", cost(fn() { parked |> publish("new", 1, last - 1) })),
+      #("parked, known", cost(fn() { parked |> publish("held0", 2, 1) })),
+    ]
+  }
+  assert_cost(small: revivals(500), large: revivals(20_000), times: 1)
 }
 
 // --- The check of the invariants --------------------------------------------
@@ -944,6 +1029,8 @@ pub fn cost_does_not_follow_what_a_call_does_not_touch_test() -> Nil {
 const parked_field = 3
 
 const position_field = 4
+
+const slots_field = 5
 
 const queued_field = 6
 
@@ -955,10 +1042,15 @@ const remembered_field = 8
 fn set_field(field: Int, pocket: TestPocket, value: a) -> TestPocket
 
 @external(erlang, "maps", "from_list")
-fn to_map(entries: List(#(String, Int))) -> a
+fn to_map(entries: List(#(String, a))) -> b
 
 @external(erlang, "gb_trees", "from_orddict")
 fn to_line(entries: List(#(#(Int, String), a))) -> b
+
+type Slot {
+  InQueue(position: Int)
+  InHold(position: Int)
+}
 
 type Version {
   Version(rank: Int, payload: String)
@@ -987,6 +1079,16 @@ pub fn broken_invariant_names_what_is_broken_test() -> Nil {
     let line = to_line([#(#(position, key), Version(rank:, payload: ""))])
     set_field(queued_field, queued(), line)
   }
+  let slotted = fn(pocket, slots) {
+    set_field(slots_field, pocket, to_map(slots))
+  }
+  // The record of "a", in the hold under the key "b".
+  let misfiled = {
+    let record =
+      HeldRecord(key: "a", rank: 5, payload: "", mark: Unsettled, note: None)
+    let line = to_line([#(#(11, "b"), Held(record:, deferred: None))])
+    set_field(held_field, held(), line)
+  }
   let remembering = fn(pocket, rank) {
     set_field(remembered_field, pocket, to_map([#("a", rank)]))
   }
@@ -1008,6 +1110,12 @@ pub fn broken_invariant_names_what_is_broken_test() -> Nil {
       set_field(queued_field, held(), to_line([#(#(11, "a"), Version(5, ""))])),
       Some("OneRecordPerKey"),
     ),
+    #(
+      slotted(queued(), [#("a", InQueue(11)), #("b", InQueue(12))]),
+      Some("OneRecordPerKey"),
+    ),
+    #(misfiled, Some("OneRecordPerKey")),
+    #(slotted(misfiled, [#("b", InHold(11))]), Some("OneRecordPerKey")),
     #(queueing("a", 11, last + 1), Some("RecordRankInRange")),
     #(holding(5, Unsettled, None, behind(last + 1)), Some("RecordRankInRange")),
     #(holding(lowest - 1, Unsettled, None, None), Some("HeldRankInRange")),
@@ -1020,6 +1128,7 @@ pub fn broken_invariant_names_what_is_broken_test() -> Nil {
     #(remembering(queued(), 5), Some("RecordAboveRememberedRank")),
     #(remembering(held(), 6), Some("RecordAboveRememberedRank")),
     #(remembering(idle(), last + 1), Some("RememberedRankInRange")),
+    #(remembering(idle(), lowest - 1), Some("RememberedRankInRange")),
   ])
   assert pocket.broken_invariant(pocket) == broken
 }
