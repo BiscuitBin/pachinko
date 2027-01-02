@@ -1,7 +1,7 @@
 ---
 id: T105
 title: "Scaffold libpachinko-py, write its Pocket specification, and extend checks for two Python packages"
-status: todo
+status: done
 depends_on: [T104]
 parallel_with: []
 branch: ticket/t105-libpachinko-py-scaffold-and-spec
@@ -300,8 +300,8 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `65b1023`, unless a line names another commit. The commit after it
-changes only this ticket.
+Quoted outputs are from commit `65b1023`, unless a line names another commit. The commits after
+it change only this ticket.
 
 - **Baseline:** `just check` at `84a8bba`, before any edit: "All checks passed and the worktree is
   unchanged."; "242 passed" in the Python tests.
@@ -453,6 +453,41 @@ Afterwards the pocket is queued at 0 with one record, `b` at rank 2, still at 1.
 reason.
 
 ### Reviews
+
+One checkpoint, as §14 asks, with a second round on the fixes because a high finding was valid. Builder:
+Claude Code, Claude Opus 5.6. Triage: a separate Claude Opus 5.6 session that neither wrote nor reviewed
+the change. Sol and Neon also judged each other's findings and Copilot's.
+
+| Reviewer | Model | Lens |
+| --- | --- | --- |
+| Codex CLI (Sol) | `gpt-6.2-sol`, high | conformance |
+| Antigravity CLI (Neon) | Gemini Neon, high | breakage, with faults planted in a scratch copy |
+| GitHub Copilot CLI | Claude Sonnet 5.5 | its own `/review`, by reading only, in round 1 |
+
+Round 1, at `2134354` (`ai_tmp/review/T105-1/verdicts.md`): ten findings, nine of them distinct. None
+was about a call, a result, an error or the order of the checks.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| C1: `LostAnswer` said that the same publish can be made again | high (Sol), medium (Neon) | Valid, treated as high. Repeated word for word, it can offer a number that is already used. It now asks for a fresh one |
+| C2: `LostAnswer` said that the properties tell whether the call finished | medium | Valid in part, low. They show the state, and no more is promised now |
+| C3: nothing said that a limit above `2**63 - 1` pulls every queued record | high, then medium | Valid in part, low. The ticket says it, but no machine holds so many records. Added |
+| B1: the unit tests passed when the new group left `SPEC_GROUPS` | medium | Valid. A test now compares the groups with the gate calls |
+| B2: any argument made `py-test` forgive an emptied suite | medium | Valid, low: `just check` gives none. Only a filter does so now |
+| B3, and Copilot 3: `py-test` refused a package folder without a final slash, and a filter value with a slash | low | Valid in part. Both fixed. Other pytest options are not parsed |
+| Copilot 1: `ArgumentTypes` and `ContainerInspection` disagreed on `42 in pocket` | medium | Valid, low. The ticket says `False`. The exception is stated now |
+| Copilot 2: the form of the local `Refused` was not stated | medium | Valid in part, low. Stated in the Vocabulary. `core/Refused` would be wrong, because the check is this layer's |
+| Copilot 4: two parts of the recipe share a shell variable | low | Rejected. Nothing fails, and both other reviewers agree |
+
+Round 2, the fixes only, at `b466b03` (`ai_tmp/review/T105-1-2/verdicts.md`): all fixes hold, and nothing
+high is left, so there was no third round. The triage session checked the changes in `65b1023`.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| R2-C1: `LostAnswer` near the last number | medium, then low (Sol) | Valid in part. A refused offer changes nothing. One sentence now says "may not know" |
+| R2-D1, R2-D2: two inexact places in these notes | low | Valid. Corrected |
+| B1a: the new test passed when two files changed together | medium (Neon), low (Sol) | Valid in part, low. The groups must now cover every `specs/` folder |
+| B2a: `-vk` is not seen as a filter | low | Valid. It fails, and never passes wrongly. Stated under "Limits" |
 
 ### Left for later tickets
 
