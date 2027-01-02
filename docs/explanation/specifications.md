@@ -14,14 +14,16 @@ or tests disagree with them
 [`pachinko.allium`](../specs/pachinko.allium) stands alone as the board layer, owns the
 pocket queue, and imports nothing; the
 [Specification layer map](../reference/spec-layer-map.md) matches its needs and promises
-against the lower layers. Each lower module imports the specification below it and does
-not repeat its rules:
+against the lower layers. Each other module imports every specification that a solid
+arrow leads to, and does not repeat its rules:
 
 ```mermaid
 flowchart TD
     B["Board, leases and pocket queue: pachinko.allium"] -. "mapped in spec-layer-map.md" .-> P["One pocket: pocket.allium"]
     P --> R["Records in a pocket: record-queue.allium"]
-    Y["Python interface: record-queue-py.allium"] --> R
+    Y["Python record queue: record-queue-py.allium"] --> R
+    Z["Python pocket: libpachinko-py.allium"] --> P
+    Z --> R
 ```
 
 ```mermaid

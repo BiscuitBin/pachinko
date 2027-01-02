@@ -62,6 +62,9 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
 - **Cross-module `related:` surfaces.** Do not name another module's surface in
   `related:`. The checker says the module does not define it even when it does; state the
   adjacency in the surface's guarantees.
+- **Names in one module.** The checker passes a misspelt enum value, field, contract or
+  contract operation, even when the module declares them all. For `pachinko.allium`,
+  `scripts/check_specs.py` closes part of this gap, as the table below says.
 - **Calls across modules.** The checker passes a `deferred` name that is used but not
   declared. It also passes a misspelt argument in a call to another module, a misspelt value
   of an imported enum, and a misspelt field of an imported entity or of an answer that a
@@ -70,8 +73,26 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
   of a new entity read the state after the rule's own changes. The checker does not notice.
   To use the value from before, take it in a `let` above `ensures`.
 
+[`scripts/check_specs.py`](../../scripts/check_specs.py) also checks the board's
+specification and the [Specification layer map](../reference/spec-layer-map.md). Do not
+trust it further than this:
+
+| It checks that | It does not see |
+| --- | --- |
+| `pachinko.allium` has no `use` and no `deferred` line | A comment that only makes sense with another file open |
+| `demands` and `fulfils` name a contract in that file | Whether the contract is kept |
+| `PocketWork` stands only in `let answer = PocketWork.operation(...)` in a rule, with a declared operation and its number of arguments | Arguments in the wrong order |
+| Each field read from an answer exists, through a `let` and with `?.` too | Any other field. A misspelt `version.note` (a list element) or `lease.consumer` passes, and so does a field behind a `let` with a condition, such as `let shed = if answer.shed != null: answer.shed else: null` |
+| Each `Enum.value` exists | A value written without its enum, such as `status = active` |
+| Inside `ensures`, `next_position` stands only in the clause that assigns it | Any other value that is read too late |
+| Each operation, each `@invariant` and each contract that the pocket demands starts a row of the map | Whether a row is true |
+| Each name that the map cites is declared in the file before it, and by its owner | A name that starts in lower case, such as `nack_note` or `board.next_position` |
+
+Cite a name in the map as `` `pocket.allium`: `Refusal.not_held` ``. The file counts for
+every name after it, up to the next semicolon or the end of the cell. A name with no such
+file before it passes if any of the three files declares it.
+
 Upstream's checker also skips `alias/config.field` and `config.field` inside an entity's
-`invariant` block, where a misspelling passes silently. Our
-[`scripts/check_specs.py`](../../scripts/check_specs.py) script closes that blind spot
-automatically during `just check-specs` by checking every config reference against
+`invariant` block, where a misspelling passes silently. The same script closes that blind
+spot automatically during `just check-specs` by checking every config reference against
 `allium model` ([decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md)).

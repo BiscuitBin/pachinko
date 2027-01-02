@@ -133,7 +133,7 @@ repos:
         entry: pixi run --frozen just check-specs
         language: system
         pass_filenames: false
-        files: ^(docs/specs/|crates/[^/]+/specs/|pyproject\.toml$|pixi\.lock$|scripts/check_specs\.py$)
+        files: ^(docs/specs/|docs/reference/spec-layer-map\.md$|crates/[^/]+/specs/|pyproject\.toml$|pixi\.lock$|scripts/check_specs\.py$)
 
       - id: py-lint
         name: ruff lint and format check

@@ -36,7 +36,7 @@ first error.
 | 15 | `deps-unused` | No crate declares an unused dependency | Remove it |
 | 16 | `check-docs` | Markdown, spelling, local links, the doc contract and SVGs pass | [Documentation contract](documentation-contract.md); for an SVG, `just diagrams` |
 | 17 | `check-agents` | The agent contract, Justfile metadata, recipe links and script unit tests pass | [Agent contract](agent-contract.md) |
-| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/`, `crates/libpachinko-py/specs/`, `crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers and bad config references | Fix the module, waiver, or config reference |
+| 18 | `check-specs` | `alliumpy gate` reports no diagnostic of any severity, no finding and no unreadable file across `docs/specs/` on its own, and `crates/libpachinko-py/specs/`, `crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/`, and `scripts/check_specs.py` rejects stale or malformed waivers, bad config references, and bad names in `pachinko.allium` or the [layer map](spec-layer-map.md) | Fix the module, waiver, config reference, or map |
 | 19 | `snapshots-check` | Every snapshot matches, and a test uses each `.snap` file | Fix the code; if you meant the change, `just snapshots-accept`, then read the diff |
 | 20 | `test-doc-default` | Every doc example passes with default features, without `testing` | Guard the lines with `# #[cfg(feature = "testing")]` |
 | 21 | `py-lint` | Python bindings and tests pass `ruff` lint and format checks | `just fix` |
@@ -83,7 +83,7 @@ cannot see `shellcheck`, so run `shellcheck` by hand on multi-line `run:` blocks
 | Licences, sources and bans | [`deny.toml`](../../deny.toml) |
 | Effects bans and test placement | [decision 0008](../decisions/0008-std-library.md) |
 | Public API checks | [`scripts/check_public_api.py`](../../scripts/check_public_api.py) and [decision 0039](../decisions/0039-rules-live-in-checks.md) |
-| Specification waivers and config references | [`scripts/check_specs.py`](../../scripts/check_specs.py) and [decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md) |
+| Specification waivers, config references, the board's names and the layer map | [`scripts/check_specs.py`](../../scripts/check_specs.py) and [decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md) |
 | Python bindings and gates | `pyproject.toml` in [`crates/record-queue-py`](../../crates/record-queue-py/pyproject.toml) and [`crates/libpachinko-py`](../../crates/libpachinko-py/pyproject.toml), and [decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md) |
 
 A new gate 8 ban needs a list entry and one break in `tests/fixtures/effects-violation/`,

@@ -61,6 +61,103 @@ entity Bucket {
 }
 """
 
+# A small board, the pocket below it, and the map between them.
+BOARD = """\
+-- allium: 3
+
+enum Fate { queued | idle }
+
+value Shed {
+    key: String
+}
+
+value Answer {
+    fate: Fate
+    shed: Shed?
+}
+
+contract PocketWork {
+    publish: (key: String, number: Integer) -> Answer
+    pull: (key: String) -> Answer
+
+    @invariant SameAnswer
+        -- The same call gives the same answer.
+}
+
+contract BoardPromises {
+    @invariant NumbersRise
+        -- Every number comes from next_position.
+}
+
+entity Board {
+    next_position: Integer
+    fate: Fate
+
+    invariant NeverIdle {
+        fate != Fate.idle
+    }
+}
+
+rule PublishRecord {
+    when: Publish(board, key)
+    let offered = board.next_position
+    let answer = PocketWork.publish(key, offered)
+    requires: in_range(board.next_position)
+    requires: answer.fate = Fate.queued
+    ensures: board.next_position = board.next_position + 1
+    ensures: Discarded(key: answer.shed.key, position: offered)
+}
+
+rule PullRecord {
+    when: Pull(board, key)
+    let answer = PocketWork.pull(key)
+    let shed = answer?.shed
+    requires: shed.key = key
+    ensures: Pulled(fate: answer.fate)
+}
+
+surface PocketBoundary {
+    contracts:
+        demands PocketWork
+        fulfils BoardPromises
+}
+"""
+
+POCKET = """\
+-- allium: 3
+
+contract BoardPromises {
+    @invariant NumbersRise
+        -- Every number is above every number used.
+}
+
+rule PublishKeepsPlace {
+    when: Publish(key, number)
+    ensures: Published(key: key)
+}
+
+surface PocketAccess {
+    contracts:
+        demands BoardPromises
+}
+"""
+
+LAYER_MAP = """\
+| Board | Below |
+| --- | --- |
+| `PocketWork.publish` | `pocket.allium`: `PublishKeepsPlace`, `Published`; `record-queue.allium`: `Entry.id` |
+| `PocketWork.pull`, `PocketWork.SameAnswer` | see also `BoardPromises.NumbersRise` |
+| `BoardPromises.NumbersRise` | `PocketBoundary` keeps it |
+"""
+
+
+def write_board(root: Path) -> None:
+    """Write the three specifications and the layer map that `check_board` reads."""
+    write(root, "docs/specs/pachinko.allium", BOARD)
+    write(root, "crates/pocket/specs/pocket.allium", POCKET)
+    write(root, "crates/record-queue/specs/record-queue.allium", VALID_SHARED)
+    write(root, "docs/reference/spec-layer-map.md", LAYER_MAP)
+
 
 class CheckSpecsTests(unittest.TestCase):
     def test_real_docs_specs_passes(self) -> None:
@@ -413,7 +510,8 @@ class CheckSpecsTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            (root / "docs" / "specs").mkdir(parents=True)
+            write_board(root)
+            (root / check_specs.BOARD).unlink()
             bad = subprocess.run(
                 [sys.executable, "-B", str(REPO_ROOT / "scripts" / "check_specs.py")],
                 cwd=root,
@@ -423,12 +521,114 @@ class CheckSpecsTests(unittest.TestCase):
             )
             self.assertEqual(bad.returncode, 1)
             self.assertIn("no .allium specification files found", bad.stderr)
+            self.assertIn("cannot check the board", bad.stderr)
+
+    def test_sound_board_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            write_board(Path(td))
+            self.assertEqual(check_specs.check_board(Path(td)), [])
+
+    def test_board_faults_are_found(self) -> None:
+        board, pocket, layer_map = check_specs.BOARD, check_specs.POCKET, check_specs.LAYER_MAP
+        call = "PocketWork.publish(key, offered)"
+        form = "write `let answer"
+        late = "next_position is new here"
+        cases = [
+            ("use line", board, "enum Fate", 'use "./x.allium" as x\n\nenum Fate', "no 'use' line"),
+            ("deferred line", board, "enum Fate", "deferred A.b\n\nenum Fate", "no 'deferred' line"),
+            ("demands", board, "demands PocketWork", "demands Work", "no contract 'Work'"),
+            ("demands abroad", board, "demands Pocket", "demands x/Pocket", "no contract 'PocketWork'"),
+            ("fulfils", board, "fulfils Board", "fulfils Other", "no contract 'OtherPromises'"),
+            ("no contract", board, "contract PocketWork", "contract Other", "needs operations"),
+            ("no answer", board, "number: Integer) -> Answer", "number: Integer)", "needs operations"),
+            ("operation", board, call, "PocketWork.send(key, offered)", form),
+            ("arguments", board, call, "PocketWork.publish(key)", "publish takes 2 arguments"),
+            ("one argument", board, "pull(key)", "pull(key, key)", "pull takes 1 arguments"),
+            ("call in a guard", board, "answer.fate = Fate", "PocketWork.pull(key).fate = Fate", form),
+            ("call in a branch", board, call, f"if key = null: {call} else: {call}", form),
+            ("call in ensures", board, "answer.shed.key,", "PocketWork.pull(key),", form),
+            ("call in an entity", board, "fate: Fate\n\n", "fate: PocketWork.pull(key)\n\n", form),
+            ("field", board, "answer.fate = Fate", "answer.end = Fate", "Answer has no field 'end'"),
+            ("nested field", board, "answer.shed.key", "answer.shed.name", "Shed has no field 'name'"),
+            ("optional field", board, "answer?.shed", "answer?.shd", "Answer has no field 'shd'"),
+            ("field of an alias", board, "shed.key = key", "shed.name = key", "Shed has no field 'name'"),
+            ("enum value", board, "= Fate.queued", "= Fate.held", "Fate has no value 'held'"),
+            ("enum in an entity", board, "!= Fate.idle", "!= Fate.held", "Fate has no value 'held'"),
+            ("late argument", board, "position: offered", "position: board.next_position", late),
+            (
+                "late alias",
+                board,
+                "ensures: Discarded(",
+                "ensures:\n        let n = board.next_position\n        Discarded(number: n, ",
+                late,
+            ),
+            (
+                "late condition",
+                board,
+                "ensures: Pulled(",
+                "ensures: if board.next_position > 0: Pulled(",
+                late,
+            ),
+            ("parse error", board, "rule PublishRecord {", "rule PublishRecord", "cannot check"),
+            ("row without operation", layer_map, "| `PocketWork.publish` |", "| - |", "PocketWork.publish"),
+            ("invariant without row", board, "@invariant SameAnswer", "@invariant New", "PocketWork.New"),
+            ("demand without row", pocket, "demands BoardP", "demands P", "no row starts with Promises"),
+            ("named elsewhere only", layer_map, "| `BoardPromises", "| - `-` | `BoardPromises", "no row"),
+            ("wrong file", layer_map, "`Entry.id`", "`PocketAccess`", "record-queue.allium does not"),
+            ("unknown file", layer_map, "`pocket.a", "`other.a", "other.allium does not declare"),
+            ("no colon", layer_map, "`pocket.allium`:", "`pocket.allium`", "write a citation as"),
+            ("two spaces", layer_map, "`pocket.allium`:", "`pocket.allium`: ", "write a citation as"),
+            ("word between", layer_map, "`pocket.allium`:", "`pocket.allium`: see", "write a citation as"),
+            ("after and", layer_map, ", `Published`", " and `Entry`", "pocket.allium does not declare"),
+            ("wrong owner", layer_map, "`Entry.id`", "`Entry.window_ttl`", "does not declare Entry.w"),
+            ("three parts", layer_map, "`Entry.id`", "`Entry.id.x`", "does not declare Entry.id.x"),
+            ("comment only", layer_map, "`PocketBoundary`", "`Every`", "no specification declares Every"),
+        ]
+        for label, path, old, new, expected in cases:
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                write_board(root)
+                text = (root / path).read_text(encoding="utf-8")
+                self.assertIn(old, text)
+                write(root, path.as_posix(), text.replace(old, new, 1))
+                errors = check_specs.check_board(root)
+                self.assertTrue(any(expected in err for err in errors), errors)
+
+    def test_board_fault_names_its_line(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_board(root)
+            text = BOARD.replace("-- allium: 3", "-- allium: 3\n-- " + "é" * 99, 1).replace("answer.fate = ", "answer.end = ")
+            write(root, "docs/specs/pachinko.allium", text)
+            line = text[: text.index("answer.end")].count("\n") + 1
+            self.assertEqual(
+                check_specs.check_board(root),
+                [f"docs/specs/pachinko.allium:{line}: Answer has no field 'end'"],
+            )
+
+    def test_parser_diagnostics_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_board(root)
+            write(root, "allium", "#!/bin/sh\necho '{\"module\": {}, \"diagnostics\": [\"odd\"]}'\n")
+            (root / "allium").chmod(0o755)
+            errors = check_specs.check_board(root, str(root / "allium"))
+            self.assertTrue(any("odd" in err for err in errors), errors)
+
+    def test_missing_board_input_fails(self) -> None:
+        paths = (check_specs.BOARD, check_specs.POCKET, check_specs.RECORD_QUEUE, check_specs.LAYER_MAP)
+        for path in paths:
+            with self.subTest(path=path.as_posix()), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                write_board(root)
+                (root / path).unlink()
+                errors = check_specs.check_board(root)
+                self.assertTrue(any(path.name in err for err in errors), errors)
 
     def test_cross_directory_active_waiver_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            write(root, "docs/specs/ok.allium", "-- allium: 3\n")
-            write(root, "crates/pocket/specs/ok.allium", "-- allium: 3\n")
+            write_board(root)
             write(root, "crates/libpachinko-py/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
             write(
@@ -456,8 +656,7 @@ class CheckSpecsTests(unittest.TestCase):
     def test_cross_directory_stale_unresolved_path_waiver_fails(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            write(root, "docs/specs/ok.allium", "-- allium: 3\n")
-            write(root, "crates/pocket/specs/ok.allium", "-- allium: 3\n")
+            write_board(root)
             write(root, "crates/libpachinko-py/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
             write(
