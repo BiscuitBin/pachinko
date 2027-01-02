@@ -125,9 +125,10 @@ and invariant.
 | Authentication, TLS, rate limits, and limits on connections | Belongs in front of the service ([security model](../docs/explanation/security-model.md)) |
 | Noticing that a client has gone after it sent another request on the same connection. Its waiting pull may then still take a lease, which ends after `--lease-ttl-ms` | A known limit of `cowboy`. A client that only leaves is noticed (O17) |
 | A client that closes only its sending half and still waits for the answer | It counts as gone, and its waiting pull is left out |
+| A request line of more than 8,000 bytes, as with a very long consumer id | It can get `414` without a body, which is a limit of `cowboy`. The HTTP API names no limit. The longest record names fit |
 | A log without a reader. When standard error is closed, the service goes on, and logs nothing more | O70 |
 | The exit status when nobody reads the output at the end | After 5 seconds the service gives up writing, and ends with 255 and not with 0 or 1 (O73) |
-| Any system but macOS | The started program was tried on macOS only. Its CI run on Linux is still open: CI on Linux has run only for the parts up to the HTTP routes (GS06) |
+| Any system but macOS and Linux | The tests, those of the started program included, run on both: on macOS by hand, on Linux in CI |
 | The three open questions at the end of the specification | For the maintainer |
 
 Some things are tested only inside the program, because nothing shows them from outside: a
