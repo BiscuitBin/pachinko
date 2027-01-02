@@ -8,13 +8,13 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import pachinko/board.{
   type Answer, type Board, type Command, type Config, type Refusal, type Row,
-  Ack, Batch, BatchPublished, Config, Created, EqualRank, Failed,
-  InvalidRecordName, LeaseIdSourceFailed, LeaseNotActive, LeaseNotYours,
-  LeaseView, MarkConflict, Marked, Nack, NewKey, NoPocketAvailable,
-  NothingClaimed, PocketMissing, PocketRefused, Publish, PublishBatch, Published,
-  Pull, RankOutOfRange, RecordNotHeld, Refused, Release, Released, Renew,
-  Renewed, Row, RowEqualRank, RowPublished, Stale, Superseded, Tick, TickReport,
-  Ticked,
+  Ack, Batch, BatchPublished, Config, ConfigRefused, Created, EqualRank, Failed,
+  InvalidRecordName, LastLeaseIdRefused, LeaseIdSourceFailed, LeaseNotActive,
+  LeaseNotYours, LeaseView, MarkConflict, Marked, Nack, NewKey,
+  NoPocketAvailable, NothingClaimed, PocketMissing, PocketRefused, Publish,
+  PublishBatch, Published, Pull, RankOutOfRange, RecordNotHeld, Refused, Release,
+  Released, Renew, Renewed, Row, RowEqualRank, RowPublished, Stale, Superseded,
+  Tick, TickReport, Ticked,
 }
 import pachinko/board/inspect.{Snapshot}
 import pachinko/board/ordered_index
@@ -36,6 +36,9 @@ const lowest = -9_223_372_036_854_775_808
 const last = 9_223_372_036_854_775_807
 
 const seed = 0x0123456789abcdef
+
+/// A UUID version 7 with every other bit set: ffffffff-ffff-7fff-bfff-ffffffffffff.
+const highest_lease_id = 0xffffffffffff7fffbfffffffffffffff
 
 const standard =
   Config(
@@ -325,8 +328,9 @@ pub fn refuse_start_invalid_config_test() -> Nil {
     ]),
   ])
   assert board.start(config) == Error(broken)
-  assert board.start_with_last_lease_id(config:, last_lease_id: 0)
-    == Error(broken)
+  // The bounds come before the last lease id, which is a bad one here.
+  assert board.start_with_last_lease_id(config:, last_lease_id: 7)
+    == Error(ConfigRefused(broken))
 }
 
 pub fn the_lowest_bounds_start_test() -> Nil {
@@ -344,6 +348,7 @@ pub fn start_above_the_last_lease_id_test() -> Nil {
   let assert Ok(empty) =
     board.start_with_last_lease_id(config: standard, last_lease_id: floor)
   assert board.last_lease_id(empty) == floor
+  assert latest(empty) == None
   let board =
     empty |> publish(1000, [#("p", "a", 1)]) |> after(1000, Pull("one", 2))
   let new = lease_of(board, "one")
@@ -351,6 +356,33 @@ pub fn start_above_the_last_lease_id_test() -> Nil {
   assert board.last_lease_id(board) == lease_id.to_int(new)
   let late = Ack("one", old, RecordName("p", "a"))
   assert_refused(board:, at: 1000, command: late, refusal: LeaseNotActive)
+}
+
+/// Ruling O59: an id that the source never gives is refused at the start.
+pub fn refuse_start_above_an_unknown_lease_id_test() -> Nil {
+  let start = fn(last_lease_id) {
+    board.start_with_last_lease_id(config: standard, last_lease_id:)
+  }
+  list.each(
+    [
+      -1,
+      1,
+      7,
+      // One bit away in the version, one in the variant, and one bit too many.
+      0xffffffffffff6fffbfffffffffffffff,
+      0xffffffffffff7fffffffffffffffffff,
+      0x1ffffffffffff7fffbfffffffffffffff,
+    ],
+    fn(id) {
+      assert start(id) == Error(LastLeaseIdRefused)
+    },
+  )
+  // The highest id is one of the source. Nothing is above it, so the first claim
+  // fails.
+  let assert Ok(empty) = start(highest_lease_id)
+  let board = empty |> publish(1000, [#("p", "a", 1)])
+  let answer = Failed(LeaseIdSourceFailed(lease_id.TimestampOutOfRange))
+  assert_unchanged(board:, at: 1000, command: Pull("one", 1), answer:)
 }
 
 // --- Publishing -------------------------------------------------------------
@@ -682,17 +714,10 @@ pub fn pull_claims_nothing_test() -> Nil {
 
 /// Rulings O29 and O32: this is no refusal, and the pocket stays queued.
 pub fn a_failed_lease_id_source_changes_nothing_test() -> Nil {
-  let failed = fn(board, now_ms, cause) {
-    let answer = Failed(LeaseIdSourceFailed(cause))
-    assert_unchanged(board:, at: now_ms, command: Pull("one", 1), answer:)
-  }
   let board = two_pockets(standard)
-  failed(board, 281_474_976_710_656, lease_id.TimestampOutOfRange)
-  failed(board, -1, lease_id.TimestampOutOfRange)
-  let assert Ok(empty) =
-    board.start_with_last_lease_id(config: standard, last_lease_id: 7)
-  let board = empty |> publish(1000, [#("p", "a", 1)])
-  failed(board, 1000, lease_id.LastIdInvalid)
+  let answer = Failed(LeaseIdSourceFailed(lease_id.TimestampOutOfRange))
+  use now_ms <- list.each([281_474_976_710_656, -1])
+  assert_unchanged(board:, at: now_ms, command: Pull("one", 1), answer:)
 }
 
 pub fn consumer_id_accepted_on_first_use_test() -> Nil {
@@ -1179,7 +1204,7 @@ pub fn a_lease_without_a_lifetime_lapses_at_once_test() -> Nil {
 }
 
 /// The example of docs/explanation/tick-order.md: A is granted before B, and
-/// renewed after it to the same time. A third lease has an earlier time.
+/// renewed after it to the same time. C is granted last and lapses first.
 pub fn tick_applies_in_order_test() -> Nil {
   let board =
     start(standard)
@@ -1192,14 +1217,14 @@ pub fn tick_applies_in_order_test() -> Nil {
   let lease_c = lease_of(board, "C")
   let board =
     board
+    |> after(1010, Renew("C", lease_c))
     |> after(1020, Renew("B", lease_b))
     |> after(1020, Renew("A", lease_a))
-    |> after(1010, Renew("C", lease_c))
   assert board |> answer(1200, Tick)
-    == Ticked(TickReport([lease_a, lease_b, lease_c], 0, 0))
+    == Ticked(TickReport([lease_c, lease_a, lease_b], 0, 0))
   let board = board |> after(1030, Renew("A", lease_a))
   assert board |> answer(1200, Tick)
-    == Ticked(TickReport([lease_b, lease_c, lease_a], 0, 0))
+    == Ticked(TickReport([lease_c, lease_b, lease_a], 0, 0))
 }
 
 pub fn tick_reports_leases_and_counts_test() -> Nil {
@@ -1420,48 +1445,86 @@ fn cost(call: fn() -> a) -> Int {
 type Size {
   Size(
     leases: Int,
+    lapsed: Int,
     pockets: Int,
     records: Int,
+    held: Int,
     discards: Int,
     dead_letters: Int,
   )
 }
 
 /// One lease, one discard and one dead letter are due at 5000, and everything
-/// else later. Consumer "one" holds "a" and "b" of pocket "p", and consumer
-/// "none" has acked the one record of pocket "q". Pocket "front" is the first in
-/// line, and has as many records as "p".
+/// else later. Consumer "one" holds "a" and "b" of pocket "p", "none" has acked
+/// the one record of "q", and "holder" holds many records of "held". Pocket
+/// "front" is the first in line, has as many records as "p", and has lapsed once,
+/// as have the many pockets behind it.
 fn large(size: Size) -> Board {
-  let many = fn(board, count, command) {
-    use board, number <- int.range(0, count, board)
-    board |> after(5000, command(int.to_string(number)))
-  }
-  let nack = fn(name) { RecordName("nacked", name) }
-  let board =
+  let at_1000 =
     start(Config(..standard, max_pull_batch: 1_000_000))
     |> publish(1000, [#("due", "a", 1), #("due", "b", 1), #("due", "b", 0)])
     |> after(1000, Pull("due", 1))
     |> settle(1000, Nack, "due", "a")
     |> release(1000, "due")
     |> after(1000, Pull("due", 1))
-    |> many(size.leases, fn(name) { Publish(row(#("leased" <> name, "a", 1))) })
-    |> many(size.leases, fn(name) { Pull("consumer" <> name, 1) })
-    |> many(size.dead_letters, fn(name) { Publish(row(#("nacked", name, 1))) })
-    |> after(5000, Pull("nacks", size.dead_letters))
-  let id = lease_of(board, "nacks")
-  board
-  |> many(size.dead_letters, fn(name) { Nack("nacks", id, nack(name)) })
+    |> times(size.leases, 1000, fn(name) {
+      Publish(row(#("l" <> name, "a", 1)))
+    })
+    |> times(size.leases, 1000, fn(name) { Pull("consumer" <> name, 1) })
+    |> times(size.dead_letters, 1000, fn(name) {
+      Publish(row(#("nacked", name, 1)))
+    })
+    |> after(1000, Pull("nacks", size.dead_letters))
+    |> times(size.held, 1000, fn(name) { Publish(row(#("held", name, 1))) })
+    |> after(1000, Pull("holder", size.held))
+    |> publish(1000, [#("p", "a", 1), #("p", "b", 1)])
+    |> times(size.records, 1000, fn(name) {
+      Publish(row(#("p", "c" <> name, 1)))
+    })
+    |> after(1000, Pull("one", 2))
+    |> publish(1000, [#("q", "a", 1)])
+    |> after(1000, Pull("none", 1))
+    |> times(size.records, 1000, fn(name) {
+      Publish(row(#("front", "more" <> name, 1)))
+    })
+    |> after(1000, Pull("lapses", 1))
+    |> times(size.lapsed, 1000, fn(name) {
+      Publish(row(#("w" <> name, "a", 1)))
+    })
+    |> times(size.lapsed, 1000, fn(name) { Pull("lapses" <> name, 1) })
+  let renew = fn(board, now_ms) {
+    ["nacks", "holder", "one", "none"]
+    |> list.fold(board, fn(board, consumer) {
+      board |> after(now_ms, Pull(consumer, 0))
+    })
+    |> times(size.leases, now_ms, fn(name) { Pull("consumer" <> name, 0) })
+  }
+  let at_5000 =
+    at_1000
+    |> after(1050, Pull("due", 0))
+    |> renew(1050)
+    |> tick(1100)
+    |> renew(5000)
+    |> settle(5000, Ack, "none", "a")
+  let id = lease_of(at_5000, "nacks")
+  at_5000
+  |> times(size.dead_letters, 5000, fn(name) {
+    Nack("nacks", id, RecordName("nacked", name))
+  })
   |> after(5000, Release("nacks", id))
-  |> publish(5000, [#("p", "a", 1), #("p", "b", 1)])
-  |> many(size.records, fn(name) { Publish(row(#("p", "more" <> name, 1))) })
-  |> after(5000, Pull("one", 2))
-  |> publish(5000, [#("q", "a", 1)])
-  |> after(5000, Pull("none", 1))
-  |> settle(5000, Ack, "none", "a")
-  |> many(size.records, fn(name) { Publish(row(#("front", "more" <> name, 1))) })
   |> publish(5000, [#("stale", "a", 1)])
-  |> many(size.discards, fn(_) { Publish(row(#("stale", "a", 0))) })
-  |> many(size.pockets, fn(name) { Publish(row(#("pocket" <> name, "a", 1))) })
+  |> times(size.discards, 5000, fn(_) { Publish(row(#("stale", "a", 0))) })
+  |> times(size.pockets, 5000, fn(name) { Publish(row(#("x" <> name, "a", 1))) })
+}
+
+fn times(
+  board board: Board,
+  count count: Int,
+  at now_ms: Int,
+  command command: fn(String) -> Command,
+) -> Board {
+  use board, number <- int.range(0, count, board)
+  board |> after(now_ms, command(int.to_string(number)))
 }
 
 /// The calls that touch few entries of each kind, whatever the board has.
@@ -1469,6 +1532,14 @@ fn costs(board: Board) -> List(#(String, Int)) {
   let id = lease_of(board, "one")
   let name = RecordName("p", "a")
   let nacked = board |> settle(5000, Nack, "one", "a")
+  let revive_first = fn(name) {
+    case name {
+      "0" -> row(#("nacked", "new", 1))
+      _ -> row(#(name, "a", 1))
+    }
+  }
+  let many_held = lease_of(board, "holder")
+  let among = RecordName("held", "1")
   let apply = fn(board, command) {
     cost(fn() { board |> apply(5000, command) })
   }
@@ -1496,11 +1567,14 @@ fn costs(board: Board) -> List(#(String, Int)) {
     #("publish stale", board |> apply(Publish(row(#("front", "more1", 0))))),
     #("publish deferred", board |> apply(Publish(row(#("p", "a", 2))))),
     #("publish equal", board |> apply(Publish(row(#("p", "a", 1))))),
-    #("publish revives", board |> apply(Publish(row(#("nacked", "new", 1))))),
+    #("publish revives", board |> apply(many(revive_first))),
     #("pull front", board |> apply(Pull("new", 5))),
     #("pull within", board |> apply(Pull("one", 5))),
     #("ack", board |> apply(Ack("one", id, name))),
     #("nack", board |> apply(Nack("one", id, name))),
+    #("ack one of many", board |> apply(Ack("holder", many_held, among))),
+    #("nack one of many", board |> apply(Nack("holder", many_held, among))),
+    #("renew with many", board |> apply(Renew("holder", many_held))),
     #("renew", board |> apply(Renew("one", id))),
     #("release", nacked |> apply(Release("one", id))),
     #("release idle", board |> apply(Release("none", lease_of(board, "none")))),
@@ -1514,18 +1588,22 @@ fn costs(board: Board) -> List(#(String, Int)) {
 /// that does not touch them. A walk would be forty times the work, and the last
 /// line shows that this would be seen.
 pub fn cost_does_not_follow_what_a_call_does_not_touch_test() -> Nil {
-  let size = Size(250, 250, 250, 250, 250)
+  let size = Size(250, 250, 250, 250, 250, 250, 250)
   let small = large(size)
   let assert Ticked(TickReport(lapsed: [_], discards: 1, dead_letters: 1)) =
     small |> answer(5000, Tick)
+  assert list.length(lapses(small)) == 251
+  let assert [#(_, "front"), ..] = queue(small)
   let many = 10_000
   let many_leases = large(Size(..size, leases: many))
   let costs_of_small = costs(small)
   list.each(
     [
       many_leases,
+      large(Size(..size, lapsed: many)),
       large(Size(..size, pockets: many)),
       large(Size(..size, records: many)),
+      large(Size(..size, held: many)),
       large(Size(..size, discards: many)),
       large(Size(..size, dead_letters: many)),
     ],
