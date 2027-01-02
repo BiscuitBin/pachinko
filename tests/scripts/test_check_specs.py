@@ -548,6 +548,13 @@ class CheckSpecsTests(unittest.TestCase):
             ("call in a branch", board, call, f"if key = null: {call} else: {call}", form),
             ("call in ensures", board, "answer.shed.key,", "PocketWork.pull(key),", form),
             ("call in an entity", board, "fate: Fate\n\n", "fate: PocketWork.pull(key)\n\n", form),
+            (
+                "call in a surface",
+                board,
+                "    contracts:\n",
+                "    let peek = PocketWork.pull(key)\n    contracts:\n",
+                form,
+            ),
             ("field", board, "answer.fate = Fate", "answer.end = Fate", "Answer has no field 'end'"),
             ("nested field", board, "answer.shed.key", "answer.shed.name", "Shed has no field 'name'"),
             ("optional field", board, "answer?.shed", "answer?.shd", "Answer has no field 'shd'"),
@@ -572,7 +579,7 @@ class CheckSpecsTests(unittest.TestCase):
             ("parse error", board, "rule PublishRecord {", "rule PublishRecord", "cannot check"),
             ("row without operation", layer_map, "| `PocketWork.publish` |", "| - |", "PocketWork.publish"),
             ("invariant without row", board, "@invariant SameAnswer", "@invariant New", "PocketWork.New"),
-            ("demand without row", pocket, "demands BoardP", "demands P", "no row starts with Promises"),
+            ("demand without row", pocket, "demands BoardP", "demands P", "no row has Promises in its first"),
             ("named elsewhere only", layer_map, "| `BoardPromises", "| - `-` | `BoardPromises", "no row"),
             ("wrong file", layer_map, "`Entry.id`", "`PocketAccess`", "record-queue.allium does not"),
             ("unknown file", layer_map, "`pocket.a", "`other.a", "other.allium does not declare"),
@@ -623,7 +630,9 @@ class CheckSpecsTests(unittest.TestCase):
                 write_board(root)
                 (root / path).unlink()
                 errors = check_specs.check_board(root)
-                self.assertTrue(any(path.name in err for err in errors), errors)
+                # The board's own path stands before every message, so look after it.
+                reasons = [err.partition(": cannot check ")[2] for err in errors]
+                self.assertTrue(any(path.name in reason for reason in reasons), errors)
 
     def test_cross_directory_active_waiver_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:

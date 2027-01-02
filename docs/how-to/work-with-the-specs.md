@@ -98,7 +98,7 @@ trust it further than this:
 | Each field read from an answer exists, through a `let` and with `?.` too | Any other field. A misspelt `version.note` (a list element) or `lease.consumer` passes, and so does a field behind a `let` with a condition, such as `let shed = if answer.shed != null: answer.shed else: null` |
 | Each `Enum.value` exists | A value written without its enum, such as `status = active` |
 | Inside `ensures`, `next_position` stands only in the clause that assigns it | Any other value that is read too late |
-| Each operation, each `@invariant` and each contract that the pocket demands starts a row of the map | Whether a row is true |
+| Each operation, each `@invariant` and each contract that the pocket demands stands in the first cell of a row of the map | Whether a row is true |
 | Each name that the map cites is declared in the file before it, and by its owner | A name that starts in lower case, such as `nack_note` or `board.next_position` |
 
 Cite a name in the map as `` `pocket.allium`: `Refusal.not_held` ``. The file counts for

@@ -501,8 +501,9 @@ def check_board_module(module: dict[str, Any]) -> Iterator[tuple[int, str]]:
     operations = {n: s["ProjectionMap"] for n, s in signatures.items() if "ProjectionMap" in s}
     if not signatures or signatures.keys() != operations.keys():
         yield 0, "contract PocketWork needs operations, each with a value type as its answer"
+    rules = [d for d in module["declarations"] if d.get("Block", {}).get("kind") == "Rule"]
     allowed = []
-    for let in nodes(module, "Let"):
+    for let in nodes(rules, "Let"):
         call = let["value"].get("Call", {"function": {}})
         function = call["function"].get("MemberAccess")
         owner, name = dotted(function)
@@ -517,9 +518,8 @@ def check_board_module(module: dict[str, Any]) -> Iterator[tuple[int, str]]:
             message = "write `let answer = PocketWork.operation(...)`, with a declared operation"
             yield ident["span"]["start"], message
 
-    for decl in module["declarations"]:
-        if decl.get("Block", {}).get("kind") == "Rule":
-            yield from check_board_rule(decl, operations, blocks(module, "Value"))
+    for rule in rules:
+        yield from check_board_rule(rule, operations, blocks(module, "Value"))
 
 
 def check_layer_map(page: str, specs: dict[str, dict[str, Any]]) -> Iterator[tuple[int, str]]:
@@ -549,7 +549,7 @@ def check_layer_map(page: str, specs: dict[str, dict[str, Any]]) -> Iterator[tup
             if not any(known(name, file) for file in names):
                 yield lineno, f"no specification declares {name}"
     for name in sorted(needed):
-        yield 1, f"no row starts with {name}"
+        yield 1, f"no row has {name} in its first cell"
 
 
 def check_board(root: Path, allium_bin: str | None = None) -> list[str]:
