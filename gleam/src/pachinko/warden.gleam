@@ -70,6 +70,8 @@ type State {
   State(
     phase: Phase,
     has_served: Bool,
+    /// Whether a part has failed, and not all of them run again.
+    is_broken: Bool,
     last_lease_id: Int,
     supervisor: Option(Part(Nil)),
     board: Option(Part(board_process.Inbox)),
@@ -110,6 +112,7 @@ pub fn start(
     State(
       phase: InService,
       has_served: False,
+      is_broken: False,
       last_lease_id: 0,
       supervisor: None,
       board: None,
@@ -249,7 +252,12 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
       )
       |> answer(reply, Nil)
     TickerStarted(pid:, reply:) ->
-      State(..state, ticker: watch(state.ticker, pid, Nil), has_served: True)
+      State(
+        ..state,
+        ticker: watch(state.ticker, pid, Nil),
+        has_served: True,
+        is_broken: False,
+      )
       |> answer(reply, Nil)
     DefectFound(defect:, reply:) -> {
       log_error("the board cannot go on: " <> describe_defect(defect))
@@ -342,40 +350,54 @@ fn note_end(state: State, down: process.Down) -> State {
   }
   let State(supervisor:, board:, gate:, ticker:, ..) = state
   case ended(supervisor), ended(board), ended(gate), ended(ticker) {
-    True, _, _, _ -> State(..state, supervisor: None) |> note_last_restart
-    _, True, _, _ -> {
-      log_failure(state, "the board", down)
-      State(..state, board: None)
-    }
-    _, _, True, _ -> {
-      log_failure(state, "the gate", down)
-      State(..state, gate: None)
-    }
-    _, _, _, True -> {
-      log_failure(state, "the ticker", down)
-      State(..state, ticker: None)
-    }
+    True, _, _, _ -> State(..state, supervisor: None) |> note_last_end(down)
+    _, True, _, _ ->
+      State(..state, board: None) |> note_failure("the board", down)
+    _, _, True, _ ->
+      State(..state, gate: None) |> note_failure("the gate", down)
+    _, _, _, True ->
+      State(..state, ticker: None) |> note_failure("the ticker", down)
     False, False, False, False -> state
   }
 }
 
-/// The supervisor ends when it is asked to, or when it gives up.
-fn note_last_restart(state: State) -> State {
-  case state.phase {
-    Stopped -> state
-    InService | Draining -> {
-      log_error("the board failed too often, and the service stops")
-      state.on_failure(RestartLimitReached)
-      State(..state, phase: Stopped)
+fn note_failure(state: State, name: String, down: process.Down) -> State {
+  case state.phase, failure(down.reason) {
+    InService, Ok(cause) | Draining, Ok(cause) -> {
+      log_error(name <> " failed: " <> cause)
+      State(..state, is_broken: True)
     }
+    Stopped, _ | _, Error(Nil) -> state
   }
 }
 
-fn log_failure(state: State, name: String, down: process.Down) -> Nil {
-  case state.phase, failure(down.reason) {
-    InService, Ok(cause) | Draining, Ok(cause) ->
-      log_error(name <> " failed: " <> cause)
-    Stopped, _ | _, Error(Nil) -> Nil
+/// The supervisor of the board has ended. It gives the same reason when it gives up
+/// and when its own supervisor stops it. What tells them apart is whether a part had
+/// failed. All parts ended before it, so the news of each is here or comes now.
+fn note_last_end(state: State, down: process.Down) -> State {
+  let state =
+    state
+    |> note_failure("the supervisor of the board", down)
+    |> await_end(state.board)
+    |> await_end(state.gate)
+    |> await_end(state.ticker)
+  case state.phase, state.is_broken {
+    InService, True | Draining, True -> {
+      log_error("the board does not start again, and the service stops")
+      state.on_failure(RestartLimitReached)
+    }
+    _, _ -> Nil
+  }
+  State(..state, phase: Stopped)
+}
+
+fn await_end(state: State, part: Option(Part(address))) -> State {
+  case part {
+    Some(part) ->
+      process.new_selector()
+      |> process.select_specific_monitor(part.monitor, note_end(state, _))
+      |> process.selector_receive_forever
+    None -> state
   }
 }
 
