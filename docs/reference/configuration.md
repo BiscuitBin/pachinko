@@ -63,7 +63,7 @@ Config files explain their own keys in comments. Renovate moves most pins; see
 | Tools conda-forge lacks | `tools.txt` (binary) or `tools-source.txt` (may compile) | None |
 | Allium checker | `pyproject.toml` (`alliumpy` pin) | `pixi.lock` |
 | Gleam and Erlang | `pyproject.toml` (exact; checked by `_gleam-env`) | `pixi.lock`; `gleam` in `gleam/gleam.toml` (floor) |
-| Hex packages | `gleam/gleam.toml` (range and reason), then `pixi run --frozen gleam deps download` in `gleam/` | `gleam/manifest.toml`, the exact pin (checked by `gleam-manifest-check`) |
+| Hex packages | `gleam/gleam.toml` (range and reason), then `pixi run --frozen gleam deps download` in `gleam/`, or `gleam deps update NAME` if the range excludes the locked version | `gleam/manifest.toml`, the exact pin (checked by `gleam-manifest-check`) |
 | Crates | `Cargo.toml` (bare `x.y.z` + rationale comment; checked by `dependency-policy`) | `Cargo.lock` |
 | Hooks | `.pre-commit-config.yaml` (`rev`) | `.pre-commit-fix.yaml` (markdownlint), `LYCHEE_VERSION` (checked by `check-pins`) |
 | Actions and base images | 40-hex SHA or digest where used | `# v...` version comment (actions checked by `check-pins`) or tag |
