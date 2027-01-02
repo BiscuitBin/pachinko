@@ -67,7 +67,7 @@ the two relate.
 - [Decision 0016: The release process](decisions/0016-release-process.md)
 - [Decision 0017: Mutation testing and benchmarks](decisions/0017-mutation-bench-and-fuzz.md)
 - [Decision 0018: Dependency updates through Renovate](decisions/0018-renovate.md)
-- [Decision 0019: Service runtime: tokio, one owner task and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
+- [Decision 0019: Service runtime: tokio, a Kameo board actor and HTTP/JSON](decisions/0019-service-runtime-tokio-and-http.md)
 - [Decision 0026: The clock model](decisions/0026-clock-model.md)
 - [Decision 0033: Trace context carried untouched](decisions/0033-distributed-tracing-context-propagation.md)
 - [Decision 0037: A clean slate before the MVP](decisions/0037-clean-slate.md)

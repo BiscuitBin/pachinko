@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" width="760" height="270" role="img" aria-labelledby="title desc">
-<title id="title">One task owns the board</title>
-<desc id="desc">Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each handler sends a command on a bounded channel to one owner task and waits for its reply. The sweep timer sends ticks on a lane of its own, which the owner polls first. The owner applies every command and tick in one order, without a mutex, and keeps the records in memory.</desc>
+<title id="title">One Kameo actor owns the board</title>
+<desc id="desc">Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each handler sends a command to the limited inbox of one Kameo actor, which owns the board, and waits for its reply. The sweep timer sends ticks, which go ahead of the commands that wait. The actor applies every command and tick in one order, without a mutex, and keeps the records in memory.</desc>
 <style>
 svg { --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --box: #f6f8fa; --info: #ddf4ff; --ok: #dafbe1; --warn: #fff8c5; --bad: #ffebe9; --accent: #0969da; }
 @media (prefers-color-scheme: dark) { svg { --bg: #0d1117; --fg: #e6edf3; --muted: #a0a8b1; --line: #3d444d; --box: #151b23; --info: #0c2d6b; --ok: #0f3d1d; --warn: #3b2e00; --bad: #5d0f12; --accent: #4493f8; } }
@@ -32,10 +32,12 @@ text.muted { fill: var(--muted); }
 <polygon points="216,118 208.0,113.5 208.0,122.5" class="head"/>
 <text x="162" y="90.85" font-size="11" text-anchor="middle" dominant-baseline="middle" class="muted"><tspan x="162" dy="0">HTTP/1.1</tspan><tspan x="162" dy="14.3">JSON</tspan></text>
 <rect x="478" y="86" width="124" height="64" rx="6" class="box info"/>
-<text x="540" y="109.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="540" dy="0">owner task:</tspan><tspan x="540" dy="16.9">owns the board</tspan></text>
-<path d="M340 104 L478 104" class="edge"/>
-<polygon points="478,104 470.0,99.5 470.0,108.5" class="head"/>
-<text x="409" y="92" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="409" dy="0">commands (bounded)</tspan></text>
+<text x="540" y="109.55" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600"><tspan x="540" dy="0">Kameo actor:</tspan><tspan x="540" dy="16.9">owns the board</tspan></text>
+<rect x="426" y="86" width="52" height="36" rx="6" class="box plain"/>
+<text x="452" y="96.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="452" dy="0">limited</tspan><tspan x="452" dy="15.6">inbox</tspan></text>
+<path d="M340 104 L426 104" class="edge"/>
+<polygon points="426,104 418.0,99.5 418.0,108.5" class="head"/>
+<text x="383" y="92" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="383" dy="0">commands</tspan></text>
 <path d="M478 134 L328 134" class="edge dash"/>
 <polygon points="328,134 336.0,138.5 336.0,129.5" class="head"/>
 <text x="409" y="146" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="409" dy="0">reply</tspan></text>
@@ -44,7 +46,7 @@ text.muted { fill: var(--muted); }
 <text x="272" y="212" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="272" dy="0">sweep timer</tspan></text>
 <path d="M328 212 L540 212 L540 150" class="edge accent"/>
 <polygon points="540,150 535.5,158.0 544.5,158.0" class="head accent"/>
-<text x="434" y="200" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="434" dy="0">tick: own lane, polled first</tspan></text>
+<text x="434" y="200" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="434" dy="0">tick: goes first</tspan></text>
 <rect x="650" y="92" width="78" height="52" rx="6" class="box plain"/>
 <text x="689" y="110.2" font-size="12" text-anchor="middle" dominant-baseline="middle"><tspan x="689" dy="0">records</tspan><tspan x="689" dy="15.6">in memory</tspan></text>
 <path d="M602 118 L650 118" class="edge"/>

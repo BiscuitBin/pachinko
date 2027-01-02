@@ -81,9 +81,10 @@ The rulings below stand for the rebuild
 | Ruling | Owner |
 | --- | --- |
 | Behaviour: leases, refusals and the tick; one pocket; records and marks | [board](../specs/pachinko.allium), [pocket](../../crates/pocket/specs/pocket.allium), [record queue](../../crates/record-queue/specs/record-queue.allium) |
-| One task owns the board; handlers send commands on a bounded channel with no mutex; the tick uses its own lane, polled first | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
+| One Kameo actor owns the board, with no mutex; handlers send commands to its inbox; ticks go first | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
+| A crashed board is started again, and commands that wait in its inbox can still apply, on the new board; repeated failures stop the service. When the inbox is full, a command waits briefly for a place and is refused if none opens. The specification and the HTTP API do not say this yet | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | A late action applied before the lapse succeeds; tests cover both orders | [specification](../specs/pachinko.allium), [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
-| Records stay in memory, with no trait for the store until there is a second one | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
+| Records stay in memory, with no trait for the store until there is a second one; a restart is meant to rebuild the board from a write-ahead log, and starts empty until there is one | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Runtime uses tokio, axum and HTTP/1.1 with JSON; no authentication or TLS; binds loopback by default | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Request limits bound shape, never capacity | [specification](../specs/pachinko.allium), [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Pocket position rules; O(log N) target at 100,000 pockets | [pocket](../../crates/pocket/specs/pocket.allium), [pocket queue](../specs/pachinko.allium), [decision 0023](../decisions/0023-pocket-order.md) |
