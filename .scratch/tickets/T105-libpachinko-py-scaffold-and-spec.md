@@ -300,13 +300,13 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `0f1f4ae`, unless a line names another commit. The commit after it
+Quoted outputs are from commit `f997957`, unless a line names another commit. The commit after it
 changes only this ticket.
 
 - **Baseline:** `just check` at `84a8bba`, before any edit: "All checks passed and the worktree is
   unchanged."; "242 passed" in the Python tests.
 - **Commits:** `978a3b2` (crate, manifest rules, Python gates), `0cd413d` (specification and its
-  gates), `0f1f4ae` (handbook).
+  gates), `0f1f4ae` (handbook), `f997957` (two argument types named in the specification).
 
 ### Allowed by the maintainer on 2027-01-01, by question dialog
 
@@ -340,6 +340,14 @@ changes only this ticket.
   specification says what the caller can still read, and how to keep the numbers rising. It asks for no
   machinery.
 
+### Limits of `just py-test`
+
+`just check` gives it no arguments, so they do not touch the gate.
+
+- Any argument, and not only a filter, makes it accept that one package selects no test.
+- A package path after an option, as in `--deselect crates/...`, counts as a path to run. Write
+  `--deselect=crates/...`.
+
 ### Verification
 
 | Command | Exit | Result |
@@ -347,7 +355,7 @@ changes only this ticket.
 | `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.47% |
 | `just check-specs`, in it | 0 | 4, 2 and 3 files, each "0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed", and "all waivers and config references verified" |
 | `just test-doc-default`, `just check-agents`, in it | 0 | passed; `AGENTS.md` has 234 words |
-| `just test`, as `coverage` in it | 0 | "61 tests run: 61 passed, 0 skipped" |
+| `just test` | 0 | "61 tests run: 61 passed, 0 skipped" |
 | `just plan-spec libpachinko-py` | 0 | 58 obligations, no diagnostic |
 | `just model-spec libpachinko-py` | 0 | |
 
@@ -360,7 +368,7 @@ changes only this ticket.
 | `./crates/libpachinko-py/tests/test_smoke.py::test_version_is_exported -k exported` | 0 | not run | 1 passed |
 
 **Each widened gate was seen to fail,** in a scratch copy, where the recipe that checks the tools' path
-was emptied:
+was emptied. The copy was of `f997957`:
 
 | Fault | Gate | Seen in |
 | --- | --- | --- |
@@ -375,7 +383,8 @@ was emptied:
 | Forbidden dependency, drifted lint | `tests/scripts/test_check_manifests.py` | both, as unit tests |
 
 `just format` repaired a badly formatted file in each package. Each of the four `ruff` hooks in
-`.pre-commit-fix.yaml` repaired its own package and left the other alone.
+`.pre-commit-fix.yaml` repaired its own package and left the other alone. The `py-lint` and `py-typecheck` hooks run for a Python
+file of either package, and skip a Rust file.
 
 **What the checker does not see** was compared by a scratch script with `pocket.allium` and
 `record-queue.allium`: 5 calls and 1 provided trigger (name, argument names and order), 7 enum values,
