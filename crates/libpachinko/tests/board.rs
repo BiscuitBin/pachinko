@@ -217,6 +217,23 @@ fn one_record_key_in_two_pockets_is_two_records() -> Result<(), ConfigError> {
 }
 
 #[test]
+fn nothing_normalises_a_record_key() -> Result<(), ConfigError> {
+    // Both show as "é": one character of two bytes, or an "e" and an accent.
+    let (composed, decomposed) = ("\u{e9}", "e\u{301}");
+    let mut board = start(FakeClock::new())?;
+    let created = board.publish("p", composed, 1, bytes(""));
+    assert_eq!(created, Ok(PublishOutcome::Created));
+    let new_key = board.publish("p", decomposed, 1, bytes(""));
+    assert_eq!(new_key, Ok(PublishOutcome::NewKey));
+    for key in [composed, decomposed] {
+        assert!(board.publish("p", key, 2, bytes("")).is_ok());
+    }
+    let keys: Vec<_> = board.discards().map(|it| it.key.as_str()).collect();
+    assert_eq!(keys, [composed, decomposed]);
+    Ok(())
+}
+
+#[test]
 fn ranks_are_compared_as_signed_64_bit_integers() -> Result<(), ConfigError> {
     let mut board = start(FakeClock::new())?;
     // The last two are equal as floats.

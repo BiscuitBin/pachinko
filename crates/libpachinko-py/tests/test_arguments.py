@@ -183,9 +183,6 @@ def test_a_payload_and_a_note_come_back_unread() -> None:
     [
         dict(clock=None, max_pull_batch=0),
         dict(clock=SimpleNamespace(_native=lp.FakeClock()._native), max_pull_batch=0),
-        dict(max_consecutive_expiries="1", max_pull_batch=0),
-        dict(max_consecutive_expiries=0, max_pull_batch=1.0),
-        dict(max_consecutive_expiries=0, max_pull_batch=Index()),
         dict(max_pull_batch=0, lease_ttl=Length()),
         dict(max_pull_batch=0, discard_ttl=Length()),
         dict(max_pull_batch=0, dead_letter_ttl=1),
@@ -195,6 +192,14 @@ def test_a_start_refuses_a_wrong_type_before_any_bound(changes: dict[str, Any]) 
     arguments: dict[str, Any] = {"clock": lp.FakeClock()}
     with pytest.raises(TypeError):
         lp.Board.start(**arguments | changes)
+
+
+@pytest.mark.parametrize("limit", ["1", 1.0, Index()])
+@pytest.mark.parametrize("name", ["max_consecutive_expiries", "max_pull_batch"])
+def test_a_start_says_that_a_limit_is_an_int(name: str, limit: Any) -> None:
+    arguments: dict[str, Any] = {"clock": lp.FakeClock(), "lease_ttl": timedelta(days=-1)}
+    with pytest.raises(TypeError, match="a limit must be an int or None"):
+        lp.Board.start(**arguments | {name: limit})
 
 
 @pytest.mark.parametrize(

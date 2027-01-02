@@ -46,9 +46,11 @@ class Board:
             raise TypeError("clock must be a FakeClock")
         limits = max_consecutive_expiries, max_pull_batch
         ttls = lease_ttl, discard_ttl, dead_letter_ttl
+        if not all(isinstance(limit, int | None) for limit in limits):
+            raise TypeError("a limit must be an int or None")
         if not all(isinstance(ttl, timedelta | None) for ttl in ttls):
             raise TypeError("a length of time must be a timedelta or None")
-        # `int` itself compares: it refuses other types, and runs no `<` of a subclass.
+        # `int` itself compares, because a subclass can have a `<` of its own.
         broken = [limit is not None and int.__lt__(limit, 1) for limit in limits]
         broken += [ttl is not None and ttl < timedelta(0) for ttl in ttls]
         # The bounds are declared in this order.

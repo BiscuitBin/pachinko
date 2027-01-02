@@ -14,11 +14,11 @@ MICROSECOND = timedelta(microseconds=1)
 HOUR = timedelta(hours=1)
 
 
-def shed_one(**settings: timedelta | None) -> lp.Discard:
-    """Return the discard of a board with these settings, shed one second after midnight."""
+def shed_one(discard_ttl: timedelta | None) -> lp.Discard:
+    """Return a discard with this time to live, shed one second after midnight."""
     clock = lp.FakeClock()
     clock.advance(timedelta(seconds=1))
-    board = lp.Board.start(clock=clock, **settings)  # ty: ignore[invalid-argument-type]
+    board = lp.Board.start(clock=clock, discard_ttl=discard_ttl)
     board.publish("p", "k", rank=1, payload=b"")
     board.publish("p", "k", rank=0, payload=b"")
     (discard,) = board.discards
@@ -83,12 +83,12 @@ def test_settings_at_their_bounds_start_a_board() -> None:
 def test_a_discard_expires_after_the_whole_milliseconds_of_its_ttl(
     discard_ttl: timedelta | None, length: timedelta
 ) -> None:
-    discard = shed_one(discard_ttl=discard_ttl)
+    discard = shed_one(discard_ttl)
     assert discard.expires_at - discard.shed_at == length
 
 
 def test_a_time_after_the_year_9999_reads_as_the_last_datetime() -> None:
-    assert shed_one(discard_ttl=timedelta.max).expires_at == LAST
+    assert shed_one(timedelta.max).expires_at == LAST
     clock = lp.FakeClock()
     clock.set(LAST)
     assert clock.now() == LAST - 999 * MICROSECOND

@@ -164,5 +164,8 @@ mod tests {
         let too_long = Some("the record name is longer than 1,024 bytes".to_owned());
         assert_eq!(fault(&pocket_key, "abcd"), too_long);
         assert_eq!(fault(&pocket_key, "éé"), too_long);
+        // An "é" of three bytes, which is not made into one of two.
+        assert_eq!(fault(&pocket_key, "e\u{301}"), None);
+        assert_eq!(fault(&pocket_key, "ee\u{301}"), too_long);
     }
 }
