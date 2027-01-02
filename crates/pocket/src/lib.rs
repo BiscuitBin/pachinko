@@ -1,4 +1,13 @@
-//! One pocket. The specification under `crates/pocket/specs/` defines what it will do.
+//! One pocket: a key, a place in line and a record queue.
+//!
+//! The specification under `crates/pocket/specs/` defines what it does.
+
+mod answer;
+mod pocket;
+
+pub use answer::{HoldEnded, NewRecord, Place, PocketFate, PocketPublished, Refusal};
+pub use pocket::{Pocket, PocketCreated};
+pub use record_queue::{HeldView, Mark, PublishOutcome, RankMemoryKind, ShedReason, ShedVersion};
 
 /// Returns the version of this crate.
 ///

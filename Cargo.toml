@@ -26,9 +26,13 @@ push = false
 [workspace.dependencies]
 # Python bindings for crates/record-queue-py; supports Python 3.14 (decision 0041).
 pyo3 = "0.30.1"
-# Generated operation sequences for crates/record-queue's model test, which the standard
-# library cannot make or shrink (decision 0007). `std` alone leaves out forked runs.
+# Generated operation sequences for the model tests of crates/record-queue and
+# crates/pocket, which the standard library cannot make or shrink (decision 0007). `std`
+# alone leaves out forked runs.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# Derives `Display` and `Error` for the refusals of crates/pocket, which the standard
+# library cannot derive (decisions 0007, 0039 and 0043).
+thiserror = "2.0.31"
 
 # Every level here is `warn` so a local build never breaks mid-edit; `just clippy`
 # passes `-D warnings`, which is where a warning becomes a failure. The `forbid` and

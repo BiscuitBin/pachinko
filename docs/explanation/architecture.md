@@ -16,13 +16,14 @@ The workspace holds six crates
 `pachinko` is the service and supplies real effects; `pocket` holds one pocket with no
 effects; `record-queue` (working placeholder name) holds the queue within a single pocket
 with no effects; `record-queue-py` exposes `record-queue` to Python via PyO3; and
-`libpachinko-py` will expose the pocket, and later the board, in the same way. `pachinko`
-and `libpachinko-py` depend on `libpachinko`, and `record-queue-py` depends on
-`record-queue`, never the reverse. `libpachinko` and `libpachinko-py` will use `pocket`,
-and `pocket` will use `record-queue`. The specifications in `docs/specs/` and `crates/*/specs/` decide behaviour.
+`libpachinko-py` exposes the pocket, and later the board, in the same way. `pachinko`
+and `libpachinko-py` depend on `libpachinko`, `libpachinko-py` on `pocket`, and `pocket` and
+`record-queue-py` on `record-queue`, never the reverse. `libpachinko` will use `pocket`. The
+specifications in `docs/specs/` and `crates/*/specs/` decide behaviour.
 
-`libpachinko`, `libpachinko-py`, `pachinko` and `pocket` are stubs today: the libraries
-export `version()`, and the binary prints `pachinko <version>` and exits. `record-queue` and
+`libpachinko` and `pachinko` are stubs today: the library exports `version()`, and the binary
+prints `pachinko <version>` and exits. `pocket` and `libpachinko-py` create a pocket, publish to
+it, hold and mark its records, and place it when a hold ends. `record-queue` and
 `record-queue-py` create queues, publish versions and inspect which keys have a record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
