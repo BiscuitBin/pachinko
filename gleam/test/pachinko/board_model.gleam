@@ -323,27 +323,31 @@ fn publish(
       #(shed(incoming, ByStaleRank), Stale, "PublishShedsVersion")
     }
     Ok(pocket), _ -> {
-      let highest = list.key_set(pocket.highest, key, rank)
-      let pocket = Pocket(..pocket, highest:)
-      case list.partition(pocket.waiting, fn(version) { version.key == key }) {
+      let pocket =
+        Pocket(..pocket, highest: list.key_set(pocket.highest, key, rank))
+      let is_same = fn(version: Waiting) { version.key == key }
+      case list.partition(pocket.waiting, is_same) {
         #([old], others) -> {
           let new = Waiting(..old, rank:, payload:)
           let pocket = Pocket(..pocket, waiting: [new, ..others])
-          let model = shed(old, BySupersede)
-          #(accept(model:, pocket:, used: 0), Superseded, "PublishShedsVersion")
+          let model = shed(old, BySupersede) |> accept(pocket:, used: 0)
+          #(model, Superseded, "PublishShedsVersion")
         }
         #(_, others) -> {
           let new = Waiting(key:, rank:, payload:, position: offered)
           let pocket = Pocket(..pocket, waiting: [new, ..others])
-          let outcome = case is_holding(pocket:, key:) {
-            True -> Superseded
-            False -> NewKey
-          }
-          #(accept(model:, pocket:, used: 1), outcome, "PublishShedsNothing")
+          let model = accept(model:, pocket:, used: 1)
+          #(model, new_or_deferred(pocket:, key:), "PublishShedsNothing")
         }
       }
     }
   }
+}
+
+/// A version behind a held one counts as superseding it.
+fn new_or_deferred(pocket pocket: Pocket, key key: String) -> RowAnswer {
+  use <- bool.guard(when: is_holding(pocket:, key:), return: Superseded)
+  NewKey
 }
 
 /// Stores the pocket after a publish whose record used so many numbers. One that
@@ -417,7 +421,8 @@ fn pull(
     Ok(lease), _ -> {
       let assert Ok(pocket) = find_pocket(model:, key: lease.pocket_key)
       let #(pocket, records) = hand_out(pocket:, limit: capped)
-      let #(model, lease) = extend(put_pocket(model, pocket), lease:, at:)
+      let #(model, lease) =
+        extend(model: put_pocket(model, pocket), lease:, at:)
       let view = view_of(lease:, records:)
       Step(model:, answer: Batch(view), rules: ["PullWithinLease"])
     }
@@ -531,7 +536,11 @@ pub fn lease_view(
   }
 }
 
-fn extend(model: Model, lease lease: Lease, at at: Int) -> #(Model, Lease) {
+fn extend(
+  model model: Model,
+  lease lease: Lease,
+  at at: Int,
+) -> #(Model, Lease) {
   let lease = Lease(..lease, expires_at: at + model.config.lease_ttl)
   // In its old place, because the list is in grant order.
   let leases =
@@ -606,7 +615,7 @@ fn settle(
       let held = HeldVersion(..held, mark:, nacked_at:)
       let model = put_pocket(model, Pocket(..pocket, held: [held, ..others]))
       let lease = Lease(..lease, consecutive_expiries: 0)
-      let #(model, lease) = extend(model, lease:, at:)
+      let #(model, lease) = extend(model:, lease:, at:)
       let rules = [action <> "MarksRecord"]
       Step(model:, answer: Marked(lease.expires_at), rules:)
     }
@@ -620,7 +629,7 @@ fn renew(
   now now: Int,
 ) -> Step {
   use lease <- with_lease(model:, consumer:, lease_id:, action: "Renew")
-  let #(model, lease) = extend(model, lease:, at: held_time(model:, now:))
+  let #(model, lease) = extend(model:, lease:, at: held_time(model:, now:))
   Step(model:, answer: Renewed(lease.expires_at), rules: ["Renew"])
 }
 
@@ -697,7 +706,7 @@ fn end_lease(
 fn tick(model model: Model, now now: Int) -> Step {
   let at = held_time(model:, now:)
   let due =
-    earliest_first(model.leases, fn(lease) { lease.expires_at })
+    earliest_first(model.leases, by: fn(lease) { lease.expires_at })
     |> list.filter(fn(lease) { lease.expires_at <= at })
   let #(model, rules) =
     list.fold(due, #(Model(..model, latest: Some(at)), []), fn(done, lease) {

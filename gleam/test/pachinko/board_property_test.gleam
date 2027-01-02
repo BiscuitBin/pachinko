@@ -11,7 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import pachinko/board.{type Board}
-import pachinko/board/inspect.{type Lease, type Snapshot, Lease}
+import pachinko/board/inspect.{type Lease, type Snapshot, Lease, Snapshot}
 import pachinko/board/shed_queue.{DeadLetter, Discard}
 import pachinko/board_model.{
   type Model, type Record, type Step, LeaseView, Record, Row,
@@ -333,7 +333,11 @@ fn broken_invariants(
     of_config(config),
     of_board(snapshot),
     list.flat_map(dict.values(snapshot.pockets), of_pocket(snapshot, _)),
-    list.flat_map(dict.values(snapshot.leases), of_lease(config, snapshot, _)),
+    list.flat_map(dict.values(snapshot.leases), of_lease(
+      config:,
+      snapshot:,
+      lease: _,
+    )),
     list.flat_map(dict.to_list(snapshot.lapsed_pockets), fn(lapsed) {
       let #(key, expiries) = lapsed
       let is_below = expiries < config.max_consecutive_expiries
@@ -454,7 +458,11 @@ fn of_pocket(snapshot: Snapshot, pocket: Pocket(Payload, Int)) -> Checks {
   ]
 }
 
-fn of_lease(config: board.Config, snapshot: Snapshot, lease: Lease) -> Checks {
+fn of_lease(
+  config config: board.Config,
+  snapshot snapshot: Snapshot,
+  lease lease: Lease,
+) -> Checks {
   let expiries = lease.consecutive_expiries
   let has_no_mark = fn(pocket) {
     list.all(pocket.held_records(pocket), fn(record) {
@@ -732,17 +740,17 @@ fn hand_out(
 fn to_command(run: Run, action: Action) -> #(model.Command, Int) {
   let Run(model:, payload:, ..) = run
   case action {
-    Publish(plan) -> #(model.Publish(to_row(model, plan, payload)), 1)
+    Publish(plan) -> #(model.Publish(to_row(model:, plan:, payload:)), 1)
     PublishBatch(plans) -> {
       let rows =
         list.index_map(plans, fn(plan, index) {
-          to_row(model, plan, payload + index)
+          to_row(model:, plan:, payload: payload + index)
         })
       #(model.PublishBatch(rows), list.length(rows))
     }
     Pull(consumer:, limit:) -> #(model.Pull(consumer:, limit:), 0)
     Settle(mark:, consumer:, lease:, pocket_key:, key: record_key) -> {
-      let lease_id = to_lease_id(run, lease, consumer)
+      let lease_id = to_lease_id(run:, plan: lease, consumer:)
       let own =
         list.find(model.leases, fn(lease) { lease.id == lease_id })
         |> result.map(fn(lease) { lease.pocket_key })
@@ -752,18 +760,22 @@ fn to_command(run: Run, action: Action) -> #(model.Command, Int) {
       #(model.Settle(mark:, consumer:, lease_id:, name:), 0)
     }
     Renew(consumer:, lease:) -> {
-      let lease_id = to_lease_id(run, lease, consumer)
+      let lease_id = to_lease_id(run:, plan: lease, consumer:)
       #(model.Renew(consumer:, lease_id:), 0)
     }
     Release(consumer:, lease:) -> {
-      let lease_id = to_lease_id(run, lease, consumer)
+      let lease_id = to_lease_id(run:, plan: lease, consumer:)
       #(model.Release(consumer:, lease_id:), 0)
     }
     Tick -> #(model.Tick, 0)
   }
 }
 
-fn to_row(model: Model, plan: RowPlan, payload: Int) -> model.Row {
+fn to_row(
+  model model: Model,
+  plan plan: RowPlan,
+  payload payload: Int,
+) -> model.Row {
   let payload = numbered(payload)
   case plan {
     At(pocket_key:, key: record_key, rank:) ->
@@ -784,7 +796,11 @@ fn numbered(number: Int) -> Payload {
   Payload(bytes: <<number:32>>, trace_context: None)
 }
 
-fn to_lease_id(run: Run, plan: LeasePlan, consumer: String) -> LeaseId {
+fn to_lease_id(
+  run run: Run,
+  plan plan: LeasePlan,
+  consumer consumer: String,
+) -> LeaseId {
   let active = run.model.leases
   let id_of = result.map(_, fn(lease: model.Lease) { lease.id })
   let found = case plan {
@@ -836,4 +852,187 @@ pub fn random_runs_reach_every_rule_test() -> Nil {
       "RefuseRenewLeaseNotActive", "RefuseRenewLeaseNotYours",
       "ReleaseEndsLease", "Renew", "TickMovesTimeOn",
     ]
+}
+
+/// A board with something of every kind: pocket "h" is held by "one" with its
+/// record nacked, "n" by "two", "d" is idle and has left a dead letter, "p" is
+/// queued after a lapse, and "q" is queued and has left a discard.
+fn busy(config: board.Config) -> Snapshot {
+  let assert Ok(board) = board.start(config)
+  let apply = fn(board: Board, now_ms, command) {
+    board.apply(board:, command:, now_ms:, seed:).0
+  }
+  let publish = fn(board, pocket_key, rank) {
+    let name = RecordName(pocket_key:, record_key: "a")
+    let row = board.Row(name:, rank:, payload: numbered(rank))
+    apply(board, 1000, board.Publish(row))
+  }
+  let under = fn(board, now_ms, consumer, command) {
+    let assert Some(lease) = board.lease_view(board:, consumer:)
+    apply(board, now_ms, command(consumer, lease.lease_id))
+  }
+  let nack = fn(pocket_key) {
+    fn(consumer, lease_id) {
+      let name = RecordName(pocket_key:, record_key: "a")
+      board.Nack(consumer:, lease_id:, name:)
+    }
+  }
+  let board =
+    list.fold(["h", "n", "d", "p", "q"], board, fn(board, key) {
+      publish(board, key, 1)
+    })
+  list.fold(["one", "two", "three", "four"], board, fn(board, consumer) {
+    apply(board, 1000, board.Pull(consumer:, limit: 1))
+  })
+  |> under(1005, "one", nack("h"))
+  |> under(1005, "two", board.Renew)
+  |> under(1005, "three", nack("d"))
+  |> under(1005, "three", board.Release)
+  |> apply(1010, board.Tick)
+  |> publish("q", 2)
+  |> board.snapshot
+}
+
+/// A check that can never fail proves nothing, and no command breaks a board. So
+/// each snapshot here is broken by hand. What a pocket checks itself is broken in
+/// its own tests.
+pub fn broken_invariants_names_what_is_broken_test() -> Nil {
+  let config = board.Config(10, 2, 9, 10, 10)
+  let good = busy(config)
+  assert broken_invariants(config:, snapshot: good) == []
+
+  let assert Ok(one) = dict.get(good.consumers, "one")
+  let assert Ok(one) = dict.get(good.leases, one)
+  let assert Ok(two) = dict.get(good.consumers, "two")
+  let assert Ok(two) = dict.get(good.leases, two)
+  let assert Ok(queued) = dict.get(good.pockets, "q")
+  let assert [discard] = good.discards
+  let assert [letter] = good.dead_letters
+  let with_pocket = fn(key, pocket) {
+    Snapshot(..good, pockets: dict.insert(good.pockets, key, pocket))
+  }
+  let with_lease = fn(lease: Lease) {
+    Snapshot(..good, leases: dict.insert(good.leases, lease.id, lease))
+  }
+  let with_lapses = fn(key, expiries) {
+    Snapshot(..good, lapsed_pockets: dict.from_list([#(key, expiries)]))
+  }
+  let with_discard = fn(entry) { Snapshot(..good, discards: [entry]) }
+  let with_letter = fn(entry) { Snapshot(..good, dead_letters: [entry]) }
+  let holding = fn(key, record_key) {
+    let payload = numbered(0)
+    let assert Ok(#(pocket, _)) =
+      pocket.create(key:, next_number: 90, record_key:, rank: 1, payload:)
+    let assert Ok(#(pocket, _)) = pocket.pull(pocket:, limit: 1)
+    pocket
+  }
+
+  list.each(
+    [
+      #("OnePocketPerKey", with_pocket("z", queued)),
+      #("UniquePocketPosition", with_pocket("z", queued)),
+      #("PocketKeyValid", with_pocket("z/", holding("z/", "a"))),
+      #("HeldRecordNameValid", with_pocket("z", holding("z", "a/b"))),
+      #("OutstandingOnlyWhileLeased", with_pocket("z", holding("z", "a"))),
+      #("PocketPositionsBelowNext", Snapshot(..good, next_position: 8)),
+      #("IndexMatchesPositions", Snapshot(..good, pocket_queue: [])),
+      #(
+        "IndexMatchesPositions",
+        Snapshot(..good, pocket_queue: list.reverse(good.pocket_queue)),
+      ),
+      #(
+        "IndexMatchesPositions",
+        Snapshot(..good, pocket_queue: [#(0, "h"), ..good.pocket_queue]),
+      ),
+      #("IndexMatchesPositions", with_pocket("h", queued)),
+      #(
+        "UniqueLeaseId",
+        Snapshot(..good, leases: dict.insert(good.leases, two.id, one)),
+      ),
+      #("OneActiveLeasePerPocket", with_lease(Lease(..two, pocket_key: "h"))),
+      #("OneActiveLeasePerConsumer", with_lease(Lease(..two, consumer: "one"))),
+      #(
+        "the index of the consumers",
+        Snapshot(..good, consumers: dict.delete(good.consumers, "one")),
+      ),
+      #(
+        "the index of the lease expiries",
+        Snapshot(..good, lease_expiries: list.drop(good.lease_expiries, 1)),
+      ),
+      #(
+        "the index of the lease expiries",
+        Snapshot(..good, lease_expiries: [
+          #(one.expires_at + 1, one),
+          #(two.expires_at, two),
+        ]),
+      ),
+      #("LeaseIdsBelowLast", Snapshot(..good, last_lease_id: 0)),
+      #("LeasedPocketIsHeld", with_lease(Lease(..one, pocket_key: "q"))),
+      #(
+        "ExpiriesWithinLimit",
+        with_lease(Lease(..two, consecutive_expiries: -1)),
+      ),
+      #(
+        "ExpiriesWithinLimit",
+        with_lease(Lease(..two, consecutive_expiries: 2)),
+      ),
+      #("GrantedBeforeExpiry", with_lease(Lease(..two, expires_at: 999))),
+      #("GrantedNotAfterLatest", Snapshot(..good, latest: Some(999))),
+      #(
+        "MarkedPocketHasNoExpiries",
+        with_lease(Lease(..one, consecutive_expiries: 1)),
+      ),
+      #("HeldNackNotAfterLatest", Snapshot(..good, latest: Some(1004))),
+      #("LapsedPocketIsQueued", with_lapses("h", 1)),
+      #("LapsedBelowLimit", with_lapses("p", 0)),
+      #("LapsedBelowLimit", with_lapses("p", 2)),
+      #(
+        "DiscardNeverNacked",
+        with_discard(Discard(..discard, reason: pocket.ShedNacked)),
+      ),
+      #(
+        "DiscardRecordNameValid",
+        with_discard(Discard(..discard, record_key: "")),
+      ),
+      #("DiscardRankInRange", with_discard(Discard(..discard, rank: last + 1))),
+      #("ShedBeforeExpiry", with_discard(Discard(..discard, expires_at: 1009))),
+      #("ShedNotAfterLatest", with_discard(Discard(..discard, shed_at: 1011))),
+      #(
+        "DeadLetterRecordNameValid",
+        with_letter(DeadLetter(..letter, pocket_key: "d/")),
+      ),
+      #(
+        "DeadLetterRankInRange",
+        with_letter(DeadLetter(..letter, rank: lowest - 1)),
+      ),
+      #(
+        "NackedBeforeExpiry",
+        with_letter(DeadLetter(..letter, expires_at: 1004)),
+      ),
+      #(
+        "DeadLetterNackNotAfterLatest",
+        with_letter(DeadLetter(..letter, nacked_at: 1011)),
+      ),
+    ],
+    fn(entry) {
+      let #(name, snapshot) = entry
+      let broken = broken_invariants(config:, snapshot:)
+      assert #(name, list.contains(broken, name)) == #(name, True)
+    },
+  )
+
+  use #(name, config) <- list.each([
+    #(
+      "ExpiryLimitPositive",
+      board.Config(..config, max_consecutive_expiries: 0),
+    ),
+    #("PullBatchPositive", board.Config(..config, max_pull_batch: 0)),
+    #("LeaseTtlNonNegative", board.Config(..config, lease_ttl_ms: -1)),
+    #("DiscardTtlNonNegative", board.Config(..config, discard_ttl_ms: -1)),
+    #(
+      "DeadLetterTtlNonNegative",
+      board.Config(..config, dead_letter_ttl_ms: -1),
+    ),
+  ])
+  assert list.contains(broken_invariants(config:, snapshot: good), name)
 }

@@ -5,6 +5,7 @@
 //// Erlang's `gb_trees` does the work. It compares integers of any size as
 //// numbers, and strings byte by byte.
 
+import gleam/bool
 import gleam/list
 
 /// `place` is what comes second in the order.
@@ -66,10 +67,8 @@ pub fn delete(
 }
 
 pub fn first(index: OrderedIndex(place, entry)) -> Result(entry, Nil) {
-  case is_empty(index.tree) {
-    True -> Error(Nil)
-    False -> Ok(smallest(index.tree).1)
-  }
+  use <- bool.guard(when: is_empty(index.tree), return: Error(Nil))
+  Ok(smallest(index.tree).1)
 }
 
 /// Takes the entries whose number is at most `now`, and gives them in order.
@@ -87,13 +86,12 @@ fn take_due_from(
   now now: Int,
   due due: List(entry),
 ) -> #(List(entry), Tree(place, entry)) {
-  case is_empty(tree) || smallest(tree).0.0 > now {
-    True -> #(list.reverse(due), tree)
-    False -> {
-      let #(_, entry, tree) = take_smallest(tree)
-      take_due_from(tree:, now:, due: [entry, ..due])
-    }
-  }
+  let is_done = is_empty(tree) || smallest(tree).0.0 > now
+  use <- bool.lazy_guard(when: is_done, return: fn() {
+    #(list.reverse(due), tree)
+  })
+  let #(_, entry, tree) = take_smallest(tree)
+  take_due_from(tree:, now:, due: [entry, ..due])
 }
 
 /// All entries with their places, in order.
