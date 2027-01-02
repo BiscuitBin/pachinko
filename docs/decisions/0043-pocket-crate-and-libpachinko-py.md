@@ -49,11 +49,10 @@ flowchart LR
 - No crate is called "board".
 - `pocket` is held to the same gates as `record-queue`. `scripts/check_manifests.py`
   refuses a dependency against the arrows.
-- `pocket` will derive its error enum with `thiserror`. `record-queue` keeps its
+- `pocket` derives its error enum with `thiserror`. `record-queue` keeps its
   hand-written one ([decision 0039](0039-rules-live-in-checks.md)).
 
-`pocket` and `libpachinko-py` are stubs so far. Each crate takes a dependency only when its
-code uses it.
+Each crate takes a dependency only when its code uses it.
 
 ## Consequences
 
