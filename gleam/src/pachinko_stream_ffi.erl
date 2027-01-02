@@ -55,9 +55,6 @@ change_command({response, 400, Headers, <<>>}, Body) ->
 %% next timeout, although the reply says that it closes.
 change_command({internal_error, _, _}, _Body) ->
     [stop];
-%% A trailer may still come after the reply, and no longer than this.
-change_command({response, _, _, _} = Command, _Body) ->
-    [{set_options, #{idle_timeout => 1000}}, hide_server(hide_failure(Command))];
 change_command(Command, _Body) ->
     [hide_server(hide_failure(Command))].
 

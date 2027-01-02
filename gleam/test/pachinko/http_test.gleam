@@ -845,8 +845,7 @@ pub fn a_body_at_the_limit_may_end_later_test() -> Nil {
   )
   process.sleep(50)
   send(socket, "0\r\n\r\n")
-  assert receive_reply(socket) == ok("{\"outcome\":\"created\"}")
-  close(socket)
+  assert receive_reply(socket) == closing(ok("{\"outcome\":\"created\"}"))
 }
 
 /// The reply comes although the rest of the body never does.
@@ -1146,7 +1145,6 @@ pub fn a_service_that_stops_finishes_what_it_has_test() -> Nil {
   assert get(server, "/readyz") == not_ready("stopping")
   bench.let_go(arrival)
   assert receive_reply(waiting) == ok("{\"outcome\":\"created\"}")
-  close(waiting)
   let body = version(rank: 1)
   let publish =
     request(method: "PUT", path: "/records/p/k", headers: json_type, body:)
@@ -1156,7 +1154,6 @@ pub fn a_service_that_stops_finishes_what_it_has_test() -> Nil {
   let _report = board_owner.stop(server.bench.service)
   send(open, publish)
   assert receive_reply(open) == closing(not_ready("stopping"))
-  close(open)
   assert_not_ready(server, "stopping")
 }
 
@@ -1250,7 +1247,6 @@ pub fn a_request_that_times_out_in_the_line_is_not_applied_test() -> Nil {
 
   bench.let_go(arrival)
   assert receive_reply(holder) == ok("{\"outcome\":\"created\"}")
-  list.each([holder, publish, pull, lease], close)
   assert get(server, "/consumers/c/lease") == no_lease
   assert put(server:, name: "q/k", body: version(rank: 1))
     == ok("{\"outcome\":\"created\"}")
@@ -1280,8 +1276,6 @@ pub fn a_request_that_times_out_at_the_board_still_applies_test() -> Nil {
   alarm.ring()
   timed_out(receive_reply(pull))
   bench.let_go(arrival)
-  close(publish)
-  close(pull)
   assert string.contains(
     get(server, "/consumers/lost/lease").2,
     "\"pocket_key\":\"held\"",
@@ -1338,7 +1332,6 @@ pub fn a_pull_whose_client_has_gone_takes_no_lease_test() -> Nil {
   wait_for_connections(server, count: 1)
   bench.let_go(arrival)
   assert receive_reply(holder) == ok("{\"outcome\":\"created\"}")
-  close(holder)
   assert get(server, "/consumers/gone/lease") == no_lease
   // `p` is still the first in line.
   assert string.contains(pull(server, "c").2, "\"pocket_key\":\"p\"")
@@ -1402,8 +1395,6 @@ pub fn a_board_that_fails_answers_503_until_the_next_one_runs_test() -> Nil {
   // The new board is empty, and the old connections are still good.
   send(waiting, put_request("q/k"))
   assert receive_reply(waiting) == ok("{\"outcome\":\"created\"}")
-  close(active)
-  close(waiting)
   assert get(server, "/consumers/c/lease") == no_lease
 }
 
