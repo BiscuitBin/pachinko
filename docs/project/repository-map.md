@@ -25,7 +25,7 @@ crates/record-queue/specs/ Isolated Allium specifications for record-queue
 crates/record-queue-py/   PyO3 Python bindings, stubs, and pytest suite
 crates/record-queue-py/specs/ Allium specification for the Python record queue
 docs/                     This handbook; manifest.yml registers every page
-docs/specs/               Allium specifications for the board and the pocket queue
+docs/specs/               Allium specification for the board and its pocket queue
 docs/decisions/           Why the project is built this way
 scripts/                  First run, effects, public-API, agent, manifest, pin, diagrams, ticket shell checks
 tests/fixtures/           Positive-control crates for the effects and public-api gates

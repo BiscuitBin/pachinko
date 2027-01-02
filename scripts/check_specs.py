@@ -382,13 +382,10 @@ def check_specs(
 
 
 # Must match the `alliumpy gate` calls in the Justfile's `check-specs` recipe, as
-# tests/scripts/test_check_specs.py verifies.
+# tests/scripts/test_check_specs.py verifies. docs/specs stands alone: that shows
+# that the board's specification needs no other.
 SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
-    (
-        Path("docs") / "specs",
-        Path("crates") / "pocket" / "specs",
-        Path("crates") / "record-queue" / "specs",
-    ),
+    (Path("docs") / "specs",),
     (
         Path("crates") / "record-queue" / "specs",
         Path("crates") / "record-queue-py" / "specs",

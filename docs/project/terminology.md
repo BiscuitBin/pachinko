@@ -8,15 +8,16 @@ requires: []
 
 # Terminology
 
-Four specifications define every domain word, each in its Vocabulary section. Add a new word
-to the one that owns the thing it names.
+Three specifications define every domain word, each in its Vocabulary section. Add a new
+word to the one that owns the thing it names. The board's file imports nothing, so it also
+defines each shared word that it uses, from the board's side. Keep the two entries in
+agreement.
 
 | Specification | Defines |
 | --- | --- |
 | [`record-queue.allium`](../../crates/record-queue/specs/record-queue.allium) | What happens inside one pocket: record, version, rank, payload, position, mark, held set, supersede, stale, deferred, shed, discard, dead letter, remembered rank, rank memory |
 | [`pocket.allium`](../../crates/pocket/specs/pocket.allium) | One pocket: key, position in line, number, hold, and the states queued, held, idle and parked |
-| [`pocket-queue.allium`](../specs/pocket-queue.allium) | The order of the pockets: pocket queue |
-| [`pachinko.allium`](../specs/pachinko.allium) | Everything around the pockets: board, lease, lease facility, consumer, publisher, tick, shed queues |
+| [`pachinko.allium`](../specs/pachinko.allium) | Everything around the pockets: board, pocket queue, lease, lease facility, consumer, publisher, tick, shed queues |
 
 Refusals are the exception: each specification, `record-queue-py.allium` included, defines
 its own.

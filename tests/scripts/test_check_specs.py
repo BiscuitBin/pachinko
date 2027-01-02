@@ -64,17 +64,10 @@ entity Bucket {
 
 class CheckSpecsTests(unittest.TestCase):
     def test_real_docs_specs_passes(self) -> None:
-        gate_set = (
-            REPO_ROOT / "docs" / "specs",
-            REPO_ROOT / "crates" / "pocket" / "specs",
-            REPO_ROOT / "crates" / "record-queue" / "specs",
+        errors = check_specs.check_specs(
+            REPO_ROOT / "docs" / "specs", display_root=REPO_ROOT
         )
-        for specs_dir in gate_set:
-            with self.subTest(specs_dir=specs_dir.relative_to(REPO_ROOT).as_posix()):
-                errors = check_specs.check_specs(
-                    specs_dir, display_root=REPO_ROOT, gate_set=gate_set
-                )
-                self.assertEqual(errors, [])
+        self.assertEqual(errors, [])
 
     def test_real_record_queue_specs_passes(self) -> None:
         gate_set = (

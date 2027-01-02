@@ -20,8 +20,8 @@ that serves the board over HTTP/JSON), `crates/pocket` (a std library for one po
 placeholder name), and `crates/record-queue-py` (its PyO3 Python bindings). The handbook
 describes them and the machinery around them.
 
-Behaviour is specified separately, in Allium, under `docs/specs/` (the board,
-[`pachinko.allium`](specs/pachinko.allium), and the pocket queue), `crates/pocket/specs/`,
+Behaviour is specified separately, in Allium, under `docs/specs/` (the board and its
+pocket queue, [`pachinko.allium`](specs/pachinko.allium)), `crates/pocket/specs/`,
 `crates/record-queue/specs/`, and `crates/libpachinko-py/specs/` and
 `crates/record-queue-py/specs/` (what the Python interfaces add). Each behaviour arrives
 in its specification before any code implements it. Specification files are not part of
@@ -49,6 +49,7 @@ the two relate.
 ## Look up
 
 - [Configuration](reference/configuration.md)
+- [Specification layer map](reference/spec-layer-map.md) — what the board needs from a pocket, and the rules that meet it.
 - [Testing](reference/testing.md)
 - [Quality gates](reference/quality-gates.md)
 - [Documentation contract](reference/documentation-contract.md)

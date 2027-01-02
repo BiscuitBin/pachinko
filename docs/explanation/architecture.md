@@ -51,12 +51,14 @@ steps.
 
 ## Dependency direction
 
-Inside `libpachinko`, Rust modules will follow the specification's import graph, so each
-module uses only what its specification module imports. Because `rustc` allows cycles
-between modules, `just metrics` will hold that rule once `libpachinko` has a second module
-to bound. It will use `[[architecture.pattern]]` entries in
-[`rustqual.toml`](../../rustqual.toml) and a fixture ([decision
-0012](../decisions/0012-metrics-gate.md)).
+Rust modules will follow the direction of the crates
+([decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md)), not the imports of
+the specifications. The board calls a pocket, and never the reverse, but its specification
+imports nothing; the [Specification layer map](../reference/spec-layer-map.md) matches the
+two. Because `rustc` allows cycles between modules, `just metrics` will hold a direction
+inside `libpachinko` once that crate has a second module to bound. It will use
+`[[architecture.pattern]]` entries in [`rustqual.toml`](../../rustqual.toml) and a fixture
+([decision 0012](../decisions/0012-metrics-gate.md)).
 
 `lib.rs` will re-export the public interface at the crate root. Code inside `libpachinko`
 still names each item by its module path, such as `crate::ids::Rank` and never
@@ -80,7 +82,7 @@ The rulings below stand for the rebuild
 | Records stay in memory, with no trait for the store until there is a second one | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Runtime uses tokio, axum and HTTP/1.1 with JSON; no authentication or TLS; binds loopback by default | [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
 | Request limits bound shape, never capacity | [specification](../specs/pachinko.allium), [decision 0019](../decisions/0019-service-runtime-tokio-and-http.md) |
-| Pocket position rules; O(log N) target at 100,000 pockets | [pocket](../../crates/pocket/specs/pocket.allium), [pocket queue](../specs/pocket-queue.allium), [decision 0023](../decisions/0023-pocket-order.md) |
+| Pocket position rules; O(log N) target at 100,000 pockets | [pocket](../../crates/pocket/specs/pocket.allium), [pocket queue](../specs/pachinko.allium), [decision 0023](../decisions/0023-pocket-order.md) |
 | Answers, refusal order, transport and domain refusals; rising UUIDv7 lease ids from a `LeaseIds` trait | [specification](../specs/pachinko.allium), [decision 0025](../decisions/0025-caller-contract.md) |
 | Wall clock read once at start plus monotonic elapsed time; a lapse applies whole | [decision 0026](../decisions/0026-clock-model.md) |
 | Consumer ids accepted on first use; publishers send none | [specification](../specs/pachinko.allium), [decision 0027](../decisions/0027-no-joining.md) |

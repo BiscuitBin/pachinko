@@ -24,9 +24,10 @@ They stay in Git history at commit `aa5ca5b`.
   how many it remembers. While the key has no record, a publish at a lower rank is stale and one
   at the same rank is refused. To put a dead letter back, publish it at a higher rank than the
   key's stored or remembered one.
-- The specification is split into the board, the pocket queue (`docs/specs/pocket-queue.allium`)
-  and the pocket, which has a crate of its own. A pocket is now held, where it was leased. What a
-  consumer or a publisher sees does not change.
+- The specification is split into the board and the pocket, which has a crate of its own. A pocket
+  is now held, where it was leased. The board's file also orders the pockets. It imports no other
+  specification, and says itself what it needs from a pocket. What a consumer or a publisher sees
+  does not change.
 - An Apache-2.0 library that exposes only its version, through `version()`.
 
 ## libpachinko-py [Unreleased][libpachinko-py-unreleased]
