@@ -38,6 +38,14 @@ pub fn the_guard_bit_stays_zero_for_the_largest_seed_test() -> Nil {
     == "00000000-0000-77ff-bfff-fffffffffe00"
 }
 
+pub fn a_seed_has_64_bits_test() -> Nil {
+  // More bits would reach the timestamp, so they do not count.
+  assert next(at_ms: 2, seed: 0x1a5a5a5a5a5a5a5a5, last_id: 0)
+    == "00000000-0002-752d-8b4b-4b4b4b4b4a00"
+  assert next(at_ms: 0, seed: -1, last_id: 0)
+    == "00000000-0000-77ff-bfff-fffffffffe00"
+}
+
 pub fn the_first_id_at_time_0_starts_from_the_seed_test() -> Nil {
   assert next(at_ms: 0, seed: 0, last_id: 0)
     == "00000000-0000-7000-8000-000000000000"
@@ -74,6 +82,12 @@ pub fn a_time_outside_48_bits_gives_no_id_test() -> Nil {
   assert lease_id.next(at_ms: -1, seed: 0, last_id: 0) == failure
   assert lease_id.next(at_ms: -1, seed: 0, last_id: number(example)) == failure
   assert lease_id.next(at_ms: last_millisecond + 1, seed: 0, last_id: 0)
+    == failure
+  assert lease_id.next(
+      at_ms: last_millisecond + 1,
+      seed: 0,
+      last_id: number(example),
+    )
     == failure
   assert next(at_ms: last_millisecond, seed: 0, last_id: 0)
     == "ffffffff-ffff-7000-8000-000000000000"

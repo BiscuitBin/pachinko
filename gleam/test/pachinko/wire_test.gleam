@@ -203,6 +203,36 @@ pub fn a_path_that_is_no_utf8_is_refused_test() -> Nil {
 @external(erlang, "gleam_stdlib", "identity")
 fn unchecked(bytes: BitArray) -> String
 
+// Each route that has a body checks the header before the body.
+pub fn every_route_with_a_body_needs_the_content_type_test() -> Nil {
+  let wrong: List(Headers) = [[], [#("content-type", <<"text/plain">>)]]
+  use headers <- list.each(wrong)
+  let body = <<"x">>
+  let answers = [
+    answer(wire.decode_publish(
+      raw_name: "k",
+      headers:,
+      body:,
+      max_payload_bytes: 10,
+    )),
+    answer(wire.decode_publish_batch(
+      headers:,
+      body:,
+      max_batch_rows: 20,
+      max_payload_bytes: 10,
+    )),
+    answer(wire.decode_pull(raw_consumer_id: "%", headers:, body:)),
+    answer(wire.decode_settlement(raw_lease_id: "x", headers:, body:)),
+    answer(wire.decode_lease_action(raw_lease_id: "x", headers:, body:)),
+  ]
+  assert list.length(answers) == 5
+  assert list.filter(answers, fn(answer) {
+      answer.0 != "400 bad_request"
+      || !string.contains(answer.1, "Content-Type")
+    })
+    == []
+}
+
 // ---------------------------------------------------------- POST /records ---
 
 pub fn a_batch_is_decoded_in_row_order_test() -> Nil {
@@ -254,8 +284,8 @@ pub fn each_field_of_a_row_is_checked_test() -> Nil {
     #("record_key", "null"),
     #("rank", "1.0"),
     #("rank", "9223372036854775808"),
-    #("payload", "[]"),
-    #("trace_context", "[]"),
+    #("payload", "{}"),
+    #("trace_context", "1"),
     #("trace_context", "{}"),
     #("other", "1"),
   ]
@@ -266,6 +296,43 @@ pub fn each_field_of_a_row_is_checked_test() -> Nil {
       || !string.contains(answer.1, field.0)
     })
     == []
+}
+
+// docs/reference/http-api.md, "Order of checks": a check names the first bad row,
+// whether the JSON itself is at fault or what it says.
+pub fn a_fault_in_the_json_of_a_row_names_the_row_test() -> Nil {
+  let faults = [
+    #(row([#("rank", "1,\"rank\":1")]), "twice"),
+    #(row([#("rank", "-0")]), "-0"),
+    #(
+      row([#("trace_context", "{\"traceparent\":\"a\",\"traceparent\":\"a\"}")]),
+      "twice",
+    ),
+    #(row([#("trace_context", "{\"traceparent\":-0}")]), "-0"),
+    #(row([#("trace_context", "{\"traceparent\":{}}")]), "nested"),
+    #(row([#("rank", "[1]")]), "array"),
+    #(row([#("a", "1"), #("b", "1")]), "fields"),
+    #("x", "JSON"),
+  ]
+  use #(faulty, word) <- list.each(faults)
+  // After a good row, and before another faulty one.
+  let named = answer(post([row([]), faulty, row([#("rank", "-0")])]))
+  assert named.0 == "400 bad_request"
+  assert string.contains(named.1, "records[1]")
+  assert string.contains(named.1, word)
+  // A fault of another kind in an earlier row wins.
+  let first = answer(post(["{}", faulty]))
+  assert string.contains(first.1, "records[0]")
+  let first = answer(post([row([#("rank", "1.0")]), faulty]))
+  assert string.contains(first.1, "records[0]")
+}
+
+pub fn the_payload_limit_of_a_batch_is_exact_test() -> Nil {
+  // post/1 allows 10 bytes: "aaaaaaaaaa", and then one more.
+  let assert Ok(_publishes) =
+    post([row([#("payload", "\"YWFhYWFhYWFhYQ==\"")])])
+  assert answer(post([row([#("payload", "\"YWFhYWFhYWFhYWE=\"")])])).0
+    == "413 payload_too_large"
 }
 
 // ---------------------------------------------------------- order of checks ---
@@ -455,9 +522,11 @@ pub fn a_batch_answers_one_outcome_for_each_row_test() -> Nil {
         RowPublished(wire.Created),
         RowEqualRank,
         RowPublished(wire.Stale),
+        RowPublished(wire.NewKey),
+        RowPublished(wire.Superseded),
       ]),
     )
-    == "200 {\"outcomes\":[\"created\",\"equal_rank\",\"stale\"]}"
+    == "200 {\"outcomes\":[\"created\",\"equal_rank\",\"stale\",\"new_key\",\"superseded\"]}"
 }
 
 pub fn a_pull_answers_the_batch_of_the_reference_test() -> Nil {
@@ -490,6 +559,28 @@ pub fn a_pull_may_answer_no_record_test() -> Nil {
   assert text(wire.pull_reply(NoPocket)) == "200 {\"outcome\":\"no_pocket\"}"
   assert text(wire.pull_reply(NothingClaimed))
     == "200 {\"outcome\":\"nothing_claimed\"}"
+}
+
+pub fn a_pull_answers_the_trace_context_of_a_record_test() -> Nil {
+  let with = fn(context: payload.TraceContext) -> String {
+    text(
+      wire.pull_reply(
+        Batch(lease_id: id(id_text), pocket_key: "a", expires_at: 0, records: [
+          ReplyRecord("k", 1, Payload(<<>>, Some(context))),
+        ]),
+      ),
+    )
+  }
+  let record =
+    "{\"record_key\":\"k\",\"rank\":1,\"payload\":\"\",\"trace_context\":"
+  assert string.ends_with(
+    with(TraceContext("tp", Some("ts"))),
+    record <> "{\"traceparent\":\"tp\",\"tracestate\":\"ts\"}}]}",
+  )
+  assert string.ends_with(
+    with(TraceContext("tp", None)),
+    record <> "{\"traceparent\":\"tp\"}}]}",
+  )
 }
 
 pub fn a_lease_answers_marks_and_no_outcome_test() -> Nil {
@@ -554,6 +645,30 @@ pub fn each_refusal_has_its_status_and_code_test() -> Nil {
   ]
   assert list.map(refusals, fn(row) { answer(Error(row.0)).0 })
     == list.map(refusals, fn(row) { row.1 })
+}
+
+pub fn a_refusal_of_the_queue_has_a_message_of_its_own_test() -> Nil {
+  let name = RecordName("a", "k")
+  let messages =
+    list.map(
+      [
+        LeaseNotYours,
+        LeaseNotActive,
+        RecordNotHeld(name),
+        RequestTimeout,
+        EqualRank(name, rank: 1),
+        MarkConflict(name),
+        BodyTooLarge(1),
+      ],
+      fn(refusal) {
+        let body = text(wire.refusal_reply(refusal))
+        let assert Ok(#(_error, message)) =
+          string.split_once(body, on: "\"message\":")
+        message
+      },
+    )
+  assert !list.contains(messages, "\"\"}")
+  assert list.unique(messages) == messages
 }
 
 pub fn not_ready_says_why_test() -> Nil {

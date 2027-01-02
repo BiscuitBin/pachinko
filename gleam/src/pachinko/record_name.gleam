@@ -72,35 +72,36 @@ pub fn valid_pocket_key(pocket_key: String) -> Result(Nil, NameFault) {
 
 fn check_pocket_key(key: String) -> Result(Nil, KeyFault) {
   use <- bool.guard(when: key == "", return: Error(EmptyKey))
-  list.try_each(split(key, on: ["/"]), check_segment)
+  check_segments(<<key:utf8>>)
 }
 
 fn check_record_key(key: String) -> Result(Nil, KeyFault) {
   use <- bool.guard(when: key == "", return: Error(EmptyKey))
   use <- bool.guard(when: has(key, any: ["/"]), return: Error(SlashInRecordKey))
-  check_segment(key)
+  check_segments(<<key:utf8>>)
 }
 
-fn check_segment(segment: String) -> Result(Nil, KeyFault) {
-  use <- bool.guard(when: segment == "", return: Error(EmptySegment))
-  use <- bool.guard(
-    when: has_forbidden_character(<<segment:utf8>>),
-    return: Error(ForbiddenCharacter),
-  )
-  use <- bool.guard(
-    when: segment == "." || segment == "..",
-    return: Error(DotSegment),
-  )
-  Ok(Nil)
+/// Checks one segment after the other, from the left. It is one walk over the
+/// bytes, because a key may hold millions of segments. What `.` and `..` are can
+/// be told at the start of a segment, and neither holds a forbidden character, so
+/// the order of the rules within a segment makes no difference.
+fn check_segments(key: BitArray) -> Result(Nil, KeyFault) {
+  case key {
+    <<>> | <<"/", _rest:bytes>> -> Error(EmptySegment)
+    <<".">> | <<"./", _rest:bytes>> | <<"..">> | <<"../", _rest:bytes>> ->
+      Error(DotSegment)
+    _ -> check_characters(key)
+  }
 }
 
-/// A walk, because a search with patterns costs more than most segments are long,
-/// and a key may hold millions of segments.
-fn has_forbidden_character(segment: BitArray) -> Bool {
-  case segment {
-    <<0, _rest:bytes>> | <<"\r", _rest:bytes>> | <<"\n", _rest:bytes>> -> True
-    <<_byte, rest:bytes>> -> has_forbidden_character(rest)
-    _ -> False
+/// Walks to the end of a segment.
+fn check_characters(key: BitArray) -> Result(Nil, KeyFault) {
+  case key {
+    <<0, _rest:bytes>> | <<"\r", _rest:bytes>> | <<"\n", _rest:bytes>> ->
+      Error(ForbiddenCharacter)
+    <<"/", rest:bytes>> -> check_segments(rest)
+    <<_byte, rest:bytes>> -> check_characters(rest)
+    _ -> Ok(Nil)
   }
 }
 
@@ -108,7 +109,7 @@ fn has_forbidden_character(segment: BitArray) -> Bool {
 /// its last slash, and then decodes the two keys. Whether they form a name is
 /// for `valid_record_name`.
 pub fn split_put_path(raw: String) -> Result(RecordName, PathFault) {
-  let path = case split(raw, on: ["?"]) {
+  let path = case split(raw, on: "?") {
     [path, ..] -> path
     [] -> ""
   }
@@ -116,7 +117,7 @@ pub fn split_put_path(raw: String) -> Result(RecordName, PathFault) {
     when: has(path, any: ["%2F", "%2f"]),
     return: Error(EncodedSlash),
   )
-  case list.reverse(split(path, on: ["/"])) {
+  case list.reverse(split(path, on: "/")) {
     [record_key, next, ..rest] -> {
       let pocket_key = string.join(list.reverse([next, ..rest]), with: "/")
       use pocket_key <- result.try(decode_key(pocket_key))
@@ -178,15 +179,23 @@ pub fn quote(name: RecordName) -> String {
 }
 
 /// A key as an error message quotes it. A key over 1,024 bytes is cut at a
-/// character and followed by its size.
+/// character and followed by its size. A backslash marks a quote or a backslash of
+/// the key itself, so that no key can look like the end of another one.
 pub fn quote_key(key: String) -> String {
   let bytes = byte_size(key)
-  use <- bool.guard(when: bytes <= max_bytes, return: "\"" <> key <> "\"")
-  "\""
-  <> cut(<<key:utf8>>, to: max_bytes)
-  <> "\" ("
+  use <- bool.guard(when: bytes <= max_bytes, return: between_quotes(key))
+  between_quotes(cut(<<key:utf8>>, to: max_bytes))
+  <> " ("
   <> int.to_string(bytes)
   <> " bytes)"
+}
+
+fn between_quotes(key: String) -> String {
+  let escaped =
+    key
+    |> binary_replace("\\", "\\\\", [Global])
+    |> binary_replace("\"", "\\\"", [Global])
+  "\"" <> escaped <> "\""
 }
 
 /// The longest prefix of at most `size` bytes that ends at a character.
@@ -242,21 +251,38 @@ fn byte_size(text: String) -> Int {
 }
 
 fn has(text: String, any patterns: List(String)) -> Bool {
-  split(text, on: patterns) != [text]
+  binary_match(text, patterns) != Nomatch
 }
 
-fn split(text: String, on patterns: List(String)) -> List(String) {
-  binary_split(text, patterns, [Global])
+fn split(text: String, on separator: String) -> List(String) {
+  binary_split(text, separator, [Global])
 }
 
-type SplitOption {
-  /// Split at each match and not only at the first.
+type Option {
+  /// At each match and not only at the first.
   Global
 }
+
+/// Erlang answers the atom `nomatch`, or the place of the first match, which
+/// nothing here looks at.
+type Match {
+  Nomatch
+}
+
+@external(erlang, "binary", "match")
+fn binary_match(text: String, patterns: List(String)) -> Match
 
 @external(erlang, "binary", "split")
 fn binary_split(
   text: String,
-  patterns: List(String),
-  options: List(SplitOption),
+  separator: String,
+  options: List(Option),
 ) -> List(String)
+
+@external(erlang, "binary", "replace")
+fn binary_replace(
+  text: String,
+  pattern: String,
+  replacement: String,
+  options: List(Option),
+) -> String
