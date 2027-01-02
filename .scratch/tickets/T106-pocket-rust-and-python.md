@@ -268,14 +268,14 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `6cd04b8`, unless a line names another commit. The commits after it
+Quoted outputs are from commit `2335c84`, unless a line names another commit. The commits after it
 change only this ticket.
 
 - **Baseline:** `just check` at `ef815f0`, before any edit: "All checks passed and the worktree is
   unchanged."
 - **Commits**, from `0d397e7`: `d63e28f` and `72e329b` (the pocket and its model), `327542d` and
   `579c955` (Python and its model), `f950599` (`test-doc-default`), `5017887` (handbook), `6cd04b8`
-  (gaps in the tests, found by planting faults).
+  (gaps in the tests, found by planting faults), `2335c84` (findings of the first review).
 
 ### Allowed by the maintainer on 2027-01-01, by question dialog
 
@@ -290,7 +290,8 @@ change only this ticket.
 The maintainer asked for a rebuild after the first complete build. The second changed two things
 inside. Asked whether that was enough, the maintainer chose to start from an empty file. The third
 build is the one here. It keeps the specifications, the public interface and the tests of the first
-build, and `6cd04b8` adds tests. The first two are not pushed.
+build; `6cd04b8` and `2335c84` add tests. The first two are not pushed. The lines of the third are
+those of `6cd04b8`; `__clear__` came later and adds six.
 
 | | First | Second | Third |
 | --- | --- | --- | --- |
@@ -326,22 +327,18 @@ build, and `6cd04b8` adds tests. The first two are not pushed.
   classes of `_exceptions.py` themselves. It does not use `import_exception!` of PyO3, which panics if
   the import fails. Here a failed lookup raises its own error, and the pocket is unchanged. Outcomes,
   reasons, marks, places and fates still cross as tags.
-- **No `__clear__`.** The ticket asks for one. A cycle goes through the Python `Pocket`, and the
-  collector clears that. `test_gc.py` frees a cycle through a queued, a held and a deferred payload
-  and through a note, and each of the four fails without `__traverse__`. See "Limits" for the one case
-  that leaks.
 - **Refusals.** `Refusal` is one flat enum. The reasons of the record queue that are about which held
   set is open map to `NotHeld`, and no caller meets them: a pocket passes only its own open held set.
 
 ### Limits
 
-- A payload or a note leaks if it refers to the native object behind a `Pocket`, and not to the
-  `Pocket`. No call of the package gives that object out, but `gc.get_referents(pocket)` does, and so
-  does the private attribute `_native`.
 - A `record_key` or a `rank` of the wrong type raises `TypeError` with a text about "argument
   'record'", because the two cross to Rust with the payload as one tuple.
-- While the bridge makes an exception, some Python code runs and the pocket is in use. A signal handler
-  that calls the same pocket at that moment should get PyO3's `RuntimeError`. This was not tested.
+- Python code that runs in the middle of a call finds the pocket in use, and a call or a property of the
+  same pocket then raises PyO3's `RuntimeError`. This was seen with the finalizer of an acked payload
+  that reads the pocket during `end_hold`: "Already mutably borrowed". The `end_hold` itself was
+  complete. A signal handler that runs while the bridge makes an exception should get the same error;
+  that was not tested.
 
 ### Obligations
 
@@ -375,21 +372,25 @@ move is arithmetic, and has no test.
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.11% |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.71% |
 | `just test`, in it | 0 | "84 tests run: 84 passed, 0 skipped" |
 | `just test-doc-default`, in it | 0 | 29 doc examples of `pocket`; no `testing` feature is on |
 | `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
 | `just effects`, in it | 0 | passed |
 | `just check-specs`, in it | 0 | 1, 2 and 3 files, each "0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed" |
-| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "119 passed" (`libpachinko-py`) |
+| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "132 passed" (`libpachinko-py`) |
 | `just check-agents`, in it | 0 | `AGENTS.md` has 234 words |
 
 **Faults were planted in scratch copies** to see the tests fail:
 
-- `just mutants --package pocket`: "60 mutants tested in 31s: 46 caught, 14 unviable".
+- `just mutants --package pocket` at `6cd04b8`: "60 mutants tested in 31s: 46 caught, 14 unviable".
 - 15 faults by hand in `pocket`, with the tests of `6cd04b8`: 15 caught.
 - 23 faults by hand in the bridge and the Python package at `327542d`, and 16 more with the tests of
   `6cd04b8`: all caught.
+- The faults of the first review, with the tests of `2335c84`: a failed lookup of an exception that
+  panics, each of the 17 field names of the answers changed, a `__clear__` that does nothing, a number
+  checked before a broken record key, and `place` and `rank_memory` taken by their `.value`: all
+  caught.
 - One fault cannot be seen: ignoring `rank_memory`. `EveryKey` is both the only kind and the default.
 - `testing` turned on in each of four manifests, for the function in `test-doc-default`: exit 1 each
   time, with the name of the package and the library.
