@@ -215,14 +215,15 @@ commits, duty map, and traces.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `34fdb00`, unless a line names another commit. The commit after it
+Quoted outputs are from commit `862fc94`, unless a line names another commit. The commit after it
 changes only this ticket. `origin/main` was still at `f5012bd` when it was last fetched, on
 2027-01-01, so there was nothing to merge.
 
 - **Baseline:** `just check` at `f5012bd`, before any edit: "All checks passed and the worktree is
   unchanged."; "242 passed" in the Python tests.
 - **Commits:** `2f23ace` (crate, gates, decision `0043`), `c081c29` (specifications and decisions),
-  `7413b4f` (handbook and drawings), and two after review, `a9e16b9` and `34fdb00`.
+  `7413b4f` (handbook and drawings), two after review, `a9e16b9` and `34fdb00`, and two after Copilot's
+  review of the pull request, `5765f6f` and `862fc94`.
 - **Duty map:** built from the deletion, not from this ticket's table. A script compared it with the
   lines and the declared names that left `docs/specs/pachinko.allium`, and found none without a row.
   All three reviewers then looked for a lost duty, one of them without the map, and found none.
@@ -234,6 +235,15 @@ changes only this ticket. `origin/main` was still at `f5012bd` when it was last 
 - Changes in five files outside "Files touched", because the cutover made their text untrue:
   `README.md` (lines 11 and 40), `CONTRIBUTING.md` (39), the comment in `rustqual.toml` (28 and 29),
   and decisions `0020` and `0027`.
+
+### Ruled by the maintainer on 2027-01-01, at the push
+
+- The counter's limit, and a pocket that takes any text as its key: keep both.
+- On the board's answers read ahead: "imo, the board should have its own specs that are independent of
+  the pockets. it is another layer of abstraction. Each distinct layer should have its own specs that
+  focus on modeling from that perspective." The maintainer then chose to land this pull request as it
+  is, and to give the new shape a ticket of its own before any board code. `T105` and `T106` do not wait
+  for it, and `pocket.allium` may go on importing `record-queue.allium`.
 
 ### Differences from this ticket
 
@@ -250,7 +260,8 @@ changes only this ticket. `origin/main` was still at `f5012bd` when it was last 
   number that a revived pocket takes. It reads that answer through a `deferred` specification, defined
   only by reference to the rules of the other module. Rejected: a field that keeps the caller's facts
   during the call, because only `parked` is stored; and judging ranks and marks again in the caller,
-  because the repeats had to go.
+  because the repeats had to go. The rule also makes the call, except that it only reads which pocket is
+  next: asking changes nothing, and a question beside the pull would be asked too late.
 - **The counter's limit.** `next_position` is at most 2^63 - 3 before a publish or a release. Beyond
   that the board promises nothing about either. At a million numbers a second that is about 290,000
   years away. Rejected: a new refusal, which every publisher would have to handle.
@@ -284,14 +295,15 @@ copy: a clock read, a ban left out of its `clippy.toml`, a deeply nested functio
 `7413b4f` a reviewer repeated this with other faults. Every one was caught. `just check-specs` fails
 with `allium.use.unresolvedPath` if `crates/pocket/specs/` is left out.
 
-**What the gate does not see.** The pinned checker passes an undeclared `deferred` name, and a misspelt
-argument, enum value or field across modules. The handbook says so now. A scratch script checked these
-over the four specifications at `34fdb00`, and found nothing: 39 calls, 113 enum values, 21 answers read
-ahead and 639 fields. It first caught a planted mistake of each kind. It is not in the repository.
+**What the gate does not see.** The pinned checker passes an undeclared `deferred` name, a misspelt
+argument, enum value or field across modules, and a value that `ensures` reads too late. The handbook
+says so now. A scratch script checked these
+over the four specifications at `862fc94`, and found nothing: 37 calls, 113 enum values, 21 answers read
+ahead and 634 fields. It first caught a planted mistake of each kind. It is not in the repository.
 
 ### The two worked traces, and the answers read ahead
 
-Each reference is a file and the line where the rule starts, at `34fdb00`. B is
+Each reference is a file and the line where the rule starts, at `862fc94`. B is
 `docs/specs/pachinko.allium`, PK `crates/pocket/specs/pocket.allium`, PQ
 `docs/specs/pocket-queue.allium`, RQ `crates/record-queue/specs/record-queue.allium`. Times are
 seconds; `discard_ttl` and `dead_letter_ttl` are 12 hours, 43,200 s.
@@ -303,22 +315,22 @@ remembers `k1` at rank 7. `next_position` is 9, `latest` is 100, the clock reads
 
 | Publish | Rule | Looked at, in order | Answer |
 | --- | --- | --- | --- |
-| `tenant/a`, `k1`, rank 2^63 | `RefusePublishRankOutOfRange` B 702 | `valid_rank` false. No name, pocket or clock | `rank_out_of_range` |
+| `tenant/a`, `k1`, rank 2^63 | `RefusePublishRankOutOfRange` B 711 | `valid_rank` false. No name, pocket or clock | `rank_out_of_range` |
 | `tenant/a`, `x/y`, rank 2^63 | the same | The rank comes first, so the bad name is not reported | `rank_out_of_range` |
-| `tenant/a`, `x/y`, rank 7 | `RefusePublishInvalidRecordName` B 712 | `valid_rank` true, `valid_record_name` false ("/" in a record key). No pocket or clock | `invalid_record_name` |
-| `tenant/a`, `k1`, rank 7 | `RefusePublishEqualRank` B 723 | Rank and name valid; the pocket exists; `to_publish(pocket, k1, 7, 9, payload)` has `refusal` = `core/equal_rank` | `equal_rank` |
+| `tenant/a`, `x/y`, rank 7 | `RefusePublishInvalidRecordName` B 721 | `valid_rank` true, `valid_record_name` false ("/" in a record key). No pocket or clock | `invalid_record_name` |
+| `tenant/a`, `k1`, rank 7 | `RefusePublishEqualRank` B 732 | Rank and name valid; the pocket exists; `to_publish(pocket, k1, 7, 9, payload)` has `refusal` = `core/equal_rank` | `equal_rank` |
 
 The last one, all the way down:
 
 | Step | Where | What happens |
 | --- | --- | --- |
-| 1 | B 723 | Calls `pockets/Publish(pocket, k1, 7, next_number: 9, payload)` |
+| 1 | B 732 | Calls `pockets/Publish(pocket, k1, 7, next_number: 9, payload)` |
 | 2 | PK 311 | `position` is null and 9 is not the last number, so the number is in order. core's answer has a refusal. Calls `core/Publish(…, arrival: 9)` and changes nothing |
 | 3 | RQ 428 | No record `k1`; the remembered rank is 7 and equal. Emits `Refused(equal_rank)` |
-| 4 | B 723 | Answers `Refused(tenant/a, k1, equal_rank)` |
+| 4 | B 732 | Answers `Refused(tenant/a, k1, equal_rank)` |
 
-The accepting rules stay out: `PublishShedsNothing` B 634 and `PublishShedsVersion` B 662 need
-`refusal = null`, and `PublishIntoNewPocket` B 604 needs no such pocket. After: `next_position` 9,
+The accepting rules stay out: `PublishShedsNothing` B 641 and `PublishShedsVersion` B 670 need
+`refusal = null`, and `PublishIntoNewPocket` B 610 needs no such pocket. After: `next_position` 9,
 `latest` 100, the pocket idle. None of the refusing rules has a `let at`, so none reads the clock.
 With a stored record `k1` at rank 7 the last row is the same, by the first half of step 3's guard.
 
@@ -329,25 +341,25 @@ Before: pocket `tenant/a`, `position` 0, `next_position` 4, `latest` 0. Records 
 
 | Time | Call | Rules | State afterwards |
 | --- | --- | --- | --- |
-| 10 | `Pull(c1, 3)` | B 799, PQ 50, PK 331, RQ 455, RQ 516 | Lease L, `consecutive_expiries` 0. k1, k2, k3 held. `latest` 10 |
-| - | Publish `k1` rank 2, `a2` | B 634, PK 244, RQ 387 | `a2` deferred at 4. `used` 1, `next_position` 5. No clock read |
-| 20 | `Ack(L, tenant/a, k2)` | B 897, PK 359, RQ 540 | k2 acked. `latest` 20 |
-| 25 | `Nack(L, tenant/a, k3)` | B 1005, PK 370, RQ 604 | k3 nacked, `nack_note` 25. `latest` 25 |
+| 10 | `Pull(c1, 3)` | B 809, PQ 50, PK 331, RQ 455, RQ 516 | Lease L, `consecutive_expiries` 0. k1, k2, k3 held. `latest` 10 |
+| - | Publish `k1` rank 2, `a2` | B 641, PK 244, RQ 387 | `a2` deferred at 4. `used` 1, `next_position` 5. No clock read |
+| 20 | `Ack(L, tenant/a, k2)` | B 905, PK 359, RQ 540 | k2 acked. `latest` 20 |
+| 25 | `Nack(L, tenant/a, k3)` | B 1013, PK 370, RQ 604 | k3 nacked, `nack_note` 25. `latest` 25 |
 | - | Publish `k3` rank 2, `c2` | as for `k1` | `c2` deferred at 5. `used` 1, `next_position` 6 |
-| 28 | `Nack(L, tenant/a, k3)` again | B 1005, PK 370, RQ 618 | The note stays 25. The lease is renewed. `latest` 28 |
+| 28 | `Nack(L, tenant/a, k3)` again | B 1013, PK 370, RQ 618 | The note stays 25. The lease is renewed. `latest` 28 |
 
 Then, at 30, `Release(c1, L)`:
 
 | Step | Where | What happens |
 | --- | --- | --- |
-| 1 | `ReleaseEndsLease` B 1174 | `at` = max(30, 28) = 30. Calls `EndHold(pocket, move, 6)` |
+| 1 | `ReleaseEndsLease` B 1182 | `at` = max(30, 28) = 30. Calls `EndHold(pocket, move, 6)` |
 | 2 | PK 427 | 3 records, and 1 that the end removes (`k2`: marked, nothing deferred; `ending_records` PK 130). 3 > 1, so `position` is 6 and the fate is `queued`. Calls `core/End` |
 | 3 | RQ 686 | Takes k1, k2, k3, by position |
 | 4 | k1: RQ 729 | Unsettled, deferred. Sheds rank 1 `a1` as superseded. `k1` is queued at 1 with rank 2 `a2` |
 | 5 | k2: RQ 756, RQ 847 | Acked, nothing deferred. The record goes, and rank 1 is remembered for `k2` |
 | 6 | k3: RQ 811 | Nacked, deferred. Sheds rank 1 `c1` as nacked, note 25. `k3` is queued at 5 with rank 2 `c2`. The key has not left, so no rank is remembered |
-| 7 | B 1174 | Fate `queued`, so one number is used: `next_position` 7. Lease released, `ended_at` 30, `latest` 30. Answers `Released(…, queued)`. Emits `LeaseEnded(L, [k1, k3], 30)` |
-| 8 | `KeepShedVersions` B 1341 | In the order of the list: the two entries below |
+| 7 | B 1182 | Fate `queued`, so one number is used: `next_position` 7. Lease released, `ended_at` 30, `latest` 30. Answers `Released(…, queued)`. Emits `LeaseEnded(L, [k1, k3], 30)` |
+| 8 | `KeepShedVersions` B 1350 | In the order of the list: the two entries below |
 
 | Entry, in this order | Key, rank, payload | Times and consumer |
 | --- | --- | --- |
@@ -356,17 +368,18 @@ Then, at 30, `Release(c1, L)`:
 
 After: the pocket is queued at 6 with `k1` at 1 and `k3` at 5, and remembers `k2` at rank 1. No
 lease is active, no count of lapses is kept. Invariants: every number is below 7; 1 and 5 differ (B
-1535); `k2` has no record, so no record is at or below its remembered rank (RQ 877).
+1544); `k2` has no record, so no record is at or below its remembered rank (RQ 877).
 
-**If the lease lapses instead,** at a tick at time T: `LeaseLapses` B 1243, then
-`LeaseExpiryKeepsPlace` B 1282 (0 + 1 < 3), then `EndHoldKeepsPlace` PK 417. Steps 3 to 6 and 8 are
+**If the lease lapses instead,** at a tick at time T: `LeaseLapses` B 1252, then
+`LeaseExpiryKeepsPlace` B 1291 (0 + 1 < 3), then `EndHoldKeepsPlace` PK 417. Steps 3 to 6 and 8 are
 the same with T for 30. The pocket keeps position 0, no number is used, and the lease facility keeps
 the count 1 (B 230).
 
 #### Answers read ahead
 
 The definition is in B, "Calls to a pocket" (B 533), and in PK, "Answers read ahead" (PK 159). n is
-the number that is offered.
+the number that is offered. The board takes it in a `let`, so that the answer and the call get the
+same one. It reads `to_ask` without a call, because asking changes nothing.
 
 | Answer | Branch | The callee's rule | What the caller does |
 | --- | --- | --- | --- |
@@ -382,33 +395,33 @@ the number that is offered.
 | | stale | RQ 406 | PK 244: used 0, not revived |
 | | refusal equal_rank | RQ 428 | PK 311: nothing, not revived |
 | the same, n the last number | not asked | none | PK 299: refused before core is called |
-| `PocketAnswers.to_create` | refusal null | PK 186 | B 604: `next_position` + 2, `created` |
-| | refusal number_out_of_range | PK 210 | No rule. It needs n = 2^63 - 1, and the board's limit is 2^63 - 3: B 558 |
-| `PocketAnswers.to_publish` | shed null: outcome new_key or superseded | PK 244, PK 272 | B 634: converts the outcome, `next_position` + used. `latest` stays |
-| | shed not null: outcome superseded or stale | the same two | B 662: converts the outcome, `next_position` + used, a `Discard`, `latest` |
-| | refusal equal_rank | PK 311 | B 723: refuses, nothing else |
-| | refusal number_out_of_range | PK 299 | No rule: the same limit, B 558 |
-| `PocketQueueAnswers.to_ask` | a pocket | PQ 50 | B 799: claims it |
-| | pocket null | PQ 58 | B 845 |
-| `PocketAnswers.to_pull` | records, pocket queued | PK 331, RQ 455 | B 799: lease and batch. The limit is 1 or more, and so is the cap |
-| | limit below 1, pocket queued: no records, core answers `NothingHeld` | PK 331, RQ 473 | The board never gets here: B 855 answers a limit below 1 without a lease. Other code gets an empty list (PK 328) |
-| | records, maybe none, pocket held | PK 337, RQ 491 | B 775: renews the lease, also for an empty batch |
-| | refusal pocket_not_claimable | PK 348 | Cannot happen: the front is queued, and a leased pocket is held (B 1501) |
-| `PocketAnswers.to_ack` | refusal null | PK 359, RQ 540 or RQ 553 | B 897: renews the lease, count 0, `latest` |
-| | record_not_held | RQ 583 | B 965: refuses, nothing else |
-| | mark_conflict | RQ 592 | B 985: refuses, nothing else |
-| | not_held | PK 382 | Cannot happen: B 1501 |
-| `PocketAnswers.to_nack` | refusal null | PK 370, RQ 604 or RQ 618 | B 1005: as for an ack; the note is `at` |
-| | record_not_held | RQ 648 | B 1077: refuses, `latest` stays |
-| | mark_conflict | RQ 657 | B 1102: refuses, `latest` stays |
-| | not_held | PK 388 | Cannot happen: B 1501 |
-| `PocketAnswers.to_end_hold`, move | fate queued | PK 427 | B 1174: uses 1 number |
-| | fate idle | PK 439 | B 1174: uses none |
-| `PocketAnswers.to_end_hold`, keep | fate queued | PK 417 | B 1282: keeps the count + 1 |
-| | fate idle | PK 439 | B 1282: keeps no count |
-| `PocketAnswers.to_end_hold`, park | fate parked | PK 450 | B 1254: keeps no count |
-| `PocketAnswers.to_end_hold`, any | shed | RQ 686 | B 1341, through `LeaseEnded` |
-| | refusal not_held | PK 461 | Cannot happen: B 1501 |
+| `PocketAnswers.to_create` | refusal null | PK 186 | B 610: `next_position` + 2, `created` |
+| | refusal number_out_of_range | PK 210 | No rule. It needs n = 2^63 - 1, and the board's limit is 2^63 - 3: B 564 |
+| `PocketAnswers.to_publish` | shed null: outcome new_key or superseded | PK 244, PK 272 | B 641: converts the outcome, `next_position` + used. `latest` stays |
+| | shed not null: outcome superseded or stale | the same two | B 670: converts the outcome, `next_position` + used, a `Discard`, `latest` |
+| | refusal equal_rank | PK 311 | B 732: refuses, nothing else |
+| | refusal number_out_of_range | PK 299 | No rule: the same limit, B 564 |
+| `PocketQueueAnswers.to_ask` | a pocket | PQ 50 | B 809: claims it |
+| | pocket null | PQ 58 | B 854 |
+| `PocketAnswers.to_pull` | records, pocket queued | PK 331, RQ 455 | B 809: lease and batch. The limit is 1 or more, and so is the cap |
+| | limit below 1, pocket queued: no records, core answers `NothingHeld` | PK 331, RQ 473 | The board never gets here: B 863 answers a limit below 1 without a lease. Other code gets an empty list (PK 328) |
+| | records, maybe none, pocket held | PK 337, RQ 491 | B 785: renews the lease, also for an empty batch |
+| | refusal pocket_not_claimable | PK 348 | Cannot happen: the front is queued, and a leased pocket is held (B 1510) |
+| `PocketAnswers.to_ack` | refusal null | PK 359, RQ 540 or RQ 553 | B 905: renews the lease, count 0, `latest` |
+| | record_not_held | RQ 583 | B 973: refuses, nothing else |
+| | mark_conflict | RQ 592 | B 993: refuses, nothing else |
+| | not_held | PK 382 | Cannot happen: B 1510 |
+| `PocketAnswers.to_nack` | refusal null | PK 370, RQ 604 or RQ 618 | B 1013: as for an ack; the note is `at` |
+| | record_not_held | RQ 648 | B 1085: refuses, `latest` stays |
+| | mark_conflict | RQ 657 | B 1110: refuses, `latest` stays |
+| | not_held | PK 388 | Cannot happen: B 1510 |
+| `PocketAnswers.to_end_hold`, move | fate queued | PK 427 | B 1182: uses 1 number |
+| | fate idle | PK 439 | B 1182: uses none |
+| `PocketAnswers.to_end_hold`, keep | fate queued | PK 417 | B 1291: keeps the count + 1 |
+| | fate idle | PK 439 | B 1291: keeps no count |
+| `PocketAnswers.to_end_hold`, park | fate parked | PK 450 | B 1263: keeps no count |
+| `PocketAnswers.to_end_hold`, any | shed | RQ 686 | B 1350, through `LeaseEnded` |
+| | refusal not_held | PK 461 | Cannot happen: B 1510 |
 
 ### Reviews
 
@@ -442,6 +455,19 @@ two low findings on wording, both valid. C1a: say that the limit is tested befor
 release. C2a: the board checks a record name before a publish, not before every call. Fixed in
 `34fdb00`, which the triage session checked. No third round.
 
+Copilot's review of the pull request, at `14a43b1`: three comments. The reviews above had missed the first.
+
+| Comment | Severity | Verdict and reason |
+| --- | --- | --- |
+| Four rules offered a pocket `next_position` after they had raised it | high | Valid. An argument of a call in `ensures` reads the state after the rule. The traces had used the number that was meant, and so hid it. Fixed in `5765f6f` with a `let` |
+| The pocket did not say in which order it shows its held records | high | Valid. The board promises that order. Fixed in `5765f6f` |
+| `just test-doc-default` does not check that `pocket/testing` stays off | medium | Not for this ticket, which says "no graph check". `T106` adds it. It could not fail today: `pocket` has no dependency, and no crate depends on it |
+
+The builder then looked for the first fault in all 95 rules of the four specifications, and found one more
+of its kind: a claim asked which pocket is next beside the pull that changes the answer. Fixed
+in `5765f6f` too. GitHub Copilot CLI, by reading only and without the builder's list, then read the same 95
+rules at `5765f6f` and found no other.
+
 ### Left for later tickets
 
 - **`T105` and `T106`:** nothing in them was found to be wrong. Two things to know: the checker has the
@@ -450,6 +476,8 @@ release. C2a: the board checks a record name before a publish, not before every 
   list or vector.
 - **Board slice 1** settles how the board keeps every shed version if dropping an acked payload panics.
   The specification states the duty and leaves the way open. Its counter should use checked addition.
+- **The board's specification as a layer of its own** gets its own ticket, after this one and before board
+  slice 1. Once the file imports nothing, the checker asks for a waiver on `Consumer` again.
 - **A gate for calls across modules** would close the checker's blind spot for good.
 - `README.md` lines 5 and 49 name `docs/specs/pachinko.allium` alone as the specification. That is not
   false, but it is incomplete.
