@@ -8,21 +8,23 @@ requires: []
 
 # Architecture
 
-The workspace holds five crates
-([decision 0001](../decisions/0001-library-and-service.md),
-[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md),
-[decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md)).
-`libpachinko` holds the board, its leases and the pocket queue, and performs no effect;
-`pachinko` is the service and supplies real effects; `pocket` holds one pocket with no
-effects; `record-queue` (working placeholder name) holds the queue within a single pocket
-with no effects; and `record-queue-py` exposes `record-queue` to Python via PyO3.
-`pachinko` depends on `libpachinko` and `record-queue-py` depends on `record-queue`, never
-the reverse. `libpachinko` will use `pocket`, and `pocket` will use `record-queue`. The
-specifications in `docs/specs/` and `crates/*/specs/` decide behaviour.
+The workspace holds six crates ([decision 0001](../decisions/0001-library-and-service.md),
+[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md), [decision
+0043](../decisions/0043-pocket-crate-and-libpachinko-py.md)). `libpachinko` holds the
+board, its leases and the pocket queue, and performs no effect; `pachinko` is the service
+and supplies real effects; `pocket` holds one pocket with no effects; `record-queue`
+(working placeholder name) holds the queue within a single pocket with no effects;
+`record-queue-py` exposes `record-queue` to Python via PyO3; and `libpachinko-py` will
+expose the pocket, and later the board, in the same way. `pachinko` and `libpachinko-py`
+depend on `libpachinko`, and `record-queue-py` depends on `record-queue`, never the
+reverse. `libpachinko` and `libpachinko-py` will use `pocket`, and `pocket` will use
+`record-queue`. The specifications in `docs/specs/` and `crates/*/specs/` decide
+behaviour.
 
-`libpachinko`, `pachinko` and `pocket` are stubs today: the two libraries export
-`version()`, and the binary prints `pachinko <version>` and exits. `record-queue` and
-`record-queue-py` create queues, publish versions and inspect which keys have a record.
+`libpachinko`, `libpachinko-py`, `pachinko` and `pocket` are stubs today: the libraries
+export `version()`, and the binary prints `pachinko <version>` and exits. `record-queue`
+and `record-queue-py` create queues, publish versions and inspect which keys have a
+record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 
