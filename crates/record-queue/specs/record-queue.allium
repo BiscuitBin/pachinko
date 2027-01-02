@@ -19,7 +19,7 @@
 -- Excludes
 --   - The pocket around a record queue, and its states:
 --     crates/pocket/specs/pocket.allium.
---   - The order of the pockets: docs/specs/pocket-queue.allium.
+--   - The order of the pockets: docs/specs/pachinko.allium.
 --   - Leases, consumers, clocks, expiry, parking, decay, record-name
 --     validation, and the publish outcome created:
 --     docs/specs/pachinko.allium.
