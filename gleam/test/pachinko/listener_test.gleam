@@ -1,40 +1,277 @@
-import gleam/erlang/process.{type Pid}
-import gleam/otp/static_supervisor as supervisor
-import pachinko/listener
+//// The adapter to cowboy, over real sockets. "O" numbers are rulings of the
+//// Oracle. What a request gets from the service is tested in `http_test`.
 
-/// Oracle ruling O51: no route answers 500.
-pub fn a_crash_answers_503_not_ready_test() -> Nil {
+import gleam/bit_array
+import gleam/dynamic.{type Dynamic}
+import gleam/erlang/atom.{type Atom}
+import gleam/erlang/process.{type Pid, type Subject}
+import gleam/http/response
+import gleam/int
+import gleam/list
+import gleam/otp/static_supervisor as supervisor
+import gleam/string
+import gleam/string_tree
+import pachinko/listener.{type Answer, type ListenError, type Request}
+
+/// Runs a function with the port of a listener and the process of its supervisor.
+fn with_listener(
+  handle handle: fn(Request) -> Answer,
+  run run: fn(Int, Pid, Subject(Result(Int, ListenError))) -> Nil,
+) -> Nil {
   let starts = process.new_subject()
-  let assert Ok(supervisor) =
+  let assert Ok(root) =
     supervisor.new(supervisor.OneForOne)
     |> supervisor.add(listener.supervised(
       host: "127.0.0.1",
       port: 0,
-      on_start: fn(started) { process.send(starts, started) },
-      // nolint: avoid_panic -- the crash under test
-      handle: fn(_request) { panic as "a crash on purpose" },
+      on_start: process.send(starts, _),
+      handle:,
     ))
     |> supervisor.start
   let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
-  let reply = exchange(port, "GET / HTTP/1.1\r\nhost: localhost\r\n\r\n")
-  stop(supervisor.pid)
-  assert reply
-    == #(
-      503,
-      [
-        #("connection", "close"),
-        #("content-length", "48"),
-        #("content-type", "application/json"),
-      ],
-      "{\"error\":\"not_ready\",\"message\":\"internal error\"}",
-    )
+  run(port, root.pid, starts)
+  process.unlink(root.pid)
+  stop(root.pid)
 }
+
+fn text(body: String) -> Answer {
+  response.new(200)
+  |> response.set_body(string_tree.from_string(body))
+  |> listener.Reply
+}
+
+fn exchange(port: Int, request: String) -> Reply {
+  let socket = connect(port)
+  send(socket, request)
+  let reply = receive_reply(socket)
+  // Each reply here closes the connection.
+  assert rest(socket) == ""
+  reply
+}
+
+const get = "GET / HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n"
+
+// --------------------------------------------------------------- failures ---
+
+const internal_error = #(
+  503,
+  [
+    #("connection", "close"),
+    #("content-length", "48"),
+    #("content-type", "application/json"),
+  ],
+  "{\"error\":\"not_ready\",\"message\":\"internal error\"}",
+)
+
+/// O51: no route answers 500. O40: the log names the place and not the values,
+/// though Gleam puts the value that did not match into the error.
+pub fn a_crash_answers_503_and_logs_no_payload_test() -> Nil {
+  let handle = fn(request: Request) {
+    let assert Ok(<<"expected">>) =
+      listener.read_body(request.body, max_bytes: 100, within_ms: 1000)
+    text("")
+  }
+  use port, _root, _starts <- with_listener(handle:)
+  let logs =
+    capture_logs(fn() {
+      let request =
+        "PUT / HTTP/1.1\r\nhost: localhost\r\ncontent-length: 6\r\n\r\nsecret"
+      assert exchange(port, request) == internal_error
+    })
+  // `capture_logs` shows each report of OTP as `report`, so there is none.
+  let assert [#("error", log)] = logs
+  assert string.starts_with(
+    log,
+    "a request failed: let_assert in pachinko/listener_test, line ",
+  )
+}
+
+pub fn a_request_that_is_killed_answers_503_test() -> Nil {
+  let handle = fn(_request) {
+    process.kill(process.self())
+    text("")
+  }
+  use port, _root, _starts <- with_listener(handle:)
+  let logs =
+    capture_logs(fn() {
+      assert exchange(port, get <> "\r\n") == internal_error
+    })
+  assert logs != []
+}
+
+pub fn hanging_up_sends_nothing_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: fn(_request) {
+    listener.HangUp
+  })
+  let _logs =
+    capture_logs(fn() {
+      let socket = connect(port)
+      send(socket, get <> "\r\n")
+      assert rest(socket) == ""
+    })
+  Nil
+}
+
+/// O51: these never reach our code, have no body, and do not name the server.
+pub fn a_request_that_cannot_be_parsed_gets_an_empty_answer_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: fn(_request) { text("") })
+  let requests = [
+    #("GET / HTTP/1.1\r\n\r\n", 400),
+    #("nonsense\r\n\r\n", 400),
+    #("GET /a\"b HTTP/1.1\r\nhost: localhost\r\n\r\n", 400),
+    #(get <> "content-length: 1\r\ncontent-length: 2\r\n\r\n", 400),
+    #(get <> "content-length: -5\r\n\r\n", 400),
+    #(get <> "content-length: 1\r\ntransfer-encoding: chunked\r\n\r\n", 400),
+    // Neither line ever ends.
+    #("GET /" <> string.repeat("a", times: 9000), 414),
+    #(get <> "a: " <> string.repeat("a", times: 9000), 431),
+    #("TRACE / HTTP/1.1\r\nhost: localhost\r\n\r\n", 501),
+    #("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", 501),
+    #("GET / HTTP/3.0\r\nhost: localhost\r\n\r\n", 505),
+  ]
+  use #(request, status) <- list.each(requests)
+  let empty = [#("connection", "close"), #("content-length", "0")]
+  assert exchange(port, request) == #(status, empty, "")
+}
+
+// --------------------------------------------------------------- requests ---
+
+/// Echoes what the handler gets to see.
+fn echo_request(request: Request) -> Answer {
+  let values =
+    list.key_filter(request.headers, "x-test")
+    |> list.map(bit_array.base16_encode)
+  text(request.method <> " " <> request.path <> " " <> string.join(values, "|"))
+}
+
+/// The query is gone also after an address without a path.
+pub fn a_path_arrives_raw_and_without_its_query_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: echo_request)
+  let paths = [
+    #("/a?b=c", "/a"),
+    #("/a?b=/c?d", "/a"),
+    #("http://localhost/a?b", "/a"),
+    #("http://localhost?b", "/"),
+    #("//a/./b/../c//", "//a/./b/../c//"),
+    #("/%2F%2f%252F%GG%", "/%2F%2f%252F%GG%"),
+    #("/a|b[c]", "/a|b[c]"),
+  ]
+  use #(target, path) <- list.each(paths)
+  let request =
+    "FOO "
+    <> target
+    <> " HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n"
+  assert exchange(port, request).2 == "FOO " <> path <> " "
+}
+
+pub fn a_header_arrives_as_bytes_and_twice_as_one_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: echo_request)
+  // `,` is 2C and a space is 20.
+  let request = get <> "X-Test: a\r\nx-test: b\r\n\r\n"
+  assert exchange(port, request).2 == "GET / 612C2062"
+  let socket = connect(port)
+  send(socket, get)
+  send_bytes(socket, <<"x-test: ", 0xff, "\r\n\r\n">>)
+  assert receive_reply(socket).2 == "GET / FF"
+}
+
+/// The documented limit of 16 MiB, in one piece and with no length given.
+pub fn a_large_body_arrives_whole_test() -> Nil {
+  let size = 16_777_216
+  let handle = fn(request: Request) {
+    case listener.read_body(request.body, max_bytes: size, within_ms: 30_000) {
+      Ok(body) -> text(int.to_string(bit_array.byte_size(body)))
+      Error(listener.TooLarge) -> text("too large")
+      Error(listener.TooSlow) -> text("too slow")
+    }
+  }
+  use port, _root, _starts <- with_listener(handle:)
+  let data = string.repeat("x", times: size)
+  let length = "content-length: " <> int.to_string(size) <> "\r\n\r\n"
+  assert exchange(port, get <> length <> data).2 == int.to_string(size)
+  let chunk = "transfer-encoding: chunked\r\n\r\n1000000\r\n" <> data <> "\r\n"
+  assert exchange(port, get <> chunk <> "0\r\n\r\n").2 == int.to_string(size)
+  assert exchange(port, get <> chunk <> "1\r\nx\r\n0\r\n\r\n").2 == "too large"
+}
+
+/// The largest `--request-timeout-ms`.
+pub fn a_body_may_have_all_the_time_there_is_test() -> Nil {
+  let handle = fn(request: Request) {
+    let within_ms = 9_223_372_036_854_775_807
+    let assert Ok(body) =
+      listener.read_body(request.body, max_bytes: 10, within_ms:)
+    let assert Ok(body) = bit_array.to_string(body)
+    text(body)
+  }
+  use port, _root, _starts <- with_listener(handle:)
+  assert exchange(port, get <> "content-length: 2\r\n\r\nhi").2 == "hi"
+}
+
+// -------------------------------------------------------------- lifetime ---
+
+/// ranch clears up after a listener that ends, and may do so after the next one has
+/// started. The next one must not lose its settings by that.
+pub fn a_listener_that_ends_starts_again_test() -> Nil {
+  use _port, root, starts <- with_listener(handle: echo_request)
+  let assert [old] = children(root)
+  stop(old)
+  let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
+  // Answers when ranch has cleared up.
+  let _state = state_of(atom.create("ranch_server"))
+  assert exchange(port, get <> "\r\n").0 == 200
+}
+
+pub fn an_address_that_is_none_is_reported_test() -> Nil {
+  let starts = process.new_subject()
+  // The supervisor that fails is linked to this process.
+  process.trap_exits(True)
+  list.each(["localhost", "", "127.1", "[::1]", "é"], fn(host) {
+    let assert Error(_) =
+      supervisor.new(supervisor.OneForOne)
+      |> supervisor.add(listener.supervised(
+        host:,
+        port: 0,
+        on_start: process.send(starts, _),
+        handle: echo_request,
+      ))
+      |> supervisor.start
+    assert process.receive(starts, within: 5000)
+      == Ok(Error(listener.ListenError("einval")))
+  })
+  process.trap_exits(False)
+}
+
+// ---------------------------------------------------------------- helpers ---
+
+type Socket
+
+/// Status, headers and body.
+type Reply =
+  #(Int, List(#(String, String)), String)
 
 @external(erlang, "gen_server", "stop")
 fn stop(supervisor: Pid) -> Nil
 
-@external(erlang, "pachinko_test_ffi", "ask")
-fn exchange(
-  port: Int,
-  request: String,
-) -> #(Int, List(#(String, String)), String)
+@external(erlang, "pachinko_owner_test_ffi", "children")
+fn children(supervisor: Pid) -> List(Pid)
+
+@external(erlang, "pachinko_owner_test_ffi", "capture_logs")
+fn capture_logs(run: fn() -> Nil) -> List(#(String, String))
+
+@external(erlang, "pachinko_raw_http_ffi", "connect")
+fn connect(port: Int) -> Socket
+
+@external(erlang, "pachinko_raw_http_ffi", "send")
+fn send(socket: Socket, data: String) -> Nil
+
+@external(erlang, "pachinko_raw_http_ffi", "send")
+fn send_bytes(socket: Socket, data: BitArray) -> Nil
+
+@external(erlang, "pachinko_raw_http_ffi", "receive_reply")
+fn receive_reply(socket: Socket) -> Reply
+
+@external(erlang, "pachinko_raw_http_ffi", "rest")
+fn rest(socket: Socket) -> String
+
+@external(erlang, "sys", "get_state")
+fn state_of(name: Atom) -> Dynamic
