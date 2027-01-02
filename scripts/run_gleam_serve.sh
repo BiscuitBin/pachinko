@@ -52,7 +52,15 @@ for name in $(env | LC_ALL=C sed -n 's/^\(ERL_[A-Za-z0-9_]*\)=.*/\1/p'); do
 done
 
 # No signal ends these commands halfway, or the folder would stay.
-folder=$(trap '' INT TERM; made=$(mktemp -d) && mkfifo "$made/pipe" && printf '%s' "$made")
+folder=$(
+  trap '' INT TERM
+  made=$(mktemp -d) || exit 1
+  mkfifo "$made/pipe" || { rm -rf "$made"; exit 1; }
+  printf '%s' "$made"
+) || {
+  printf '%s\n' 'there is no pipe for the signals: mktemp or mkfifo failed' >&2
+  exit 1
+}
 # Opened for both, so that it does not wait for a reader.
 exec 3<>"$folder/pipe"
 exec 4<"$folder/pipe"
