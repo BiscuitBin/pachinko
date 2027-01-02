@@ -34,7 +34,7 @@ what costs it brings. Decisions about queue behaviour belong in
 | [0016](0016-release-process.md) | The release process | Accepted |
 | [0017](0017-mutation-bench-and-fuzz.md) | Mutation testing and benchmarks | Accepted |
 | [0018](0018-renovate.md) | Dependency updates through Renovate | Accepted |
-| [0019](0019-service-runtime-tokio-and-http.md) | Service runtime: tokio, one owner task and HTTP/JSON | Accepted |
+| [0019](0019-service-runtime-tokio-and-http.md) | Service runtime: tokio, a Kameo board actor and HTTP/JSON | Accepted |
 | [0020](0020-held-set-until-lease-ends.md) | Held records kept until the lease ends | Accepted |
 | [0021](0021-project-managed-quint-cli.md) | A project-managed Quint CLI | Superseded by 0037 |
 | [0022](0022-quint-model-of-the-queue.md) | A Quint model of the queue | Superseded by 0037 |

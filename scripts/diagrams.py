@@ -357,31 +357,32 @@ def effects_boundary():
 
 
 def owner_task():
-    """Decision 0019: one task owns the board."""
+    """Decision 0019: one Kameo actor owns the board."""
     b = [box(16, 92, 112, 52, "publishers\nand consumers", size=12)]
     b += [frame(196, 28, 548, 226), text(210, 46, "pachinko, one process", bold=True)]
     for i in (2, 1, 0):
         b.append(box(216 + 6 * i, 92 - 6 * i, 112, 52, "" if i else "axum handlers", size=12))
     b.append(arrow([(128, 118), (216, 118)]))
     b.append(text(162, 98, "HTTP/1.1\nJSON", size=11, muted=True, anchor="middle", middle=True))
-    b.append(box(478, 86, 124, 64, "owner task:\nowns the board", fill="info", bold=True))
-    b.append(arrow([(340, 104), (478, 104)]))
-    b.append(text(409, 92, "commands (bounded)", size=12, anchor="middle"))
+    b.append(box(478, 86, 124, 64, "Kameo actor:\nowns the board", fill="info", bold=True))
+    b.append(box(426, 90, 52, 28, "inbox", size=12))
+    b.append(arrow([(340, 104), (426, 104)]))
+    b.append(text(383, 92, "commands", size=12, anchor="middle"))
     b.append(arrow([(478, 134), (328, 134)], dash=True))
     b.append(text(409, 146, "reply", size=12, anchor="middle"))
     b.append(text(540, 70, "one order, no mutex", size=11, muted=True, anchor="middle"))
     b.append(box(216, 194, 112, 36, "sweep timer", fill="warn", size=12))
     b.append(arrow([(328, 212), (540, 212), (540, 150)], accent=True))
-    b.append(text(434, 200, "tick: own lane, polled first", size=12, anchor="middle"))
+    b.append(text(434, 200, "tick: goes first", size=12, anchor="middle"))
     b.append(box(650, 92, 78, 52, "records\nin memory", size=12))
     b.append(arrow([(602, 118), (650, 118)]))
     return svg(
         760, 270,
-        "One task owns the board",
+        "One Kameo actor owns the board",
         "Publishers and consumers send HTTP/1.1 requests with JSON bodies to concurrent axum handlers. Each "
-        "handler sends a command on a bounded channel to one owner task and waits for its reply. The sweep "
-        "timer sends ticks on a lane of its own, which the owner polls first. The owner applies every command "
-        "and tick in one order, without a mutex, and keeps the records in memory.",
+        "handler sends a command to the inbox of one Kameo actor, which owns the board, and waits for its "
+        "reply. The sweep timer sends ticks, which go ahead of the commands that wait. The actor applies every "
+        "command and tick in one order, without a mutex, and keeps the records in memory.",
         b,
     )
 
