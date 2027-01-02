@@ -200,16 +200,23 @@ maintainer, so the status stays `todo` and trial 1 keeps its `[OPEN]` mark.
 
 - **Outcome:** `.scratch/research/board-actor-spike/README.md`. Each candidate passes trials 1 to 3
   with our additions, and each of the 24 faults was caught on each of them.
-- **Verification on `f0de0e8`** (spike branch): `just trial N` and `just broken N` for 1, 1f, 1g, 2
-  and 3 on each candidate, 30 of 30 with exit 0. At `55f997a` it was 29 of 30: the fault
-  `SingleTimerAsRefused` escaped once on plain Tokio, because the fault picked at random. Repaired,
-  it was caught in 20 of 20 more runs. The clean versions: 15 of 15 sound suites with exit 0. Trial
-  4 ran on the files of `242e65a`, three runs with exit 0, with no build or test beside it.
+- **Verification on `f0de0e8`** (spike branch). Each line is the candidate's own program, which the
+  recipes `just trial N` and `just broken N` start for all three:
+
+  | Command | Runs | Result |
+  | --- | --- | --- |
+  | `<candidate> trial N` and `broken N`, for N = 1, 1f, 1g, 2, 3 | 30 | 30 with exit 0 |
+  | `plain-tokio-candidate broken 1g`, again | 20 | 20 with exit 0 |
+  | `<candidate> trial N` with the clean version (`just clean-one`) | 15 | 15 with exit 0 |
+  | `<candidate> trial4`, files of `242e65a`, five rounds for each cell | 3 | 3 with exit 0 |
+
+  At `55f997a` it was 29 of 30: the fault `SingleTimerAsRefused` escaped once on plain Tokio,
+  because it picked at random when two events were ready. It was repaired after that.
 - **Baseline** on `40a13dc`: `just check`, exit 0, "All checks passed and the worktree is unchanged."
-  The final result is quoted below.
 - **Found on the way:** `ractor-supervisor` 0.2.0 does not compile with `ractor` 0.16.7, so the
-  spike has a supervisor of its own, as the ticket allows. `enqueue` and `try_enqueue` of Kameo
-  0.22.2 panic in the caller when the mailbox is full, closed or timed out.
+  spike has a supervisor of its own, as the ticket allows. In Kameo 0.22.2,
+  for a message type other than `()`, `try_enqueue` panics in the caller when the mailbox is full or
+  closed, and `enqueue` when it is closed or its time limit ends.
 - **The code** is on the local branch `spike/t110-board-actor`, last commit `1020f33`, not pushed.
 
 Where this ticket's text was not followed:
@@ -220,3 +227,17 @@ Where this ticket's text was not followed:
 | Nothing more | Extra runs: clients that give up early, the race at the end of the wait, a workload under each rule, a lease id from before a restart, a middle load and calls from inside the service in trial 4 | The team |
 | Start after `T109` has merged, with its choice filled in | The work began on the branch of `T109`, which merged during it. The choice is still open | The team |
 | `cargo deny` with advisories | Not run: it needs the network | |
+
+- **Review record:** two rounds of §14 over both branches. The report was written by Antigravity
+  CLI with Gemini 4 Neon. Triage by a Claude Opus 5.6 session that had designed the trials and
+  written section 1, so no finding was rejected, and each "valid in part" rests on another
+  reviewer's words.
+  - Round 1, `ai_tmp/review/T110-1/verdicts.md`: conformance by Codex CLI with gpt-6.2-sol, 11
+    findings; breakage by Claude Code with Claude Opus 5.6, 12; a reading as the later builder by a
+    second Gemini 4 Neon, 9. 27 valid, 5 valid in part. The high ones changed the proposal for the
+    full inbox: waiting for two thirds of the deadline fails when clients give up early, which two
+    reviewers ran independently. They also restored a ruling that the proposed text had dropped, and
+    made the outcome of an accepted call after a panic "unknown".
+  - Round 2, `ai_tmp/review/T110-1-2/verdicts.md`: conformance by Codex CLI, 6 findings; breakage by
+    Claude Code, 5. All valid and applied. Two were high: a limit on requests in flight refuses
+    publishes too, and `503` `not_ready` of `/readyz` is a ruling, not a proposal.
