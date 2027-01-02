@@ -639,6 +639,106 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 
 **Source:** `docs/specs/pachinko.allium`, `docs/decisions/0025-caller-contract.md`, `.scratch/gleam-service/ORACLE.md` (`O15`, `O32`), `ai_tmp/review/GS04-1/tree/gleam/src/pachinko/board.gleam`, `ai_tmp/review/GS04-1/tree/gleam/src/pachinko/lease_id.gleam`.
 
+## O60. Percent-encoded static routes
+
+**Ruling:** Confirm. `GET /%68ealthz` does not match `/healthz` and answers `404` with an empty body and no `content-type` (`O21`).
+
+**Reason:** Static route matching operates on the raw, undecoded URI path, following `docs/decisions/0030-record-names-and-put-route.md` and `O48`. Only `{*name}` and `{consumer_id}` path segments are percent-decoded (`O2`, `O54`).
+
+**What speaks against it:** RFC 3986 normalisation treats `%68` as `h`, so needlessly encoded static paths get `404`.
+
+**Source:** `docs/reference/http-api.md`, `docs/decisions/0030-record-names-and-put-route.md`, `.scratch/gleam-service/ORACLE.md` (`O2`, `O21`, `O48`, `O54`).
+
+## O61. Byte order mark before JSON
+
+**Ruling:** Confirm. Refuse a UTF-8 byte order mark (`0xEF 0xBB 0xBF`) before JSON text with `400` `bad_request` at check 2.
+
+**Reason:** RFC 8259 §8.1 forbids emitting a BOM in network JSON and lets parsers reject one. Rejecting it fits `docs/reference/http-api.md`'s strict wire rules (`O13`, `O27`) and OTP `json:decode`.
+
+**What speaks against it:** Callers sending BOM-prefixed JSON get `400`.
+
+**Source:** `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O13`, `O27`).
+
+## O62. `limit: -0` in pull requests
+
+**Ruling:** Confirm. Refuse `limit: -0` with `400` `bad_request` at check 2, using the same exact JSON integer rules as `rank`.
+
+**Reason:** Both `rank` and `limit` are signed 64-bit JSON integers. `O13` and `Corrections` reject `-0` uniformly during JSON reading, keeping one number grammar across all routes.
+
+**What speaks against it:** `docs/reference/http-api.md` names `-0` only on `rank`.
+
+**Source:** `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O13`, `Corrections`).
+
+## O63. Raw `#` in request line
+
+**Ruling:** Change. The service must refuse a raw `#` in the request line with empty `400` (`O51`); the test must require `400`, not cut-off.
+
+**Reason:** `docs/reference/http-api.md` warns callers that clients strip `#` before sending, not that the server truncates paths. RFC 9112 forbids `#` in `origin-form`, and `O51` already settles empty `400`.
+
+**What speaks against it:** Lenient servers that strip `#` fail this test.
+
+**Source:** `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O51`).
+
+## O64. Flags before `serve`
+
+**Ruling:** Confirm. Service flags may not stand before `serve`; any flag before `serve` except top-level `--help` or `-h` (`O26`) fails with `pachinko: usage:` on stderr and exit `1`.
+
+**Reason:** `docs/reference/configuration.md` defines service flags on `pachinko serve`, not at top level. Requiring them after `serve` follows standard subcommand CLIs and `O26`.
+
+**What speaks against it:** Callers placing flags before the subcommand get a usage error.
+
+**Source:** `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O26`).
+
+## O65. Bound names in `invalid configuration`
+
+**Ruling:** Confirm. The service may use the flag, `config` name, or `ConfigBound` name; the suite accepts any of the three, checking all broken bounds appear in specification order.
+
+**Reason:** `docs/reference/configuration.md` fixes the prefix and specification order, not exact token spelling. Accepting all three tests `RefuseStartInvalidConfig` without inventing an undocumented format.
+
+**What speaks against it:** Exact error wording can vary between implementations.
+
+**Source:** `docs/reference/configuration.md`, `docs/specs/pachinko.allium` (`ConfigBound`, `RefuseStartInvalidConfig`).
+
+## O66. Idle connection past `--request-timeout-ms`
+
+**Ruling:** Confirm; settled by `docs/explanation/security-model.md` and `O38`. `--request-timeout-ms` starts once headers arrive, so a silent connection past it is still served or closed, never `408`.
+
+**Reason:** `docs/reference/configuration.md` and `docs/explanation/security-model.md` bound handler run time only, leaving silent connections uncapped. `O51`'s empty `408` is `cowboy`'s own pre-routing timeout, not `--request-timeout-ms`.
+
+**What speaks against it:** Idle sockets rely on a proxy or transport limit.
+
+**Source:** `docs/reference/configuration.md`, `docs/explanation/security-model.md`, `.scratch/gleam-service/ORACLE.md` (`O38`, `O51`).
+
+## O67. `/readyz` in shutdown window 1
+
+**Ruling:** Confirm; settled by `docs/reference/http-api.md` and `docs/reference/http-api/shutdown.svg`. While window 1 drains a request, `GET /readyz` on a pre-opened connection answers `503` `not_ready` `"stopping"`.
+
+**Reason:** Both documents flip `/readyz` to `503` `"stopping"` at the signal while refusing new connections. An open connection is how callers observe `stopping` in window 1.
+
+**What speaks against it:** With no request running, window 1 ends at once.
+
+**Source:** `docs/reference/http-api.md`, `docs/reference/http-api/shutdown.svg`, `.scratch/gleam-service/ORACLE.md` (`O49`).
+
+## O68. Unparsable HTTP on the wire
+
+**Ruling:** Confirm. Unparsable HTTP may get a pre-routing error (`O51`) or close without a reply, and must never answer `500` or `2xx`.
+
+**Reason:** `docs/reference/http-api.md` forbids `500`, and `O51` leaves pre-routing protocol errors to `cowboy`. Closing a broken stream without replying is also valid HTTP/1.1 behaviour.
+
+**What speaks against it:** Silent close does not verify an explicit `400` reply.
+
+**Source:** `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O51`).
+
+## O69. Request logging at `debug`
+
+**Ruling:** Confirm. At `--log-level debug`, log each request to stderr (no payloads or `trace_context`, `O40`); check at least one line per request and none at `info`.
+
+**Reason:** `docs/reference/configuration.md` says only that requests log at `debug`, and `O43` fixes no schema. Checking at least one line proves logging without failing on extra debug lines.
+
+**What speaks against it:** It will not catch duplicate request logs.
+
+**Source:** `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O40`, `O43`).
+
 ## Corrections
 
 - **O8** says that `multi_time_warp` is the default of OTP. That is unproven. The service

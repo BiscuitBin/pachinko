@@ -6,11 +6,12 @@
 //// process send to it directly, so that each side of the hand-over can be held
 //// still. The others use a whole service from `support/bench`.
 
-import gleam/erlang/atom
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/erlang/reference.{type Reference}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/otp/static_supervisor as supervisor
+import gleam/otp/supervision
 import gleam/string
 import pachinko/board.{
   type Command, type TickReport, Ack, Batch, Created, Failed,
@@ -278,8 +279,10 @@ pub fn a_request_past_its_deadline_is_not_sent_test() -> Nil {
   let gate = start_gate()
   let _first = ask_gate(gate, marker(1))
   let late = ask_gate(gate, marker(2))
+  // The first is at the board before the time passes.
+  let at_board = next_request(gate)
   gate.clock.set(bench.deadline_ms)
-  finish(next_request(gate))
+  finish(at_board)
   assert ending_of(late) == TimedOut(sent: False)
 }
 
@@ -881,37 +884,75 @@ pub fn the_fourth_failure_ends_the_service_test() -> Nil {
   bench.end(bench)
 }
 
-/// The gate fails once more while the ticker starts, and the supervisor gives up. The
-/// test stands for the supervisor and its children.
-pub fn a_failure_while_the_others_start_is_not_forgotten_test() -> Nil {
+/// The warden waits for nobody: here the board's supervisor ends before the board,
+/// which is inside a pull and will ask the warden to keep the id of the lease.
+pub fn the_warden_answers_when_the_supervisor_ends_first_test() -> Nil {
+  let bench =
+    bench.start(holds: fn(command) {
+      case command {
+        Pull(..) -> True
+        _ -> False
+      }
+    })
+  let _created = bench.run(bench:, command: publish(name, rank: 1))
+  let caller = bench.send(bench:, command: Pull(consumer: "c", limit: 1))
+  let arrival = bench.next_arrival(bench)
+  let board = process.monitor(arrival.board)
+  let assert [_warden, _sibling, supervisor] = children(bench.root)
+  kill_and_wait(supervisor)
+  assert process.receive(bench.failures, within: 1000)
+    == Ok(RestartLimitReached)
+  assert board_owner.readiness(bench.service) == Error(Stopping)
+  assert bench.reply_of(caller) == BoardFailed
+  bench.let_go(arrival)
+  wait_for_end(board)
+  assert board_owner.readiness(bench.service) == Error(Stopping)
+  bench.end(bench)
+}
+
+/// O6: the board's supervisor ends because its own one stops, and not because it gave
+/// up, although the board has just failed. The test stands for the board's
+/// supervisor, and `suspend` for the time in which the other one stops.
+pub fn a_stop_of_the_top_level_supervisor_is_no_failure_test() -> Nil {
   let failures = process.new_subject()
   let warden = warden.new()
-  let assert Ok(_) = warden.start(warden, on_failure: process.send(failures, _))
-  let idle = fn() { process.spawn_unlinked(process.sleep_forever) }
-  let #(supervisor, board, gate, ticker) = #(idle(), idle(), idle(), idle())
+  let assert Ok(root) =
+    supervisor.new(supervisor.OneForOne)
+    |> supervisor.add(
+      supervision.worker(fn() {
+        warden.start(warden, on_failure: process.send(failures, _))
+      }),
+    )
+    |> supervisor.start
+  let board_supervisor = process.spawn_unlinked(process.sleep_forever)
+  let board = process.spawn_unlinked(process.sleep_forever)
   let inbox =
     Inbox(
       requests: process.new_subject(),
       ticks: process.new_subject(),
       withdrawals: process.new_subject(),
     )
-  let address = gate.Address(pid: gate, messages: process.new_subject())
-  warden.supervisor_started(warden:, pid: supervisor)
   warden.board_started(warden:, pid: board, inbox:)
-  warden.gate_started(warden:, address:)
-  kill_and_wait(gate)
-  assert warden.readiness(warden) == Error(Starting)
-  warden.ticker_started(warden:, pid: ticker)
-  assert warden.readiness(warden) == Error(Starting)
-  list.each([ticker, board, supervisor], shut_down)
-  assert process.receive(failures, within: 1000) == Ok(RestartLimitReached)
+  warden.supervisor_started(warden:, pid: board_supervisor)
+  let _reply = suspend(root.pid)
+  kill_and_wait(board)
+  kill_and_wait(board_supervisor)
   assert warden.readiness(warden) == Error(Stopping)
+  assert process.receive(failures, within: 10) == Error(Nil)
+  process.unlink(root.pid)
+  let root_ends = process.monitor(root.pid)
+  process.spawn_unlinked(fn() { stop_supervisor(root.pid) })
+  wait_for_end(root_ends)
+  assert process.receive(failures, within: 10) == Error(Nil)
 }
 
-/// Ends a process as a supervisor does, and as it ends itself.
-fn shut_down(pid: Pid) -> Nil {
-  process.send_abnormal_exit(pid, atom.create("shutdown"))
-}
+type SysReply
+
+@external(erlang, "sys", "suspend")
+fn suspend(process: Pid) -> SysReply
+
+@external(erlang, "pachinko_owner_ffi", "stop_supervisor")
+fn stop_supervisor(pid: Pid) -> Nil
 
 /// O6. The supervisor counts in whole seconds of real time, so this test has to
 /// wait for a little more than two.

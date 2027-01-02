@@ -2,7 +2,9 @@
 -module(pachinko_owner_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([random_bytes/1, contain/1, fail/1, failure/1, stop_supervisor/1, log_error/1]).
+-export([
+    random_bytes/1, contain/1, fail/1, failure/1, when_running/2, stop_supervisor/1, log_error/1
+]).
 
 random_bytes(Count) ->
     try
@@ -50,6 +52,15 @@ failure({abnormal, shutdown}) -> {error, nil};
 failure({abnormal, {shutdown, {failed, Cause}}}) -> {ok, Cause};
 failure({abnormal, {Reason, [_ | _] = Stack}}) -> {ok, describe(Reason, Stack)};
 failure({abnormal, Reason}) -> {ok, name(Reason)}.
+
+%% Runs the function in a process of its own, once the supervisor answers. If the
+%% supervisor is stopping, the call ends that process, and nothing logs it.
+when_running(Supervisor, Run) ->
+    spawn(fun() ->
+        supervisor:count_children(Supervisor),
+        Run()
+    end),
+    nil.
 
 %% Returns when the supervisor and its children have ended, which they may have
 %% done already.
