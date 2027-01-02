@@ -2,7 +2,6 @@
 //// "Service flags", and the rulings O25 and O26.
 
 import gleam/bool
-import gleam/dict.{type Dict}
 import gleam/erlang/charlist.{type Charlist}
 import gleam/int
 import gleam/list
@@ -88,25 +87,52 @@ const flags = [
   "--shutdown-grace-ms", "--sweep-ms", "--log-level",
 ]
 
+const defaults =
+  Config(
+    listen: Ipv4Address(host: "127.0.0.1", port: 8080),
+    lease_ttl_ms: lease_ttl,
+    max_consecutive_expiries:,
+    max_pull_batch:,
+    discard_ttl_ms: discard_ttl,
+    dead_letter_ttl_ms: dead_letter_ttl,
+    max_batch_rows: 1000,
+    max_payload_bytes: 1_048_576,
+    max_body_bytes: 16_777_216,
+    request_timeout_ms: 30_000,
+    shutdown_grace_ms: 5000,
+    sweep_ms: 1000,
+    log_level: LogInfo,
+  )
+
 /// Reads the arguments after the program's name.
 pub fn parse(arguments: List(String)) -> Result(Command, StartFailure) {
   case arguments {
-    ["--help", ..] | ["-h", ..] -> Ok(Help)
-    ["serve", ..rest] -> parse_serve(rest, values: dict.new())
+    ["--help"] | ["-h"] -> Ok(Help)
+    ["--help", extra, ..] | ["-h", extra, ..] -> Error(unknown_argument(extra))
+    ["serve", ..rest] ->
+      parse_serve(arguments: rest, onto: defaults, help: False)
     [other, ..] ->
       Error(UsageError("unknown subcommand " <> other <> ", expected serve"))
     [] -> Error(UsageError("missing subcommand, expected serve"))
   }
 }
 
-/// Collects the text of each flag, where the last one wins, and then reads it.
+/// Reads the value of each flag where it stands, also of one that a later flag
+/// replaces (O52). The bounds wait for the end, and count for the last value only.
 fn parse_serve(
-  arguments: List(String),
-  values values: Dict(String, String),
+  arguments arguments: List(String),
+  onto config: Config,
+  help help: Bool,
 ) -> Result(Command, StartFailure) {
   case arguments {
-    [] -> read_config(values) |> result.map(Serve)
-    ["--help", ..] | ["-h", ..] -> Ok(Help)
+    [] if help -> Ok(Help)
+    [] -> {
+      use _ <- result.try(check_service_limits(config))
+      use _ <- result.map(check_bounds(config))
+      Serve(config)
+    }
+    ["--help", ..rest] | ["-h", ..rest] ->
+      parse_serve(arguments: rest, onto: config, help: True)
     [argument, ..rest] -> {
       let #(flag, value, rest) = case
         string.split_once(argument, on: "="),
@@ -118,90 +144,69 @@ fn parse_serve(
       }
       use <- bool.guard(
         when: !list.contains(flags, flag),
-        return: Error(UsageError("unknown argument " <> argument)),
+        return: Error(unknown_argument(argument)),
       )
       use <- bool.guard(
         when: value == "",
         return: Error(UsageError(flag <> " needs a value")),
       )
-      parse_serve(rest, values: dict.insert(values, flag, value))
+      use config <- result.try(
+        set(in: config, flag:, to: value)
+        |> result.map_error(fn(expected) {
+          UsageError(flag <> " must be " <> expected.text <> ", got " <> value)
+        }),
+      )
+      parse_serve(arguments: rest, onto: config, help:)
     }
   }
 }
 
-fn read_config(values: Dict(String, String)) -> Result(Config, StartFailure) {
-  let number = fn(flag: String, default: Int) -> Result(Int, StartFailure) {
-    read_flag(values, flag:, default:, with: parse_number)
-  }
-  use listen <- result.try(read_flag(
-    values,
-    flag: "--listen",
-    default: Ipv4Address(host: "127.0.0.1", port: 8080),
-    with: parse_listen,
-  ))
-  use lease_ttl_ms <- result.try(number("--lease-ttl-ms", lease_ttl))
-  use max_consecutive_expiries <- result.try(number(
-    "--max-consecutive-expiries",
-    max_consecutive_expiries,
-  ))
-  use max_pull_batch <- result.try(number("--max-pull-batch", max_pull_batch))
-  use discard_ttl_ms <- result.try(number("--discard-ttl-ms", discard_ttl))
-  use dead_letter_ttl_ms <- result.try(number(
-    "--dead-letter-ttl-ms",
-    dead_letter_ttl,
-  ))
-  use max_batch_rows <- result.try(number("--max-batch-rows", 1000))
-  use max_payload_bytes <- result.try(number("--max-payload-bytes", 1_048_576))
-  use max_body_bytes <- result.try(number("--max-body-bytes", 16_777_216))
-  use request_timeout_ms <- result.try(number("--request-timeout-ms", 30_000))
-  use shutdown_grace_ms <- result.try(number("--shutdown-grace-ms", 5000))
-  use sweep_ms <- result.try(number("--sweep-ms", 1000))
-  use log_level <- result.try(read_flag(
-    values,
-    flag: "--log-level",
-    default: LogInfo,
-    with: parse_log_level,
-  ))
-  let config =
-    Config(
-      listen:,
-      lease_ttl_ms:,
-      max_consecutive_expiries:,
-      max_pull_batch:,
-      discard_ttl_ms:,
-      dead_letter_ttl_ms:,
-      max_batch_rows:,
-      max_payload_bytes:,
-      max_body_bytes:,
-      request_timeout_ms:,
-      shutdown_grace_ms:,
-      sweep_ms:,
-      log_level:,
-    )
-  use _ <- result.try(check_service_limits(config))
-  use _ <- result.map(check_bounds(config))
-  config
+fn unknown_argument(argument: String) -> StartFailure {
+  UsageError("unknown argument " <> argument)
 }
 
-/// A reader of a flag's text answers, where it fails, what the flag must be.
-fn read_flag(
-  values: Dict(String, String),
-  flag flag: String,
-  default default: a,
-  with reader: fn(String) -> Result(a, Expected),
-) -> Result(a, StartFailure) {
-  case dict.get(values, flag) {
-    Ok(text) ->
-      reader(text)
-      |> result.map_error(fn(expected) {
-        UsageError(flag <> " must be " <> expected.text <> ", got " <> text)
-      })
-    Error(Nil) -> Ok(default)
-  }
-}
-
+/// What the value of a flag must be.
 type Expected {
   Expected(text: String)
+}
+
+fn set(
+  in config: Config,
+  flag flag: String,
+  to value: String,
+) -> Result(Config, Expected) {
+  case flag {
+    "--listen" -> {
+      use listen <- result.map(parse_listen(value))
+      Config(..config, listen:)
+    }
+    "--log-level" -> {
+      use log_level <- result.map(parse_log_level(value))
+      Config(..config, log_level:)
+    }
+    _ -> {
+      use number <- result.map(parse_number(value))
+      set_number(in: config, flag:, to: number)
+    }
+  }
+}
+
+fn set_number(in config: Config, flag flag: String, to number: Int) -> Config {
+  case flag {
+    "--lease-ttl-ms" -> Config(..config, lease_ttl_ms: number)
+    "--max-consecutive-expiries" ->
+      Config(..config, max_consecutive_expiries: number)
+    "--max-pull-batch" -> Config(..config, max_pull_batch: number)
+    "--discard-ttl-ms" -> Config(..config, discard_ttl_ms: number)
+    "--dead-letter-ttl-ms" -> Config(..config, dead_letter_ttl_ms: number)
+    "--max-batch-rows" -> Config(..config, max_batch_rows: number)
+    "--max-payload-bytes" -> Config(..config, max_payload_bytes: number)
+    "--max-body-bytes" -> Config(..config, max_body_bytes: number)
+    "--request-timeout-ms" -> Config(..config, request_timeout_ms: number)
+    "--shutdown-grace-ms" -> Config(..config, shutdown_grace_ms: number)
+    "--sweep-ms" -> Config(..config, sweep_ms: number)
+    _ -> config
+  }
 }
 
 /// Each number is bounded as a rank is, to signed 64 bits (O25). Most flags have
@@ -222,19 +227,25 @@ fn parse_number(text: String) -> Result(Int, Expected) {
 }
 
 fn is_digits(text: String) -> Bool {
-  text != ""
-  && list.all(string.to_graphemes(text), string.contains("0123456789", _))
+  text != "" && holds_only(<<text:utf8>>, is_digit)
+}
+
+fn is_digit(byte: Int) -> Bool {
+  byte >= 0x30 && byte <= 0x39
+}
+
+fn holds_only(text: BitArray, allowed: fn(Int) -> Bool) -> Bool {
+  case text {
+    <<byte, rest:bytes>> -> allowed(byte) && holds_only(rest, allowed)
+    _ -> True
+  }
 }
 
 fn parse_listen(text: String) -> Result(ListenAddress, Expected) {
   let parts = case text {
     "[" <> rest -> {
       use #(host, port) <- result.try(string.split_once(rest, on: "]:"))
-      // The library takes a zone such as %en0 and then ignores it.
-      use <- bool.guard(
-        when: string.contains(host, "%") || !is_ipv6(host),
-        return: Error(Nil),
-      )
+      use <- bool.guard(when: !is_ipv6(host), return: Error(Nil))
       result.map(parse_port(port), Ipv6Address(host, _))
     }
     _ -> {
@@ -258,12 +269,28 @@ fn parse_port(text: String) -> Result(Int, Nil) {
   Ok(port)
 }
 
+// Erlang's parsers take a sign before a number, and a zone such as %en0, which they
+// then ignore. So the characters are checked first.
+
 fn is_ipv4(host: String) -> Bool {
-  result.is_ok(parse_ipv4(charlist.from_string(host)))
+  let allowed = fn(byte: Int) -> Bool { is_digit(byte) || byte == 0x2e }
+  holds_only(<<host:utf8>>, allowed)
+  && result.is_ok(parse_ipv4(charlist.from_string(host)))
 }
 
 fn is_ipv6(host: String) -> Bool {
-  result.is_ok(parse_ipv6(charlist.from_string(host)))
+  let allowed = fn(byte: Int) -> Bool {
+    // Digits and the colon, the dot, A to F and a to f.
+    byte >= 0x30
+    && byte <= 0x3a
+    || byte == 0x2e
+    || byte >= 0x41
+    && byte <= 0x46
+    || byte >= 0x61
+    && byte <= 0x66
+  }
+  holds_only(<<host:utf8>>, allowed)
+  && result.is_ok(parse_ipv6(charlist.from_string(host)))
 }
 
 /// An address as Erlang holds it, and the reason that a text is none. Nothing
