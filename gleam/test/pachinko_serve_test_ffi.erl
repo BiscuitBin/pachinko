@@ -6,21 +6,41 @@
 -module(pachinko_serve_test_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([start/2, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
+-export([start/2, start_copy/3, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
 
 -define(launcher, "scripts/run_gleam_serve.sh").
 
 %% The program runs in an empty folder of its own. Its output goes to files beside
 %% that, because a port cannot tell the two streams apart.
 start(Arguments, Environment) ->
+    Folder = folder(),
+    start(Folder, filename:join(Folder, "cwd"), launcher(), Arguments, Environment).
+
+launcher() -> filename:join(filename:dirname(filename:absname("")), ?launcher).
+
+folder() ->
     Number = integer_to_list(erlang:unique_integer([positive])),
     Folder = filename:join([filename:absname("build"), "serve_test", os:getpid() ++ "-" ++ Number]),
     ok = filelib:ensure_path(filename:join(Folder, "cwd")),
+    Folder.
+
+%% Starts a copy of the launcher in a tree that holds only this folder beside it, and
+%% by its relative name.
+start_copy(Arguments, Environment, Beside) ->
+    Folder = folder(),
+    ok = filelib:ensure_path(filename:join(Folder, Beside)),
+    Copy = filename:join(Folder, ?launcher),
+    ok = filelib:ensure_dir(Copy),
+    {ok, _} = file:copy(launcher(), Copy),
+    ok = file:change_mode(Copy, 8#755),
+    start(Folder, Folder, ?launcher, Arguments, Environment).
+
+start(Folder, Cwd, Launcher, Arguments, Environment) ->
     Owner = self(),
     Start = make_ref(),
     Keeper = spawn(fun() ->
         monitor(process, Owner),
-        Port = open(Folder, Arguments, Environment),
+        Port = open(Folder, Cwd, Launcher, Arguments, Environment),
         {os_pid, Pid} = erlang:port_info(Port, os_pid),
         Owner ! {Start, Pid},
         keep(Port, Pid)
@@ -30,7 +50,7 @@ start(Arguments, Environment) ->
     after 5000 -> error(program_does_not_start)
     end.
 
-open(Folder, Arguments, Environment) ->
+open(Folder, Cwd, Launcher, Arguments, Environment) ->
     %% The program takes the place of this shell, and so its process id. The watcher
     %% is its child until it ends. After that the id may belong to somebody else.
     Script =
@@ -43,10 +63,9 @@ open(Folder, Arguments, Environment) ->
         "} <&5 >/dev/null 2>&1 &\n"
         "exec \"$@\" </dev/null 5<&- >\"$out\" 2>\"$err\"",
     Files = [filename:join(Folder, "out"), filename:join(Folder, "err")],
-    Launcher = filename:join(filename:dirname(filename:absname("")), ?launcher),
     open_port({spawn_executable, "/bin/sh"}, [
         {args, ["-c", Script, "sh"] ++ Files ++ [Launcher | Arguments]},
-        {cd, filename:join(Folder, "cwd")},
+        {cd, Cwd},
         {env, [{binary_to_list(Name), binary_to_list(Value)} || {Name, Value} <- Environment]},
         exit_status
     ]).

@@ -138,6 +138,19 @@ pub fn an_argument_that_is_no_text_exits_1_test() -> Nil {
   assert string.starts_with(errors, "pachinko: usage: ")
 }
 
+/// It hides no variable of Erlang from the launcher.
+pub fn a_variable_that_is_no_text_changes_nothing_test() -> Nil {
+  let program =
+    start_raw([<<"serve">>, <<"--listen">>, <<"127.0.0.1:0">>], environment: [
+      #("AAA", <<0xff, 0xfe>>),
+      #("LC_ALL", <<"en_US.UTF-8">>),
+      #("ERL_FLAGS", <<"+C no_time_warp">>),
+    ])
+  let _port = wait_until_ready(program)
+  signal(program, "TERM")
+  assert wait_for_end(program).status == 0
+}
+
 pub fn broken_bounds_exit_1_in_the_order_of_the_specification_test() -> Nil {
   let assert [Ended(status: 1, output: "", errors:, files: [])] =
     run_all([
@@ -302,6 +315,26 @@ fn do_wait_until_false(question: fn() -> Bool, tries tries: Int) -> Nil {
   assert tries > 0
   process.sleep(10)
   do_wait_until_false(question, tries: tries - 1)
+}
+
+/// The launcher, when what it needs is not there.
+pub fn a_program_that_is_not_built_exits_1_test() -> Nil {
+  // `mkdir` may have come before the build.
+  let empty = "gleam/build/erlang-shipment"
+  let Ended(status:, output:, errors:, ..) =
+    wait_for_end(start_copy(["serve"], environment: [], beside: empty))
+  assert #(status, output) == #(1, "")
+  assert errors == "the Gleam service is not built; run just gleam-serve\n"
+}
+
+pub fn a_start_without_erlang_fails_test() -> Nil {
+  let built = "gleam/build/erlang-shipment/pachinko/ebin"
+  // With CDPATH, `cd` prints where it went.
+  let environment = [#("PATH", "/usr/bin:/bin"), #("CDPATH", ".")]
+  let Ended(status:, output:, errors:, ..) =
+    wait_for_end(start_copy(["serve"], environment:, beside: built))
+  assert #(status, output) == #(127, "")
+  assert string.contains(errors, "erl")
 }
 
 /// Erlang would lose some of these signals, or die of them.
@@ -658,7 +691,14 @@ fn start(
 @external(erlang, "pachinko_serve_test_ffi", "start")
 fn start_raw(
   arguments: List(BitArray),
+  environment environment: List(#(String, BitArray)),
+) -> Program
+
+@external(erlang, "pachinko_serve_test_ffi", "start_copy")
+fn start_copy(
+  arguments: List(String),
   environment environment: List(#(String, String)),
+  beside beside: String,
 ) -> Program
 
 @external(erlang, "pachinko_serve_test_ffi", "output")

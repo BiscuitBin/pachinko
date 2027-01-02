@@ -5,7 +5,8 @@
 #
 # This shell stays, because Erlang cannot handle SIGINT. It sends SIGTERM on for
 # SIGTERM and for SIGINT, and +Bi makes Erlang itself ignore the SIGINT that Ctrl-C
-# sends to both. Two things tie the service to this shell, whose process id it gets
+# sends to both. A script that starts this with `&` turns SIGINT off for it, and a
+# shell cannot turn that on again. SIGTERM works then too. Two things tie the service to this shell, whose process id it gets
 # with -launcher:
 #
 # - Erlang loses a signal that comes while it starts. So the service sends SIGUSR1
@@ -14,16 +15,18 @@
 #   the service is a pipe that only this shell holds open, and the service ends when
 #   its input does.
 set -eu
-root=$(cd "$(dirname "$0")/.." && pwd -P)
+# With CDPATH, cd can go elsewhere, and prints where.
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 program="$root/gleam/build/erlang-shipment"
-if [ ! -d "$program" ]; then
+if [ ! -d "$program/pachinko/ebin" ]; then
   printf '%s\n' 'the Gleam service is not built; run just gleam-serve' >&2
   exit 1
 fi
 PATH="$root/.pixi/envs/default/bin:$PATH"
 # Erlang takes flags and paths from variables such as ERL_FLAGS, and the service
-# reads no variable (docs/reference/configuration.md).
-for name in $(env | sed -n 's/^\(ERL_[A-Za-z0-9_]*\)=.*/\1/p'); do
+# reads no variable (docs/reference/configuration.md). In another locale than C, sed
+# fails for a variable that is no text.
+for name in $(env | LC_ALL=C sed -n 's/^\(ERL_[A-Za-z0-9_]*\)=.*/\1/p'); do
   unset "$name"
 done
 
@@ -60,13 +63,14 @@ exec 4<&-
 pass_on
 
 # `wait` also returns when a signal comes. The shell may forget a process once it
-# has returned its status, and says 127 the next time.
-status=0
+# has returned its status, and says 127 the next time. The first time, 127 says that
+# there is no erl.
+status=
 while :; do
   interrupted=
   ended=0
   wait "$service" || ended=$?
-  [ "$ended" -eq 127 ] || status=$ended
+  [ "$ended" -eq 127 ] && [ -n "$status" ] || status=$ended
   [ -n "$interrupted" ] || break
 done
 exit "$status"
