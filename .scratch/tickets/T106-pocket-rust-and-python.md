@@ -268,15 +268,15 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `7b76522`, unless a line names another commit. The commits after it
+Quoted outputs are from commit `f2e4ba6`, unless a line names another commit. The commits after it
 change only this ticket.
 
 - **Baseline:** `just check` at `ef815f0`, before any edit: "All checks passed and the worktree is
   unchanged."
 - **Commits**, from `0d397e7`: `d63e28f` and `72e329b` (the pocket and its model), `327542d` and
   `579c955` (Python and its model), `f950599` (`test-doc-default`), `5017887` (handbook), `6cd04b8`
-  (gaps in the tests, found by planting faults), `2335c84` and `7b76522` (findings of
-  the first and the second review).
+  (gaps in the tests, found by planting faults), `2335c84`, `7b76522` and `f2e4ba6`
+  (findings of the three reviews, in that order).
 
 ### Allowed by the maintainer on 2027-01-01, by question dialog
 
@@ -291,7 +291,8 @@ change only this ticket.
 The maintainer asked for a rebuild after the first complete build. The second changed two things
 inside. Asked whether that was enough, the maintainer chose to start from an empty file. The third
 build is the one here. It keeps the specifications, the public interface and the tests of the first
-build; `6cd04b8` and `2335c84` add tests. The first two are not pushed.
+build. Later commits add tests, and `f2e4ba6` takes out five that only repeated what the two models
+check. The first two builds are not pushed.
 
 | | First | Second | Third |
 | --- | --- | --- | --- |
@@ -332,7 +333,8 @@ build; `6cd04b8` and `2335c84` add tests. The first two are not pushed.
   floor then counts what the public `Pocket` runs, `__traverse__` and `__clear__` included. The cost:
   a failure shows as one Rust test, with the report of `pytest` in its output. `just test` and
   `just coverage` now run the Python tests too, which takes about 0.6 s each. `record-queue-py` keeps
-  its own way. The smoke test stays out, because it asks for the installed package.
+  its own way. The smoke test stays out, because it asks for the installed package. The test ignores
+  `PYTEST_ADDOPTS`, which could leave tests out.
 - **Refusals.** `Refusal` is one flat enum. The reasons of the record queue that are about which held
   set is open map to `NotHeld`, and no caller meets them: a pocket passes only its own open held set.
 
@@ -379,32 +381,32 @@ move is arithmetic, and has no test.
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.37%, and 96.83% for the bridge |
-| `just test`, in it | 0 | "81 tests run: 81 passed, 0 skipped"; one of them runs 131 Python tests |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.38%, and 96.83% for the bridge |
+| `just test`, in it | 0 | "77 tests run: 77 passed, 0 skipped"; one of them runs 114 Python tests |
 | `just test-doc-default`, in it | 0 | 29 doc examples of `pocket`; no `testing` feature is on |
 | `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
 | `just effects`, in it | 0 | passed |
 | `just check-specs`, in it | 0 | 1, 2 and 3 files, each "0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed" |
-| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "132 passed" (`libpachinko-py`) |
+| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "115 passed" (`libpachinko-py`) |
 | `just check-agents`, in it | 0 | `AGENTS.md` has 234 words |
 
-**Faults were planted in scratch copies** to see the tests fail:
+**Faults were planted in scratch copies** to see the tests fail. The tests are those of `f2e4ba6`,
+unless a line names another commit:
 
-- `just mutants --package pocket` at `6cd04b8`: "60 mutants tested in 31s: 46 caught, 14 unviable".
-- 15 faults by hand in `pocket`, with the tests of `6cd04b8`: 15 caught.
-- 23 faults by hand in the bridge and the Python package at `327542d`, and 16 more with the tests of
-  `6cd04b8`: all caught.
-- The faults of the first review, with the tests of `2335c84`: a failed lookup of an exception that
-  panics, each of the 17 field names of the answers changed, a `__clear__` that does nothing, a number
-  checked before a broken record key, and `place` and `rank_memory` taken by their `.value`: all
-  caught.
-- For the one Rust test, at `7b76522`: a Python test that fails, one that does not load, no test
-  selected, `version` missing from the module, a `__clear__` that does nothing, a failed lookup that
-  panics, and a huge limit read with the wrong sign. It failed each time, and showed the report of
-  `pytest`.
+- `just mutants --package pocket`: "60 mutants tested in 54s: 46 caught, 14 unviable".
+- 15 faults by hand in `pocket`: 15 caught.
+- 16 faults by hand in the bridge, the Python package and `pocket`, with the Python tests: 16 caught.
+  23 others were caught with the tests of `327542d`, and were not planted again.
+- The faults of the first review: a failed lookup of an exception that panics, each of the 17 field
+  names of the answers changed, a `__traverse__` that skips the notes, a `__clear__` that does nothing,
+  a number checked before a broken record key, and `place` and `rank_memory` taken by their `.value`:
+  all caught.
+- The one Rust test, with a Python test that fails: it fails, also with `PYTHONOPTIMIZE=1` and with
+  `PYTEST_ADDOPTS=--collect-only`. At `7b76522` it passed with either setting. At that commit it also
+  failed, with the report of `pytest`, for a test file that does not load, for no test selected, and
+  for `version` missing from the module.
 - One fault cannot be seen: ignoring `rank_memory`. `EveryKey` is both the only kind and the default.
 - `testing` turned on in each of four manifests, for the function in `test-doc-default`: exit 1 each
   time, with the name of the package and the library.
 
-The random walk of the Python model fails if its 200 examples miss one of the 27 rules. The rarest one
-comes up in 12 of them.
+The random walk of the Python model fails if its 200 examples miss one of the 27 rules.
