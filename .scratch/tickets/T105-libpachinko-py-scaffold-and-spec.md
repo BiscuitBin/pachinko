@@ -300,15 +300,15 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `9ef514b`, unless a line names another commit. The commit after it
+Quoted outputs are from commit `65b1023`, unless a line names another commit. The commit after it
 changes only this ticket.
 
 - **Baseline:** `just check` at `84a8bba`, before any edit: "All checks passed and the worktree is
   unchanged."; "242 passed" in the Python tests.
 - **Commits:** `978a3b2` (crate, manifest rules, Python gates), `0cd413d` (specification and its
   gates), `0f1f4ae` (handbook), `f997957` and `2134354` (argument types and the constructor in the
-  specification), and two after review, `62bd4f6` and `9ef514b`. `2aa01cd` merges `main`, which had
-  added the file of `T107` and nothing else.
+  specification), and three after review, `62bd4f6`, `9ef514b` and `65b1023`. `2aa01cd` merges `main`,
+  which had added the file of `T107` and nothing else.
 
 ### Allowed by the maintainer on 2027-01-01, by question dialog
 
@@ -327,8 +327,8 @@ changes only this ticket.
   fails on a folder that does not exist.
 - **`py-test` without a filter** fails if either package selects no test. Only `-k`, `-m` and
   `--deselect` make it accept exit `5` from one package, or an emptied suite would pass. Paths of both
-  packages in one call, and a path that does not start with `crates/record-queue-py` or
-  `crates/libpachinko-py`, exit `2` with a message.
+  packages in one call exit `2` with a message. So does a positional argument with a slash that is not
+  under `crates/record-queue-py` or `crates/libpachinko-py`.
 - **The filter in "Verification".** No test is called `test_libpachinko_only_filter`, so that filter
   exits `5`. `test_version_is_exported` is the test that only `libpachinko-py` has.
 - `len(p)` and `k in p` read the records of the pocket's record queue. The surface in `pocket.allium`
@@ -349,8 +349,10 @@ changes only this ticket.
 `just check` gives it no arguments, so they do not touch the gate.
 
 - Under a filter, a package with no tests at all looks the same as one without a match.
-- After any other option, a separate value with a slash is taken for a path, as in
-  `--junitxml target/r.xml`, and exits `2`. Write `--junitxml=target/r.xml`.
+- `-k` and `-m` must stand alone. In `-vk` the filter is not seen, and the run fails.
+- After any other option, a separate value with a slash is taken for a path. It exits `2`, as in
+  `--junitxml target/r.xml`, or counts as a path of a package if it begins with one. Write
+  `--junitxml=target/r.xml`.
 
 ### Verification
 
@@ -361,7 +363,10 @@ changes only this ticket.
 | `just test-doc-default`, `just check-agents`, in it | 0 | passed; `AGENTS.md` has 234 words |
 | `just test` | 0 | "61 tests run: 61 passed, 0 skipped" |
 | `just plan-spec libpachinko-py` | 0 | 58 obligations, no diagnostic |
-| `just model-spec libpachinko-py` | 0 | |
+| `just model-spec libpachinko-py` | 0 | 2 enums and 3 value types, no diagnostic |
+
+The first row below is from that `just check`. The others were run at `9ef514b`; the commit after it
+changes no recipe and no Python test of a package.
 
 | `just py-test` with | Exit | `record-queue-py` | `libpachinko-py` |
 | --- | --- | --- | --- |
@@ -374,7 +379,8 @@ changes only this ticket.
 | `-v` | 0 | 242 passed | 1 passed |
 
 **Each widened gate was seen to fail,** in a scratch copy, where the recipe that checks the tools' path
-was emptied. The copy was of `9ef514b`:
+was emptied. The copy was of `9ef514b`, and of `65b1023` for
+`SPEC_GROUPS`. Nothing else in the table can change between the two:
 
 | Fault | Gate | Seen in |
 | --- | --- | --- |
@@ -387,7 +393,7 @@ was emptied. The copy was of `9ef514b`:
 | Broken enum, stale waiver | `check-specs`, `scripts/check_specs.py` | each package |
 | `libpachinko/testing` turned on | `test-doc-default` | `libpachinko-py` |
 | Unused dependency | `deps-unused` | `libpachinko-py` |
-| The new group, or `crates/pocket/specs/` in it, missing from `SPEC_GROUPS` | `tests/scripts/test_check_specs.py` | "FAIL: test_spec_groups_match_the_gate_calls" |
+| The new group, or `crates/pocket/specs/` in it, missing from `SPEC_GROUPS`; the group missing from the `Justfile` too; `SPEC_GROUPS` empty | `tests/scripts/test_check_specs.py` | "FAIL: test_spec_groups_match_the_gate_calls" |
 | Forbidden dependency, drifted lint | `tests/scripts/test_check_manifests.py` | both, as unit tests |
 
 `just format` repaired a badly formatted file in each package. Each of the four `ruff` hooks in
