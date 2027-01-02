@@ -94,6 +94,46 @@ differently`. Primary sources only, whole-page URLs as code spans, date read, re
    run `just check`, record notes, commit `status: done`, and ask before `just check-links-online`
    or pushing.
 
-- [ ] Every system has an answer or "not found" for each question.
+- [x] Every system has an answer or "not found" for each question.
 - [ ] The maintainer's choice and the agreed changes are in `T110`.
 - [ ] Only the three files changed, and `just check` passes.
+
+## Hand-back notes
+
+**Not done yet.** The research is finished, and two points wait for the maintainer. Until both are
+ruled on, the status stays `todo` and `T110` keeps its `[OPEN]` mark.
+
+| Waits for the maintainer | Where it stands |
+| --- | --- |
+| What a command does when the inbox is full, and the two extras | Report, "The options for the full inbox": rules A1 to A4, extras B1 and B2. Open |
+| The edits to `T110` | Report, "What T110 should try differently". Proposed by the team, not chosen; `T110` is unchanged |
+
+- **Outcome:** `.scratch/research/state-owner-failure/README.md`. Of the five systems, only RabbitMQ
+  restarts a failed owner inside the process with its messages lost. At a full inbox, RabbitMQ
+  and NATS treat commands differently; Redis, Kafka and TigerBeetle do not.
+- **How it was checked:** two agents collected the claims. One reader checked every claim on code
+  and another every claim on documentation, each at the cited place. None was dropped; many were
+  narrowed. The late ack in RabbitMQ was traced by two readers, each on their own, and not run.
+- **Left for the ticket of the real board:** a limit on connections or on bodies being read, a limit
+  in bytes, a mark of the board's start, a test with a lease id from before the restart, and
+  whether the lease read waits with the rest.
+
+Where this ticket's text was not followed:
+
+| Asked | Done | Decided by |
+| --- | --- | --- |
+| Ask the maintainer, then review (steps 3 and 4) | The report was reviewed first, so that the choice rests on checked text. The edits to `T110` get a check of their own once they are agreed | The team |
+| `breakage` re-reads the cited URLs | It did, in round 1: all 24 opened. In round 2 another reader had this lens | The team |
+| `just check-links-online` | Not run: a `network` recipe, and it needs the maintainer's leave | |
+
+- **Review record:** two rounds of §14 on the report. Written by Antigravity CLI with Gemini 4
+  Neon. Triage by a Claude Opus 5.6 session that neither wrote nor reviewed.
+  - Round 1, `ai_tmp/review/T109-1/verdicts.md`: conformance by Codex CLI with gpt-6.2-sol, 9
+    findings; breakage by Claude Code with Claude Opus 5.6, 12; a second Gemini 4 Neon as the second
+    reader for RabbitMQ and NATS, 6. All valid, some narrowed. The high ones: the draft credited
+    two options with a limit on memory that no option gives; a fourth rule was missing; NATS marks
+    a fresh start as well; kept places and the order inside are two choices.
+  - Round 2, `ai_tmp/review/T109-1-2/verdicts.md`: conformance by Codex CLI, 6 findings; breakage by
+    Gemini 4 Neon, 4. Nine valid, one valid in part: trial 1 compares all rules only until the
+    maintainer has chosen. Two were high: the wait ends with the request's own timeout, and no
+    setting limits how long an accepted ack takes.
