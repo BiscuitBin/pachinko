@@ -31,6 +31,12 @@
 -- Vocabulary
 --   Domain words follow the Vocabulary of pockets and of core. The Python
 --   caller stands where pockets says board, and keeps its BoardPromises.
+--   Refusal: the base class in ExceptionHierarchy, and not the enums
+--     core/Refusal and pockets/Refusal. A refusing rule here emits
+--     Refused(pocket, record_key, reason) with a core/Refusal,
+--     PyRefused(pocket?, pocket_key?, record_key?, reason) with a
+--     PyRefusal, or Raised(pocket?, pocket_key?, record_key?, error) with
+--     a PyError, and only the arguments that identify the call.
 
 use "../../pocket/specs/pocket.allium" as pockets
 use "../../record-queue/specs/record-queue.allium" as core
@@ -316,7 +322,8 @@ surface PyPocketCreation {
 
     @guarantee ArgumentTypes
         -- An argument of the wrong type raises TypeError before any other
-        -- check of the call. So place must be a Place, and rank_memory a
+        -- check of the call, but not in key in pocket
+        -- (ContainerInspection). So place must be a Place, and rank_memory a
         -- RankMemory or None. An int may be a bool or of any subclass of
         -- int, and no code of a subclass runs; an object that only has
         -- __index__ is refused. A payload and a note can be any object,
@@ -396,8 +403,9 @@ surface PyPocketAccess {
         --   end_hold      -> HoldEnded, with the fate of pockets/HoldEnded
         --                    and the shed versions of core/Ended
         --   key in pocket -> present, from ContainsAnswer
-        -- So a limit below 1 gives an empty list, whether the pocket is
-        -- queued or held. An idle or a parked pocket refuses any limit.
+        -- Whether the pocket is queued or held, a limit below 1 gives an
+        -- empty list, and one above 2^63 - 1 gives every queued record. An
+        -- idle or a parked pocket refuses any limit.
 
     @guarantee RecordOrder
         -- The list of pull, held_records and HoldEnded.shed are each in
@@ -415,12 +423,14 @@ surface PyPocketAccess {
     @guarantee LostAnswer
         -- If an ordinary exception such as RecursionError interrupts a
         -- call, its answer is lost. The pocket is as it was before the
-        -- call, or as the completed call leaves it. Its properties tell
-        -- which, except after a publish. The same publish can be made
-        -- again, and raises EqualRank if the first one added or raised a
-        -- record. Versions shed in a lost answer cannot be read again. A
-        -- lost Pocket.create gives no pocket. The caller does not know how
-        -- many numbers the call used, and keeps BoardPromises by going on
-        -- from next_number + 2 after a create or a publish, and from
-        -- position + 1 after a move. Chosen by the team.
+        -- call, or as the completed call leaves it, and its properties show
+        -- its state now. Versions shed in a lost answer cannot be read
+        -- again. A lost Pocket.create gives no pocket.
+        --
+        -- The caller does not know how many numbers the call used. It keeps
+        -- BoardPromises by going on from next_number + 2 after a create or
+        -- a publish, and from position + 1 after a move. It can publish the
+        -- same record_key, rank and payload again at once from that number.
+        -- While the number is in range, this raises EqualRank if the first
+        -- publish added or raised the record. Chosen by the team.
 }
