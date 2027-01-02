@@ -3,8 +3,13 @@
 -module(pachinko_listener_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
+-compile({no_auto_import, [error/2]}).
 -behaviour(cowboy_middleware).
--export([start_link/6, port/1, suspend/1, terminate/2, execute/2, has_body/1, read_body/3]).
+-export([start_link/6, port/1, suspend/1, terminate/4, execute/2, has_body/1, read_body/3]).
+-export([error/2, warning/2]).
+
+%% What an idle connection has to close. It needs the linger_timeout below.
+-define(closing_ms, 500).
 
 %% Starts the listener as a child of the calling supervisor. Started with
 %% cowboy:start_clear it would be a child of ranch, and outlive our supervisor.
@@ -18,13 +23,13 @@ start_link(Name, Host, Port, Handle, LogCrash, OnActivity) ->
 listen(Name, Address, Port, Environment) ->
     Transport = #{
         socket_opts => [{ip, Address}, {port, Port}],
+        logger => ?MODULE,
         connection_type => supervisor,
         %% Connection supervisors stop one after another. With one of them, and a
         %% short linger for each connection, a shutdown keeps to its time.
         num_conns_sups => 1,
-        %% What a connection has to close when the listener ends. An idle one needs
-        %% the linger_timeout below.
-        shutdown => 500
+        %% terminate/4 sets another.
+        shutdown => ?closing_ms
     },
     Protocol = #{
         connection_type => supervisor,
@@ -52,26 +57,41 @@ cause({listen_error, _, Reason}) -> cause(Reason);
 cause(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
 cause(Error) -> iolist_to_binary(io_lib:format("~0p", [Error])).
 
+%% What ranch logs comes through these two. The service kills a connection to close it
+%% without a reply, which is no error, and logs the cause itself.
+error(_Format, [_Name, _Protocol, _Pid, killed]) -> ok;
+error(Format, Arguments) -> logger:error(Format, Arguments).
+
+warning(Format, Arguments) -> logger:warning(Format, Arguments).
+
 port(Name) -> ranch:get_port(Name).
 
-%% A listener that is just failing or starting again takes no connection either.
 suspend(Name) ->
-    try
-        ok = ranch:suspend_listener(Name)
-    catch
-        _:_ -> ok
-    end,
-    nil.
+    while_listening(fun() -> ranch:suspend_listener(Name) end).
 
-terminate(Name, Supervisor) ->
+terminate(Name, Pid, Supervisor, WithinMs) ->
+    while_listening(fun() ->
+        Transport = ranch:get_transport_options(Name),
+        ok = ranch:set_transport_options(Name, Transport#{shutdown => max(?closing_ms, WithinMs)}),
+        %% The answer comes after the change has been made.
+        ranch:procs(Name, connections)
+    end),
+    while_listening(fun() ->
+        case lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)) of
+            {Id, Pid, _, _} -> supervisor:terminate_child(Supervisor, Id);
+            false -> ok
+        end
+    end).
+
+%% ranch and OTP raise these if the listener, or its supervisor, has just failed.
+while_listening(Run) ->
     try
-        Pid = ranch_server:get_listener_sup(Name),
-        {Id, Pid, _, _} = lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)),
-        ok = supervisor:terminate_child(Supervisor, Id)
+        _ = Run(),
+        nil
     catch
-        _:_ -> ok
-    end,
-    nil.
+        error:badarg -> nil;
+        exit:_ -> nil
+    end.
 
 %% cowboy calls this in a process of its own for each request, and ends that
 %% process when the client goes away.

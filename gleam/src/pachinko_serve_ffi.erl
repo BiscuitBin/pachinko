@@ -4,8 +4,16 @@
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
 -behaviour(gen_event).
--export([on_sigterm/1, end_with_launcher/0, end_program/1, hold_log/0, open_log/2, log/2, log_lazily/2]).
+-export([arguments/0, on_sigterm/1, end_with_launcher/0, end_program/1, hold_log/0, open_log/2, log/2, log_lazily/2]).
 -export([init/1, handle_event/2, handle_call/2]).
+
+%% argv fails for an argument that is no UTF-8 text.
+arguments() ->
+    try argv:load() of
+        {argv, _Runtime, _Program, Arguments} -> {ok, Arguments}
+    catch
+        error:badarg -> {error, nil}
+    end.
 
 %% Runs the function at each SIGTERM, in place of what Erlang does by itself, which
 %% is to stop at once.

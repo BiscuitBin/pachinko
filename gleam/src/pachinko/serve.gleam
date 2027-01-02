@@ -43,7 +43,7 @@ pub type Host {
 
 pub type Outcome {
   HelpWanted
-  /// The message is for standard error. Nothing has been bound.
+  /// The message is for standard error.
   NotStarted(message: String)
   Stopped(status: Int)
 }
@@ -84,14 +84,15 @@ pub fn run(arguments arguments: List(String), host host: Host) -> Outcome {
     Ok(config.Serve(config)) ->
       case start(config, host) {
         Ok(state) -> Stopped(status: serve(state))
-        Error(cause) -> NotStarted("pachinko: " <> cause)
+        Error(not_started) -> not_started
       }
   }
 }
 
-fn start(config: Config, host: Host) -> Result(State, String) {
+fn start(config: Config, host: Host) -> Result(State, Outcome) {
   use effects <- result.try(
-    effects.start(host.system) |> result.map_error(effects.start_error_message),
+    effects.start(host.system)
+    |> result.try_recover(fn(error) { fail(effects.start_error_message(error)) }),
   )
   let events = process.new_subject()
   let listener_starts = process.new_subject()
@@ -135,9 +136,13 @@ fn start(config: Config, host: Host) -> Result(State, String) {
         busy: dict.new(),
         has_failed: False,
       ))
-    _, Ok(Error(error)) -> Error(explain(error, config.listen))
-    _, _ -> Error("the board does not start")
+    _, Ok(Error(error)) -> fail(explain(error, config.listen))
+    _, _ -> fail("the board does not start")
   }
+}
+
+fn fail(cause: String) -> Result(a, Outcome) {
+  Error(NotStarted("pachinko: " <> cause))
 }
 
 fn start_supervisor(
@@ -288,6 +293,8 @@ fn note(state: State, event: Event) -> State {
       State(..state, busy: dict.delete(state.busy, pid))
     ListenerStarted(Ok(listening)) -> State(..state, listening:)
     ServiceFailed -> State(..state, has_failed: True)
+    LinkedEnded(pid:) if pid == state.supervisor ->
+      State(..state, has_failed: True)
     // A second signal changes nothing (O41).
     StopWanted | GraceOver -> state
     ProcessEnded(process.PortDown(..)) -> state
@@ -302,10 +309,20 @@ fn stop(state: State) -> Int {
   listener.refuse_connections(state.listening)
   // The longest time that an Erlang timer takes everywhere, 49 days.
   let grace_ms = int.min(state.shutdown_grace_ms, 0xffffffff)
+  let deadline_ms = board_owner.now_ms(state.service) + grace_ms
   process.send_after(state.events, grace_ms, GraceOver)
   let state = finish_requests(state)
   cut_requests(state.busy)
-  listener.close(listening: state.listening, supervisor: state.supervisor)
+  let left_ms = deadline_ms - board_owner.now_ms(state.service)
+  listener.close(
+    listening: state.listening,
+    supervisor: state.supervisor,
+    within_ms: left_ms,
+  )
+  case left_ms > 0 && board_owner.now_ms(state.service) >= deadline_ms {
+    True -> log.warn("the time to finish is over, and replies were cut")
+    False -> Nil
+  }
 
   let report = board_owner.stop(state.service)
   let was_killed =
@@ -316,13 +333,14 @@ fn stop(state: State) -> Int {
       ticker: EndedByItself,
     )
   case was_killed {
-    True -> log.error("the board did not stop in time and was killed")
+    True -> log.error("the service did not stop in time and was killed")
     False -> Nil
   }
+  // A part can have failed until now.
+  let has_failed = note_waiting(state).has_failed
   stop_supervisor(state.supervisor)
   log.info("the service has stopped")
-  // The board can have failed until the end.
-  case note_waiting(state).has_failed || was_killed {
+  case has_failed || was_killed {
     True -> config.failure_exit_status
     False -> 0
   }

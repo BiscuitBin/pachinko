@@ -64,14 +64,16 @@ pub opaque type Message {
   BeginDrain(reply: Subject(Nil))
   BeginStop(reply: Subject(Running))
   ProcessEnded(down: process.Down)
+  SupervisorGaveUp
 }
 
 type State {
   State(
+    warden: Warden,
+    /// The supervisor of this process, and also of the board's supervisor.
+    parent: Pid,
     phase: Phase,
     has_served: Bool,
-    /// Whether a part has failed, and not all of them run again.
-    is_broken: Bool,
     last_lease_id: Int,
     supervisor: Option(Part(Nil)),
     board: Option(Part(board_process.Inbox)),
@@ -85,6 +87,8 @@ type Phase {
   InService
   /// `/readyz` says that the service stops, and requests still reach the board.
   Draining
+  /// The supervisor of the board has ended, and nobody had asked for it.
+  Unsupervised
   Stopped
 }
 
@@ -98,21 +102,25 @@ pub fn new() -> Warden {
   Warden(name: process.new_name("pachinko_warden"))
 }
 
+/// Starts the warden under the supervisor that calls this.
+///
 /// `on_failure` runs in the warden. So it must return at once, and ask nothing of
 /// this module. It can run more than once.
 pub fn start(
   warden: Warden,
   on_failure on_failure: fn(Failure) -> Nil,
 ) -> StartResult(Nil) {
+  let parent = process.self()
   actor.new_with_initialiser(1000, fn(messages) {
     let selector =
       process.new_selector()
       |> process.select(messages)
       |> process.select_monitors(ProcessEnded)
     State(
+      warden:,
+      parent:,
       phase: InService,
       has_served: False,
-      is_broken: False,
       last_lease_id: 0,
       supervisor: None,
       board: None,
@@ -165,7 +173,7 @@ fn ask(
   use pid <- result.try(process.named(warden.name))
   let reply = process.new_subject()
   let monitor = process.monitor(pid)
-  process.send(process.named_subject(warden.name), question(reply))
+  deliver(warden:, to: pid, message: question(reply))
   let answer =
     process.new_selector()
     |> process.select_map(reply, Ok)
@@ -174,6 +182,23 @@ fn ask(
   process.demonitor_process(monitor)
   answer
 }
+
+/// Sends a message to the warden's process as `process.send` does to its name. That
+/// would crash the sender if the process has ended.
+fn deliver(
+  warden warden: Warden,
+  to pid: Pid,
+  message message: Message,
+) -> Nil {
+  let _message = erlang_send(pid, #(warden.name, message))
+  Nil
+}
+
+@external(erlang, "erlang", "send")
+fn erlang_send(
+  to: Pid,
+  message: #(Name(Message), Message),
+) -> #(Name(Message), Message)
 
 // --------------------------------------------------- for the other parts ---
 //
@@ -256,12 +281,7 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
       |> answer(reply:, with: Nil)
     TickerStarted(pid:, reply:) -> {
       let state = State(..state, ticker: Some(watch(pid, Nil)))
-      // The gate can have failed again in the meantime.
-      case gate_if_all_run(state) {
-        Ok(_address) -> State(..state, has_served: True, is_broken: False)
-        Error(Nil) -> state
-      }
-      |> answer(reply:, with: Nil)
+      State(..state, has_served: True) |> answer(reply:, with: Nil)
     }
     LeaseIdsEnded(cause:, reply:) -> {
       log_error("no lease id can be made, and the service stops")
@@ -275,6 +295,7 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
       State(..state, phase: Stopped)
       |> answer(reply:, with: find_running(state))
     ProcessEnded(down:) -> note_end(state, down)
+    SupervisorGaveUp -> note_giving_up(state)
   })
 }
 
@@ -291,14 +312,14 @@ fn find_readiness(state: State) -> Result(Nil, NotReady) {
   case state.phase, find_gate(state) {
     InService, Ok(_address) -> Ok(Nil)
     InService, Error(reason) -> Error(reason)
-    Draining, _ | Stopped, _ -> Error(Stopping)
+    Draining, _ | Unsupervised, _ | Stopped, _ -> Error(Stopping)
   }
 }
 
 fn find_gate(state: State) -> Result(gate.Address, NotReady) {
   case state.phase, gate_if_all_run(state) {
     InService, Ok(address) | Draining, Ok(address) -> Ok(address)
-    Draining, Error(Nil) | Stopped, _ -> Error(Stopping)
+    Draining, Error(Nil) | Unsupervised, _ | Stopped, _ -> Error(Stopping)
     InService, Error(Nil) ->
       case state.has_served {
         True -> Error(Restarting)
@@ -326,6 +347,7 @@ fn find_running(state: State) -> Running {
 fn drain(phase: Phase) -> Phase {
   case phase {
     InService | Draining -> Draining
+    Unsupervised -> Unsupervised
     Stopped -> Stopped
   }
 }
@@ -343,7 +365,7 @@ fn note_end(state: State, down: process.Down) -> State {
   }
   let State(supervisor:, board:, gate:, ticker:, ..) = state
   case ended(supervisor), ended(board), ended(gate), ended(ticker) {
-    True, _, _, _ -> State(..state, supervisor: None) |> note_last_end(down)
+    True, _, _, _ -> State(..state, supervisor: None) |> note_supervisor_end
     _, True, _, _ ->
       State(..state, board: None) |> note_failure(name: "the board", down:)
     _, _, True, _ ->
@@ -360,45 +382,45 @@ fn note_failure(
   down down: process.Down,
 ) -> State {
   case state.phase, failure(down.reason) {
-    InService, Ok(cause) | Draining, Ok(cause) -> {
+    Stopped, _ | _, Error(Nil) -> Nil
+    InService, Ok(cause) | Draining, Ok(cause) | Unsupervised, Ok(cause) ->
       log_error(name <> " failed: " <> cause)
-      State(..state, is_broken: True)
+  }
+  state
+}
+
+/// The supervisor of the board ends for the same reason when it gives up and when its
+/// own supervisor stops it. What tells them apart is whether that one goes on. The
+/// question is asked by another process, because the warden waits for nobody.
+fn note_supervisor_end(state: State) -> State {
+  case state.phase {
+    InService | Draining -> {
+      let warden = process.self()
+      when_running(state.parent, fn() {
+        deliver(warden: state.warden, to: warden, message: SupervisorGaveUp)
+      })
+      State(..state, phase: Unsupervised)
     }
-    Stopped, _ | _, Error(Nil) -> state
+    Unsupervised | Stopped -> state
   }
 }
 
-/// The supervisor of the board has ended. It gives the same reason when it gives up
-/// and when its own supervisor stops it. What tells them apart is whether a part had
-/// failed. All parts ended before it.
-fn note_last_end(state: State, down: process.Down) -> State {
-  let state =
-    state
-    |> note_failure(name: "the supervisor of the board", down:)
-    |> await_end(state.board)
-    |> await_end(state.gate)
-    |> await_end(state.ticker)
-  case state.phase, state.is_broken {
-    InService, True | Draining, True -> {
+fn note_giving_up(state: State) -> State {
+  case state.phase {
+    InService | Draining | Unsupervised -> {
       log_error("the board does not start again, and the service stops")
       state.on_failure(RestartLimitReached)
+      State(..state, phase: Stopped)
     }
-    _, _ -> Nil
+    // Somebody has asked for the stop in the meantime.
+    Stopped -> state
   }
-  State(..state, phase: Stopped)
 }
 
-/// Takes the news that a part has ended. The part has, but the news may not have
-/// come yet.
-fn await_end(state: State, part: Option(Part(address))) -> State {
-  case part {
-    Some(part) ->
-      process.new_selector()
-      |> process.select_specific_monitor(part.monitor, note_end(state, _))
-      |> process.selector_receive_forever
-    None -> state
-  }
-}
+/// Runs the function in a process of its own, when the supervisor has an ear for it.
+/// One that is stopping has none any more.
+@external(erlang, "pachinko_owner_ffi", "when_running")
+fn when_running(supervisor: Pid, run: fn() -> Nil) -> Nil
 
 @external(erlang, "pachinko_owner_ffi", "failure")
 fn failure(reason: process.ExitReason) -> Result(String, Nil)

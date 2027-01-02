@@ -41,11 +41,12 @@ pub type ListenError {
 
 /// A listener that runs, and the port that it took.
 pub type Listening {
-  Listening(port: Int, name: Reference)
+  Listening(port: Int, name: Reference, pid: Pid)
 }
 
-/// From the first to the second, a request is in progress: it is handled, or its
-/// reply is being sent. A connection that is killed in between sends no second one.
+/// From the first to the second, a request is in progress. The end of a large reply
+/// can still be on its way after that. A connection that is killed in between sends
+/// no second one.
 pub type Activity {
   RequestBegan(connection: Pid)
   RequestEnded(connection: Pid)
@@ -72,7 +73,7 @@ pub fn supervised(
   let name = reference.new()
   case start_link(name:, host:, port:, handle:, log_crash:, on_activity:) {
     Ok(pid) -> {
-      on_start(Ok(Listening(port: listener_port(name), name:)))
+      on_start(Ok(Listening(port: listener_port(name), name:, pid:)))
       Ok(actor.Started(pid:, data: Nil))
     }
     Error(error) -> {
@@ -88,13 +89,15 @@ pub fn refuse_connections(listening: Listening) -> Nil {
 }
 
 /// Ends the listener, which is a child of this supervisor, for good. Idle
-/// connections close. A request in progress has half a second left, so wait for
-/// those or end their connections before.
+/// connections close. Those that send a reply have this time to finish, and at least
+/// half a second.
 pub fn close(
   listening listening: Listening,
   supervisor supervisor: Pid,
+  within_ms within_ms: Int,
 ) -> Nil {
-  terminate(name: listening.name, supervisor:)
+  let Listening(name:, pid:, ..) = listening
+  terminate(name:, pid:, supervisor:, within_ms:)
 }
 
 /// `cause` names the failure and holds no value of the request (ruling O40).
@@ -134,7 +137,12 @@ fn listener_port(name: Reference) -> Int
 fn suspend(name: Reference) -> Nil
 
 @external(erlang, "pachinko_listener_ffi", "terminate")
-fn terminate(name name: Reference, supervisor supervisor: Pid) -> Nil
+fn terminate(
+  name name: Reference,
+  pid pid: Pid,
+  supervisor supervisor: Pid,
+  within_ms within_ms: Int,
+) -> Nil
 
 @external(erlang, "pachinko_owner_ffi", "log_error")
 fn log_error(message: String) -> Nil

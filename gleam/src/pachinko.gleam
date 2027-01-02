@@ -1,6 +1,5 @@
 //// The program. scripts/run_gleam_serve.sh starts it.
 
-import argv
 import gleam/io
 import pachinko/config
 import pachinko/effects
@@ -20,7 +19,11 @@ pub fn main() -> Nil {
       },
       change: fn(settings) { settings },
     )
-  case serve.run(arguments: argv.load().arguments, host:) {
+  let outcome = case load_arguments() {
+    Ok(arguments) -> serve.run(arguments:, host:)
+    Error(Nil) -> NotStarted("pachinko: usage: an argument is no UTF-8 text")
+  }
+  case outcome {
     HelpWanted -> {
       io.print(config.usage())
       end_program(0)
@@ -32,6 +35,9 @@ pub fn main() -> Nil {
     Stopped(status:) -> end_program(status)
   }
 }
+
+@external(erlang, "pachinko_serve_ffi", "arguments")
+fn load_arguments() -> Result(List(String), Nil)
 
 @external(erlang, "pachinko_serve_ffi", "on_sigterm")
 fn on_sigterm(run: fn() -> Nil) -> Nil
