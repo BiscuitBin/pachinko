@@ -117,6 +117,7 @@ and invariant.
 | Noticing that a client has gone after it sent another request on the same connection. Its waiting pull may then still take a lease, which ends after `--lease-ttl-ms` | A known limit of `cowboy`. A client that only leaves is noticed (O17) |
 | A client that closes only its sending half and still waits for the answer | It counts as gone, and its waiting pull is left out |
 | A log without a reader. When standard error is closed, the service goes on, and logs nothing more | O70 |
+| The exit status when nobody reads the output at the end | After 5 seconds the service gives up writing, and ends with 255 and not with 0 or 1 |
 | Any system but macOS | The started program was tried on macOS only. Its CI run on Linux is still open: CI on Linux has run only for the parts up to the HTTP routes (GS06) |
 | The three open questions at the end of the specification | For the maintainer |
 
