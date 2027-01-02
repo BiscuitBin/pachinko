@@ -1,8 +1,8 @@
 # Repository instructions for AI agents
 
-This workspace holds `libpachinko`, `pachinko` and `pocket` (all stubs), `record-queue`, and `record-queue-py`.
+This workspace holds `libpachinko`, `libpachinko-py`, `pachinko` and `pocket` (all stubs), `record-queue`, and `record-queue-py`.
 
-`docs/specs/`, `crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/` decide behaviour and win over the code. Change behaviour there first, and leave any `open question` for the maintainer.
+`docs/specs/`, `crates/libpachinko-py/specs/`, `crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/` decide behaviour and win over the code. Change behaviour there first, and leave any `open question` for the maintainer.
 
 Build, test and check only through `just`; `just --list` shows every recipe. Work is done when `just check` passes and `git status --short` is empty after the commit. Fix a failing gate at its cause; never lower a threshold or disable a check.
 

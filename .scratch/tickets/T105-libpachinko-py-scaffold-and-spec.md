@@ -1,7 +1,7 @@
 ---
 id: T105
 title: "Scaffold libpachinko-py, write its Pocket specification, and extend checks for two Python packages"
-status: todo
+status: done
 depends_on: [T104]
 parallel_with: []
 branch: ticket/t105-libpachinko-py-scaffold-and-spec
@@ -297,3 +297,203 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 `just py-test -k test_libpachinko_only_filter`, `just py-test -k matches_no_test_anywhere`
 (expect exit `5`), `just py-test crates/libpachinko-py/tests/test_smoke.py`, then
 `just check`.
+
+## Hand-back notes
+
+Quoted outputs are from commit `65b1023`, unless a line names another commit. The commits after
+it change only this ticket.
+
+- **Baseline:** `just check` at `84a8bba`, before any edit: "All checks passed and the worktree is
+  unchanged."; "242 passed" in the Python tests.
+- **Commits:** `978a3b2` (crate, manifest rules, Python gates), `0cd413d` (specification and its
+  gates), `0f1f4ae` (handbook), `f997957` and `2134354` (argument types and the constructor in the
+  specification), and three after review, `62bd4f6`, `9ef514b` and `65b1023`. `2aa01cd` merges `main`,
+  which had added the file of `T107` and nothing else.
+
+### Allowed by the maintainer on 2027-01-01, by question dialog
+
+- One run of `just lock`. It added one entry to `Cargo.lock`, `libpachinko-py 0.1.0`, and left
+  `pixi.lock` as it was.
+- Changes in four files outside "Files touched", because this ticket made their text untrue:
+  `docs/README.md`, `docs/project/terminology.md`, `docs/reference/configuration.md` and decision
+  `0043`.
+
+### Differences from this ticket
+
+- **Overflow guard.** `pocket.allium` already refuses `2**63 - 1`, in two rules marked as the team's.
+  The Python specification delegates to them and maps the refusal to `NumberOutOfRange`. It has no
+  rule of its own for it.
+- **Specification gate.** Its wiring landed with the specification, not in step 2. `just check-specs`
+  fails on a folder that does not exist.
+- **`py-test` without a filter** fails if either package selects no test. Only `-k`, `-m` and
+  `--deselect` make it accept exit `5` from one package, or an emptied suite would pass. Paths of both
+  packages in one call exit `2` with a message. So does a positional argument with a slash that is not
+  under `crates/record-queue-py` or `crates/libpachinko-py`.
+- **The filter in "Verification".** No test is called `test_libpachinko_only_filter`, so that filter
+  exits `5`. `test_version_is_exported` is the test that only `libpachinko-py` has.
+- `len(p)` and `k in p` read the records of the pocket's record queue. The surface in `pocket.allium`
+  shows only the held ones.
+
+### Choices of the team, not the maintainer's
+
+- **No wrapper entity.** A Python `Pocket` adds no state, so the rules act on the `Pocket` of
+  `pocket.allium`. `OneObjectPerPocket` says that there is one Python object for each pocket.
+  Copying or pickling it raises `TypeError`, as in `record-queue-py`, and so does calling `Pocket(...)`:
+  only `Pocket.create` makes one.
+- **`LostAnswer`.** If an exception such as `RecursionError` interrupts a call, the answer is lost. The
+  specification says what the caller can still read, and how to keep the numbers rising. It asks for no
+  machinery.
+
+### Limits of `just py-test`
+
+`just check` gives it no arguments, so they do not touch the gate.
+
+- Under a filter, a package with no tests at all looks the same as one without a match.
+- `-k` and `-m` must stand alone. In `-vk` the filter is not seen, and the run fails.
+- After any other option, a separate value with a slash is taken for a path. It exits `2`, as in
+  `--junitxml target/r.xml`, or counts as a path of a package if it begins with one. Write
+  `--junitxml=target/r.xml`.
+
+### Verification
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.47% |
+| `just check-specs`, in it | 0 | 4, 2 and 3 files, each "0 errors, 0 warnings, 0 info, 0 findings, 0 unreadable: passed", and "all waivers and config references verified" |
+| `just test-doc-default`, `just check-agents`, in it | 0 | passed; `AGENTS.md` has 234 words |
+| `just test` | 0 | "61 tests run: 61 passed, 0 skipped" |
+| `just plan-spec libpachinko-py` | 0 | 58 obligations, no diagnostic |
+| `just model-spec libpachinko-py` | 0 | 2 enums and 3 value types, no diagnostic |
+
+The first row below is from that `just check`. The others were run at `9ef514b`; the commit after it
+changes no recipe and no Python test of a package.
+
+| `just py-test` with | Exit | `record-queue-py` | `libpachinko-py` |
+| --- | --- | --- | --- |
+| no arguments, in `just check` | 0 | 242 passed | 1 passed |
+| `-k test_version_is_exported` | 0 | 242 deselected | 1 passed |
+| `-k matches_no_test_anywhere` | 5 | 242 deselected | 1 deselected |
+| `crates/libpachinko-py/tests/test_smoke.py` | 0 | not run | 1 passed |
+| `./crates/libpachinko-py/tests/test_smoke.py::test_version_is_exported -k exported` | 0 | not run | 1 passed |
+| `crates/libpachinko-py` | 0 | not run | 1 passed |
+| `-v` | 0 | 242 passed | 1 passed |
+
+**Each widened gate was seen to fail,** in a scratch copy, where the recipe that checks the tools' path
+was emptied. The copy was of `9ef514b`, and of `65b1023` for
+`SPEC_GROUPS`. Nothing else in the table can change between the two:
+
+| Fault | Gate | Seen in |
+| --- | --- | --- |
+| Unused import, bad format | `py-lint` | each package |
+| Wrong type | `py-typecheck` | each package |
+| Failing test | `py-test` (exit 1) | each package |
+| No tests at all, with no arguments, `-v`, or `-q -x` | `py-test` (exit 5) | each package |
+| Only one wheel built | `py-build` | "AssertionError" |
+| Deeply nested function | `metrics` | each package |
+| Broken enum, stale waiver | `check-specs`, `scripts/check_specs.py` | each package |
+| `libpachinko/testing` turned on | `test-doc-default` | `libpachinko-py` |
+| Unused dependency | `deps-unused` | `libpachinko-py` |
+| The new group, or `crates/pocket/specs/` in it, missing from `SPEC_GROUPS`; the group missing from the `Justfile` too; `SPEC_GROUPS` empty | `tests/scripts/test_check_specs.py` | "FAIL: test_spec_groups_match_the_gate_calls" |
+| Forbidden dependency, drifted lint | `tests/scripts/test_check_manifests.py` | both, as unit tests |
+
+`just format` repaired a badly formatted file in each package. Each of the four `ruff` hooks in
+`.pre-commit-fix.yaml` repaired its own package and left the other alone. At `f997957`, the `py-lint` and `py-typecheck` hooks
+ran for a Python file of either package, and skipped a Rust file. Their configuration has not changed
+since.
+
+**What the checker does not see** was compared by a scratch script with `pocket.allium` and
+`record-queue.allium`: 5 calls and 1 provided trigger (name, argument names and order), 7 enum values,
+6 type names, 2 contract references, 19 field paths, 8 renamed enums and values, 9 refusals, and the
+50 arguments inside `ensures`. Nothing was wrong. It first caught a planted mistake of each kind. No
+rule changes a field, and every argument in an `ensures` is a parameter of the trigger, a `let` or an
+enum value, so none is read too late.
+
+### Traces
+
+Rules without a prefix are in `libpachinko-py.allium`. PK is `pocket.allium`, RQ
+`record-queue.allium`. n is the caller's next free number. Both traces were also run on a throwaway
+model of PK over the real `record_queue` package, and every assertion of the session held.
+
+#### The session
+
+| Call | Rules | Answer | Pocket afterwards | n |
+| --- | --- | --- | --- | --- |
+| `create`, number 0, `k1` rank 1 | PyCreatePocket, PK CreatePocket, RQ PublishNewKey | used 2 | queued at 0; `k1` at 1 | 2 |
+| `pull(1)` | PK PullOpensHold, RQ PullOpensHeldSet | `k1` rank 1 `v1`, unsettled | held at 0 | 2 |
+| `publish` rank 2, number 2 | PyPublish, PK PublishKeepsPlace, RQ DeferBehindHeldVersion | superseded, nothing shed, used 1 | held at 0; `v2` deferred at 2 | 3 |
+| `nack("k1", note="bad")` | PyNack, PK NackHeldRecord, RQ NackMarksRecord | `None` | held at 0 | 3 |
+| `end_hold(MOVE, position=3)` | PyEndHold, PK EndHoldMovesPocket (1 record, none ends), RQ DeadLetterNackedVersionQueueDeferred | queued; `v1` nacked, "bad" | queued at 3; `k1` rank 2 at 2 | 4 |
+| `pull(1)`, `ack("k1")` | PK PullOpensHold; PyAck, PK AckHeldRecord, RQ AckMarksRecord | `v2`; `None` | held at 3 | 4 |
+| `end_hold(MOVE, position=4)` | PyEndHold, PK EndHoldIdlesEmptyPocket (1 record, 1 ends), RQ ConsumeAckedRecord | idle, nothing shed; 4 is not used | idle, no position; `k1` remembered at 2 | 4 |
+| `publish` rank 1, number 4 | PyPublish, PK PublishKeepsPlace, RQ DropStalePublish | stale, `old` shed, used 0 | idle | 4 |
+| `publish` rank 2, number 4 | PyPublish, PK PublishRefusedByRecordQueue, RQ RefusePublishEqualRank | `EqualRank` | idle | 4 |
+| `publish` rank 3, number 4 | PyPublish, PK PublishRevivesPocket, RQ PublishNewKey | new key, revived, used 2 | queued at 5; `k1` at 4 | 6 |
+| `pull(1)`, `end_hold(PARK)` | PK PullOpensHold; PyEndHold, PK EndHoldParksPocket, RQ RequeueUnsettledRecord | `v3`; parked, nothing shed | parked, no position; `k1` rank 3 at 4 | 6 |
+| `pull(1)` | PK RefusePullNotClaimable | `PocketNotClaimable` | parked | 6 |
+| `publish` rank 4, number 6 | PyPublish, PK PublishRevivesPocket, RQ Supersede | superseded, `v3` shed, revived, used 1 | queued at 6; `k1` rank 4 at 4 | 7 |
+
+#### Three records, pulled in two calls
+
+The session never holds more than one record, so it cannot show the order of a list. Here the keys are
+published in an order that is not their own: `b` at 1, `a` at 2, `c` at 3, each at rank 1, in a pocket
+at 0. n is 4.
+
+| Call | Answer | Held, in order |
+| --- | --- | --- |
+| `pull(2)` | `b`, `a` | `b`, `a` |
+| `publish` `b` rank 2, number 4 | superseded, nothing shed, used 1; n is 5 | `b` still at rank 1, `b1` |
+| `nack("a", note="bad")` | `None` | the same |
+| `pull(5)`, by PK PullAddsToHold | `c` only | `b` unsettled, `a` nacked, `c` unsettled |
+| `pull(0)`, by the same rule | an empty list | the same |
+| `ack("c")` | `None` | `b` unsettled, `a` nacked, `c` acked |
+| `end_hold(KEEP)`, by PK EndHoldKeepsPlace: 3 records, 2 end | queued; shed `b1` superseded, then `a1` nacked, "bad" | none |
+
+Afterwards the pocket is queued at 0 with one record, `b` at rank 2, still at 1. It remembers `a` and
+`c`, each at rank 1. Every list is in order of position, not of key, and the shed versions are not grouped by
+reason.
+
+### Reviews
+
+One checkpoint, as §14 asks, with a second round on the fixes because a high finding was valid. Builder:
+Claude Code, Claude Opus 5.6. Triage: a separate Claude Opus 5.6 session that neither wrote nor reviewed
+the change. Sol and Neon also judged each other's findings and Copilot's.
+
+| Reviewer | Model | Lens |
+| --- | --- | --- |
+| Codex CLI (Sol) | `gpt-6.2-sol`, high | conformance |
+| Antigravity CLI (Neon) | Gemini Neon, high | breakage, with faults planted in a scratch copy |
+| GitHub Copilot CLI | Claude Sonnet 5.5 | its own `/review`, by reading only, in round 1 |
+
+Round 1, at `2134354` (`ai_tmp/review/T105-1/verdicts.md`): ten findings, nine of them distinct. None
+was about a call, a result, an error or the order of the checks.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| C1: `LostAnswer` said that the same publish can be made again | high (Sol), medium (Neon) | Valid, treated as high. Repeated word for word, it can offer a number that is already used. It now asks for a fresh one |
+| C2: `LostAnswer` said that the properties tell whether the call finished | medium | Valid in part, low. They show the state, and no more is promised now |
+| C3: nothing said that a limit above `2**63 - 1` pulls every queued record | high, then medium | Valid in part, low. The ticket says it, but no machine holds so many records. Added |
+| B1: the unit tests passed when the new group left `SPEC_GROUPS` | medium | Valid. A test now compares the groups with the gate calls |
+| B2: any argument made `py-test` forgive an emptied suite | medium | Valid, low: `just check` gives none. Only a filter does so now |
+| B3, and Copilot 3: `py-test` refused a package folder without a final slash, and a filter value with a slash | low | Valid in part. Both fixed. Other pytest options are not parsed |
+| Copilot 1: `ArgumentTypes` and `ContainerInspection` disagreed on `42 in pocket` | medium | Valid, low. The ticket says `False`. The exception is stated now |
+| Copilot 2: the form of the local `Refused` was not stated | medium | Valid in part, low. Stated in the Vocabulary. `core/Refused` would be wrong, because the check is this layer's |
+| Copilot 4: two parts of the recipe share a shell variable | low | Rejected. Nothing fails, and both other reviewers agree |
+
+Round 2, the fixes only, at `b466b03` (`ai_tmp/review/T105-1-2/verdicts.md`): all fixes hold, and nothing
+high is left, so there was no third round. The triage session checked the changes in `65b1023`.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| R2-C1: `LostAnswer` near the last number | medium, then low (Sol) | Valid in part. A refused offer changes nothing. One sentence now says "may not know" |
+| R2-D1, R2-D2: two inexact places in these notes | low | Valid. Corrected |
+| B1a: the new test passed when two files changed together | medium (Neon), low (Sol) | Valid in part, low. The groups must now cover every `specs/` folder |
+| B2a: `-vk` is not seen as a filter | low | Valid. It fails, and never passes wrongly. Stated under "Limits" |
+
+### Left for later tickets
+
+- **`T106`** speaks of a `PyPocket`. There is no such entity: read "the Python `Pocket`". It should also
+  cover `OneObjectPerPocket` and `LostAnswer`, which it does not list.
+- These say nothing untrue, and are incomplete: the comment on `pyo3` in `Cargo.toml`, the rows for
+  crates and for "caller" in `docs/project/terminology.md`, and the first drawing in
+  `docs/explanation/specifications.md`.
+- Still open, as the maintainer wished: seeing a parked pocket, and deleting one.

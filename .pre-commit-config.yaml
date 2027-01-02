@@ -140,14 +140,14 @@ repos:
         entry: just py-lint
         language: system
         pass_filenames: false
-        files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+        files: ^crates/(record-queue|libpachinko)-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
 
       - id: py-typecheck
         name: ty type check
         entry: just py-typecheck
         language: system
         pass_filenames: false
-        files: ^crates/record-queue-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
+        files: ^crates/(record-queue|libpachinko)-py/((python|tests)/.*\.pyi?|pyproject\.toml)$
 
   - repo: builtin
     hooks:

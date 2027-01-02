@@ -9,9 +9,9 @@ requires: []
 # Work with the specifications
 
 [Specifications](../explanation/specifications.md) explains why behaviour lives in
-specifications. They sit in `docs/specs/`, `crates/pocket/specs/`,
-`crates/record-queue/specs/` and `crates/record-queue-py/specs/`. A new module copies the
-header sections of `pachinko.allium`.
+specifications. They sit in `docs/specs/`, `crates/libpachinko-py/specs/`,
+`crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/`. A
+new module copies the header sections of `pachinko.allium`.
 
 A module imports another with `use` when its rules use it, and names it in a comment when
 the two share only words. An import resolves only when every folder it reaches is checked in

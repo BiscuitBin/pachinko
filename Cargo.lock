@@ -75,6 +75,14 @@ name = "libpachinko"
 version = "0.1.0"
 
 [[package]]
+name = "libpachinko-py"
+version = "0.1.0"
+dependencies = [
+ "libpachinko",
+ "pyo3",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

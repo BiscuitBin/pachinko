@@ -35,7 +35,7 @@ cargo-semver-checks = "==0.51.0"
 # conda-forge's newest on 2026-09-24; the pin follows conda-forge, not crates.io.
 cargo-shear = "==1.14.1"
 taplo = "==0.10.0"
-# Python bindings tooling for crates/record-queue-py (decision 0041); verified
+# Python bindings tooling for crates/*-py (decisions 0041 and 0043); verified
 # 2026-12-30 on linux-64 and osx-arm64 with no conda-forge rust dependency.
 maturin = "==1.17.3"
 pytest = "==9.2.0"

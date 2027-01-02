@@ -58,16 +58,20 @@ def iter_dep_tables(data: dict[str, Any], is_root: bool):
 
 
 FORBIDDEN_DEPS: dict[str, frozenset[str]] = {
-    "libpachinko": frozenset({"pachinko", "record-queue-py"}),
-    "pachinko": frozenset({"record-queue-py"}),
-    "pocket": frozenset({"libpachinko", "pachinko", "record-queue-py"}),
-    "record-queue": frozenset({"libpachinko", "pachinko", "pocket", "record-queue-py"}),
-    "record-queue-py": frozenset({"libpachinko", "pachinko", "pocket"}),
+    "libpachinko": frozenset({"libpachinko-py", "pachinko", "record-queue-py"}),
+    "libpachinko-py": frozenset({"pachinko", "record-queue-py"}),
+    "pachinko": frozenset({"libpachinko-py", "record-queue-py"}),
+    "pocket": frozenset({"libpachinko", "libpachinko-py", "pachinko", "record-queue-py"}),
+    "record-queue": frozenset(
+        {"libpachinko", "libpachinko-py", "pachinko", "pocket", "record-queue-py"}
+    ),
+    "record-queue-py": frozenset({"libpachinko", "libpachinko-py", "pachinko", "pocket"}),
 }
 
-# Only record-queue-py may mirror [workspace.lints] instead of `workspace = true`,
+# Only the PyO3 crates may mirror [workspace.lints] instead of `workspace = true`,
 # and only to set `rust.unsafe_code = "deny"` for PyO3 macro expansions.
 ALLOWED_LINT_OVERRIDES: dict[str, dict[tuple[str, str], Any]] = {
+    "libpachinko-py": {("rust", "unsafe_code"): "deny"},
     "record-queue-py": {("rust", "unsafe_code"): "deny"},
 }
 

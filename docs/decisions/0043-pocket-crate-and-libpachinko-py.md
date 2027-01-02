@@ -52,8 +52,8 @@ flowchart LR
 - `pocket` will derive its error enum with `thiserror`. `record-queue` keeps its
   hand-written one ([decision 0039](0039-rules-live-in-checks.md)).
 
-`pocket` is a stub so far, and `libpachinko-py` does not exist yet. Each crate takes a
-dependency only when its code uses it.
+`pocket` and `libpachinko-py` are stubs so far. Each crate takes a dependency only when its
+code uses it.
 
 ## Consequences
 

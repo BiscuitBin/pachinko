@@ -29,6 +29,14 @@ They stay in Git history at commit `aa5ca5b`.
   consumer or a publisher sees does not change.
 - An Apache-2.0 library that exposes only its version, through `version()`.
 
+## libpachinko-py [Unreleased][libpachinko-py-unreleased]
+
+### Added
+
+- Scaffolding for the Python package `libpachinko`, with `version()`. It does nothing else yet.
+- The specification of the Python `Pocket`, `crates/libpachinko-py/specs/libpachinko-py.allium`:
+  its calls, the order of their checks, their results and the exceptions they raise.
+
 ## pachinko [Unreleased][pachinko-unreleased]
 
 ### Added
@@ -114,6 +122,7 @@ They stay in Git history at commit `aa5ca5b`.
   `queue.remembered_key_count` is the number of keys remembered.
 
 [libpachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
+[libpachinko-py-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pachinko-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [pocket-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/
 [record-queue-unreleased]: https://github.com/BiscuitBin/pachinko/commits/main/

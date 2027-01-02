@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -86,6 +87,27 @@ class CheckSpecsTests(unittest.TestCase):
                     specs_dir, display_root=REPO_ROOT, gate_set=gate_set
                 )
                 self.assertEqual(errors, [])
+
+    def test_real_libpachinko_py_specs_passes(self) -> None:
+        gate_set = (
+            REPO_ROOT / "crates" / "record-queue" / "specs",
+            REPO_ROOT / "crates" / "pocket" / "specs",
+            REPO_ROOT / "crates" / "libpachinko-py" / "specs",
+        )
+        for specs_dir in gate_set:
+            with self.subTest(specs_dir=specs_dir.relative_to(REPO_ROOT).as_posix()):
+                errors = check_specs.check_specs(
+                    specs_dir, display_root=REPO_ROOT, gate_set=gate_set
+                )
+                self.assertEqual(errors, [])
+
+    def test_spec_groups_match_the_gate_calls(self) -> None:
+        justfile = (REPO_ROOT / "Justfile").read_text(encoding="utf-8")
+        calls = re.findall(r"alliumpy gate .*\\\n(.*)", justfile)
+        groups = [" ".join(f"{d.as_posix()}/" for d in group) for group in check_specs.SPEC_GROUPS]
+        self.assertEqual(groups, [folders.strip() for folders in calls])
+        on_disk = {REPO_ROOT / "docs" / "specs", *REPO_ROOT.glob("crates/*/specs")}
+        self.assertEqual({REPO_ROOT / d for group in check_specs.SPEC_GROUPS for d in group}, on_disk)
 
     def test_valid_spec_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -414,6 +436,7 @@ class CheckSpecsTests(unittest.TestCase):
             root = Path(td)
             write(root, "docs/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/pocket/specs/ok.allium", "-- allium: 3\n")
+            write(root, "crates/libpachinko-py/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
             write(
                 root,
@@ -442,6 +465,7 @@ class CheckSpecsTests(unittest.TestCase):
             root = Path(td)
             write(root, "docs/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/pocket/specs/ok.allium", "-- allium: 3\n")
+            write(root, "crates/libpachinko-py/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
             write(
                 root,
