@@ -1,9 +1,10 @@
 //// An index that is read from its front: entries ordered by a number, and by a
-//// second value where the number is the same. Each call costs a logarithm of
-//// the size, but for `to_list` and for each entry that `take_due` takes.
+//// second value where the number is the same.
 ////
 //// Erlang's `gb_trees` does the work. It compares integers of any size as
-//// numbers, and strings byte by byte.
+//// numbers, and strings byte by byte. Each call costs a logarithm of the size,
+//// averaged over many calls, because an insert now and then rebuilds a part of
+//// the tree. `to_list` walks it all, and `take_due` what it takes.
 
 import gleam/bool
 import gleam/list
