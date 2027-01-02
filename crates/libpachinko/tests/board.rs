@@ -79,7 +79,7 @@ fn a_config_at_its_bounds_starts_and_reads_no_clock() -> Result<(), ConfigError>
 #[test]
 fn a_refused_start_lists_every_broken_bound_in_declared_order() {
     use ConfigBound::{ExpiryLimitPositive, PullBatchPositive};
-    for (expiries, batch, broken) in [
+    for (expiries, batch, broken_bounds) in [
         (0, 1, vec![ExpiryLimitPositive]),
         (1, 0, vec![PullBatchPositive]),
         (i64::MIN, -1, vec![ExpiryLimitPositive, PullBatchPositive]),
@@ -88,7 +88,6 @@ fn a_refused_start_lists_every_broken_bound_in_declared_order() {
         config.max_consecutive_expiries = expiries;
         config.max_pull_batch = batch;
         let refused = Board::start(config, Unread).map(|_| ());
-        let broken_bounds = broken;
         assert_eq!(refused, Err(ConfigError::ConfigRefused { broken_bounds }));
     }
 }

@@ -15,15 +15,15 @@ use crate::clock::{PyFakeClock, as_datetime};
 use crate::pocket::{UNKNOWN, refusal, signed_64_bit};
 
 /// A `traceparent` and a `tracestate`.
-type TraceRow = (String, Option<String>);
+type TraceRow<T> = (T, Option<T>);
 
 /// The fields of a Python `Discard`, in their order.
-type DiscardRow<'py> = (
-    String,
-    String,
+type DiscardRow<'a, 'py> = (
+    &'a str,
+    &'a str,
     i64,
-    Vec<u8>,
-    Option<TraceRow>,
+    &'a [u8],
+    Option<TraceRow<&'a str>>,
     &'static str,
     Bound<'py, PyAny>,
     Bound<'py, PyAny>,
@@ -64,7 +64,7 @@ impl NativeBoard {
         pocket_key: &Bound<'_, PyString>,
         record_key: &Bound<'_, PyString>,
         rank: &Bound<'_, PyInt>,
-        payload: (Bound<'_, PyBytes>, Option<TraceRow>),
+        payload: (Bound<'_, PyBytes>, Option<TraceRow<String>>),
     ) -> PyResult<&'static str> {
         let rank = signed_64_bit(rank, "RankOutOfRange")?;
         let no_utf_8 = |text| move |_| refusal("InvalidRecordName", text);
@@ -87,8 +87,8 @@ impl NativeBoard {
     }
 
     #[getter]
-    fn discards<'py>(&self, py: Python<'py>) -> PyResult<Vec<DiscardRow<'py>>> {
-        let discards = self.board.discards().cloned();
+    fn discards<'a, 'py>(&'a self, py: Python<'py>) -> PyResult<Vec<DiscardRow<'a, 'py>>> {
+        let discards = self.board.discards();
         discards.map(|discard| discard_row(py, discard)).collect()
     }
 }
@@ -113,19 +113,19 @@ const fn outcome_value(outcome: PublishOutcome) -> &'static str {
     }
 }
 
-fn discard_row(py: Python<'_>, discard: Discard) -> PyResult<DiscardRow<'_>> {
-    let trace = discard.payload.trace_context;
+fn discard_row<'a, 'py>(py: Python<'py>, discard: &'a Discard) -> PyResult<DiscardRow<'a, 'py>> {
+    let trace = discard.payload.trace_context.as_ref();
     let reason = match discard.reason {
         ShedReason::Superseded => "superseded",
         ShedReason::Stale => "stale",
         _ => UNKNOWN,
     };
     Ok((
-        discard.pocket_key,
-        discard.key,
+        &discard.pocket_key,
+        &discard.key,
         discard.rank,
-        discard.payload.bytes,
-        trace.map(|trace| (trace.traceparent, trace.tracestate)),
+        &discard.payload.bytes,
+        trace.map(|trace| (trace.traceparent.as_str(), trace.tracestate.as_deref())),
         reason,
         as_datetime(py, discard.shed_at)?,
         as_datetime(py, discard.expires_at)?,

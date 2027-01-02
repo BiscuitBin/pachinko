@@ -22,11 +22,10 @@ with no effects; `record-queue-py` exposes `record-queue` to Python via PyO3; an
 `docs/specs/` and `crates/*/specs/` decide behaviour.
 
 Today `libpachinko` starts a board, publishes to it, and keeps the versions that lose as
-discards. Leases, pulls and the tick are still to come. `pachinko` has the real clock, but its
-binary only prints `pachinko <version>` and exits. `pocket` creates a pocket, publishes to it,
-holds and marks its records, and places it when a hold ends. `libpachinko-py` has the calls of
-both. `record-queue` and `record-queue-py` create queues, publish versions and inspect which
-keys have a record.
+discards. Leases, pulls and the tick are still to come. The binary of `pachinko` only prints
+`pachinko <version>` and exits. `pocket` creates a pocket, publishes to it, holds and marks its
+records, and places it when a hold ends. `libpachinko-py` has the calls of both. `record-queue`
+and `record-queue-py` create queues, publish versions and inspect which keys have a record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 

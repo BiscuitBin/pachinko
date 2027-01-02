@@ -409,7 +409,7 @@ metrics: _env
         printf 'metrics: rustqual.toml has the rules:\n%s\n%s breaks:\n%s\n' "$rules" "$fixture" "$want" >&2
         exit 1
     fi
-    want=$(cd "$fixture" && grep -n '// breaks: ' src/*.rs | sed 's|^\([^:]*\):\([0-9]*\):.*// breaks: \(.*\)$|\1,line=\2::architecture/pattern/\3|' | sort)
+    want=$(cd "$fixture" && grep -Hn '// breaks: ' src/*.rs | sed 's|^\([^:]*\):\([0-9]*\):.*// breaks: \(.*\)$|\1,line=\2::architecture/pattern/\3|' | sort)
     out=$(rustqual "$fixture" --config rustqual.toml --fail-on-warnings --format github) && status=0 || status=$?
     got=$(printf '%s\n' "$out" | sed -e '/^::error::Quality analysis: /d' -e 's/^::warning file=//' -e 's/ — .*//' | sort)
     if [ "$status" -ne 1 ] || [ "$got" != "$want" ]; then

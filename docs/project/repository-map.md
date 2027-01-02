@@ -42,12 +42,8 @@ CONTRIBUTING.md           Where a contributor starts
 target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Ignored by Git; never commit
 ```
 
-`pachinko` and `libpachinko-py` depend on `libpachinko`, `libpachinko` and `libpachinko-py` on
-`pocket`, and `pocket` and `record-queue-py` on `record-queue`, never the reverse
-([decision 0001](../decisions/0001-library-and-service.md),
-[decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md),
-[decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md); enforced by Cargo
-and `dependency-policy`).
+[Architecture](../explanation/architecture.md) says which crate depends on which. Cargo and
+`dependency-policy` enforce it.
 
 `.pixi/` and `.tools/` belong to one worktree, so each new worktree runs `just initialize`
 ([`.scratch/tickets/CONVENTIONS.md`](../../.scratch/tickets/CONVENTIONS.md)). The `bg-*` checkers

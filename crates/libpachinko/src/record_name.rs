@@ -49,22 +49,18 @@ pub fn valid_record_name(pocket_key: &str, record_key: &str) -> bool {
 
 /// Checks the pocket key, then the record key, then the length of both.
 pub(crate) fn check(pocket_key: &str, record_key: &str) -> Result<(), InvalidRecordName> {
+    let invalid = |subject, fault| Err(InvalidRecordName { subject, fault });
+    if let Some(fault) = fault_of_key(pocket_key) {
+        return invalid("pocket key", fault);
+    }
     let has_slash = record_key.contains('/').then_some("has a '/'");
-    let too_long = pocket_key.len() + 1 + record_key.len() > MAX_BYTES;
-    let faults = [
-        ("pocket key", fault_of_key(pocket_key)),
-        ("record key", has_slash.or_else(|| fault_of_key(record_key))),
-        (
-            "record name",
-            too_long.then_some("is longer than 1,024 bytes"),
-        ),
-    ];
-    let first = faults
-        .into_iter()
-        .find_map(|(subject, fault)| Some((subject, fault?)));
-    first.map_or(Ok(()), |(subject, fault)| {
-        Err(InvalidRecordName { subject, fault })
-    })
+    if let Some(fault) = has_slash.or_else(|| fault_of_key(record_key)) {
+        return invalid("record key", fault);
+    }
+    if pocket_key.len() + 1 + record_key.len() > MAX_BYTES {
+        return invalid("record name", "is longer than 1,024 bytes");
+    }
+    Ok(())
 }
 
 /// Finds the first fault in the segments of a key, from left to right.
