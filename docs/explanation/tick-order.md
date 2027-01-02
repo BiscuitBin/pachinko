@@ -35,12 +35,13 @@ B then A to the same deadline. A still lapses first because it was granted first
 
 The tick report lists lapsed leases in order and returns only two counts for decays.
 Because decay order appears on no public surface, only an inspection seam can test it.
-Shed creation order will become visible if a listing reads entries in that order.
+The order in which discards were created is visible: code that holds the board reads them in
+that order.
 
 Two orders are still open under
-[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md): the order of the
-listing, and which entry goes first when space must be reclaimed and two entries share a
-`shed_at`. Tick order does not settle the second.
+[decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md): the order of a
+dead-letter listing, and which entry goes first when space must be reclaimed and two entries
+share a `shed_at`. Tick order does not settle the second.
 
 ## Ties
 

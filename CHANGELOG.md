@@ -18,8 +18,8 @@ They stay in Git history at commit `aa5ca5b`.
 ### Added
 
 - The behavioural specification of the board, its leases and its clock,
-  `docs/specs/pachinko.allium`. The library does not implement it yet. A version that loses on
-  rank is a discard, and `discard_ttl` sets when it is due to decay.
+  `docs/specs/pachinko.allium`. The library implements the start and the publish. A version that
+  loses on rank is a discard, and `discard_ttl` sets when it is due to decay.
 - The specification now remembers the rank at which a key last left its pocket, with no limit on
   how many it remembers. While the key has no record, a publish at a lower rank is stale and one
   at the same rank is refused. To put a dead letter back, publish it at a higher rank than the
@@ -28,7 +28,13 @@ They stay in Git history at commit `aa5ca5b`.
   is now held, where it was leased. The board's file also orders the pockets. It imports no other
   specification, and says itself what it needs from a pocket. What a consumer or a publisher sees
   does not change.
-- An Apache-2.0 library that exposes only its version, through `version()`.
+- `Board`, which starts with a `Config` and a clock. `publish` checks the record name, makes a
+  pocket for a new pocket key, and answers `Created`, `NewKey`, `Superseded` or `Stale`, or refuses
+  with `InvalidRecordName` or `EqualRank`. `discards` shows the versions that lost, in the order
+  they were made, and `latest` the board's time. Nothing removes a discard yet.
+- `Clock`, the trait that a board reads the time from, and `FakeClock`, which its holder moves.
+- `valid_record_name`, which says whether a pocket key and a record key name a record.
+- An Apache-2.0 library, with its version in `version()`.
 
 ## libpachinko-py [Unreleased][libpachinko-py-unreleased]
 
@@ -40,12 +46,18 @@ They stay in Git history at commit `aa5ca5b`.
 - `Pocket`, one pocket with the calls of the `pocket` crate. `Pocket.create` makes one, and it
   cannot be copied or pickled. Each refusal is an exception under `LibpachinkoError`, and the
   answers are frozen dataclasses.
+- `Board`, with `Board.start`, `publish`, `latest` and `discards`, and the `FakeClock` that it reads.
+  A payload is `bytes`, with an optional `TraceContext`. A start can raise `ConfigRefused`, which
+  lists every broken `ConfigBound`, and a publish `RankOutOfRange`, `InvalidRecordName` or
+  `EqualRank`. `Outcome` has a new member, `CREATED`.
 
 ## pachinko [Unreleased][pachinko-unreleased]
 
 ### Added
 
 - An Apache-2.0 binary that prints `pachinko <version>` and exits. It serves nothing yet.
+- `SystemClock`, the real clock: the wall time at its start and the time that has passed since. It
+  does not start if the machine's clock stands before 1970.
 - A container image, built with `just image` and not published.
 
 ## pocket [Unreleased][pocket-unreleased]

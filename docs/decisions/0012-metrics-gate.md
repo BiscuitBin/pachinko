@@ -37,8 +37,8 @@ the table below keeps `rustqual`'s default on purpose.
 
 Recursion is a finding; use an explicit stack whose depth can be bounded where it is read.
 Suppressions use one line, `// qual:allow(iosp) reason: "..."`. The budget counts
-`#[allow]` and `qual:allow` and excludes `#[expect]`. Module boundary rules will return,
-with a fixture that breaks each rule, when a specification first names two modules.
+`#[allow]` and `qual:allow` and excludes `#[expect]`. The first module boundary rule keeps
+`libpachinko`'s other modules from using its board, and a fixture breaks each such rule.
 
 We accept compiling `rustqual` from source via `tools-source.txt` because it publishes no
 release binary. Any other entry in `tools-source.txt` needs its own decision record.

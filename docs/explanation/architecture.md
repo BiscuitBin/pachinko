@@ -16,15 +16,16 @@ The workspace holds six crates
 `pachinko` is the service and supplies real effects; `pocket` holds one pocket with no
 effects; `record-queue` (working placeholder name) holds the queue within a single pocket
 with no effects; `record-queue-py` exposes `record-queue` to Python via PyO3; and
-`libpachinko-py` exposes the pocket, and later the board, in the same way. `pachinko`
-and `libpachinko-py` depend on `libpachinko`, `libpachinko-py` on `pocket`, and `pocket` and
-`record-queue-py` on `record-queue`, never the reverse. `libpachinko` will use `pocket`. The
-specifications in `docs/specs/` and `crates/*/specs/` decide behaviour.
+`libpachinko-py` exposes the pocket and the board in the same way. `pachinko` and
+`libpachinko-py` depend on `libpachinko`, `libpachinko` and `libpachinko-py` on `pocket`, and
+`pocket` and `record-queue-py` on `record-queue`, never the reverse. The specifications in
+`docs/specs/` and `crates/*/specs/` decide behaviour.
 
-`libpachinko` and `pachinko` are stubs today: the library exports `version()`, and the binary
-prints `pachinko <version>` and exits. `pocket` and `libpachinko-py` create a pocket, publish to
-it, hold and mark its records, and place it when a hold ends. `record-queue` and
-`record-queue-py` create queues, publish versions and inspect which keys have a record.
+Today `libpachinko` starts a board, publishes to it, and keeps the versions that lose as
+discards. Leases, pulls and the tick are still to come. The binary of `pachinko` only prints
+`pachinko <version>` and exits. `pocket` creates a pocket, publishes to it, holds and marks its
+records, and places it when a hold ends. `libpachinko-py` has the calls of both. `record-queue`
+and `record-queue-py` create queues, publish versions and inspect which keys have a record.
 
 ![The library holds the domain code, the effect trait it calls and a fake for tests; the service holds the real implementation, the only code that performs an effect.](../decisions/0003/effects-boundary.svg)
 
@@ -34,7 +35,8 @@ Six effects are named: clock, randomness, filesystem, network, environment and t
 For each one the domain needs, `libpachinko` defines a trait with a working fake beside
 it, and `pachinko` supplies the real implementation. All three land together with the
 specification change that names the effect
-([decision 0003](../decisions/0003-effects-behind-traits.md)). None exists yet.
+([decision 0003](../decisions/0003-effects-behind-traits.md)). One exists: the trait `Clock`
+with `FakeClock` in the library, and `SystemClock` in the service.
 
 Standard input and output are not effects. The library may write to a writer handed to it,
 while [`Cargo.toml`](../../Cargo.toml) still lints direct printing to standard output or
@@ -52,18 +54,19 @@ steps.
 
 ## Dependency direction
 
-Rust modules will follow the direction of the crates
+Rust modules follow the direction of the crates
 ([decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md)), not the imports of
 the specifications. The board calls a pocket, and never the reverse, but its specification
 imports nothing; the [Specification layer map](../reference/spec-layer-map.md) matches the
-two. Because `rustc` allows cycles between modules, `just metrics` will hold a direction
-inside `libpachinko` once that crate has a second module to bound. It will use
-`[[architecture.pattern]]` entries in [`rustqual.toml`](../../rustqual.toml) and a fixture
-([decision 0012](../decisions/0012-metrics-gate.md)).
+two. Inside `libpachinko` the module `board` uses the others, and none of them uses it. `rustc`
+allows such a cycle, so `just metrics` refuses the usual ways to write one, with an
+`[[architecture.pattern]]` entry in [`rustqual.toml`](../../rustqual.toml) that a fixture proves
+([decision 0012](../decisions/0012-metrics-gate.md)). The entry matches the text of a path, so
+code review looks for the unusual ways.
 
-`lib.rs` will re-export the public interface at the crate root. Code inside `libpachinko`
-still names each item by its module path, such as `crate::ids::Rank` and never
-`crate::Rank`, so that those entries can match it. Code review enforces this.
+`lib.rs` re-exports the public interface at the crate root. Code inside `libpachinko` still
+names each item by its module path, such as `crate::clock::Timestamp` and never
+`crate::Timestamp`, so that such entries can match it. Code review enforces this.
 
 ## Rulings that bind the rebuild
 
@@ -89,5 +92,5 @@ The rulings below stand for the rebuild
 | Consumer ids accepted on first use; publishers send none | [specification](../specs/pachinko.allium), [decision 0027](../decisions/0027-no-joining.md) |
 | Record names, name-check refusal order and `PUT /records/{*name}` | [specification](../specs/pachinko.allium), [decision 0030](../decisions/0030-record-names-and-put-route.md) |
 | Trace context carried untouched, with no service spans | [specification](../specs/pachinko.allium), [decision 0033](../decisions/0033-distributed-tracing-context-propagation.md) |
-| Read-only shed listing and new pocket first: after the MVP, with open points to ask the maintainer first | [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) |
+| Read-only shed listing and new pocket first: after the MVP, with open points to ask the maintainer first. The library and Python show the discards already | [decision 0038](../decisions/0038-shed-listing-and-new-pocket-first.md) |
 | Earlier public API, as a starting point and not a ruling | `git show 2ea0c5f:crates/libpachinko/src/lib.rs` |

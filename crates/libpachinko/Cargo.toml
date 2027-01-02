@@ -15,6 +15,14 @@ homepage.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Without the version beside the path, deny.toml's `wildcards = "deny"` rejects it.
+pocket = { path = "../pocket", version = "0.1.0" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
 [lints]
 workspace = true
 
@@ -32,6 +40,6 @@ pre-release-replacements = [
   { file = "../../CHANGELOG.md", search = "(?m)^\\[libpachinko-unreleased\\]: .*", replace = "[libpachinko-unreleased]: {{repository}}/compare/libpachinko-v{{version}}...HEAD\n[libpachinko-{{version}}]: {{repository}}/releases/tag/libpachinko-v{{version}}", exactly = 1 },
 ]
 
-# Reserved for the library's test-only inspection seam; nothing uses it yet.
+# The test-only inspection seam: the pockets' positions and the board's next number.
 [features]
 testing = []

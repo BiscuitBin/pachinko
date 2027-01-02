@@ -103,23 +103,35 @@ def test_the_exceptions_form_the_tree_of_the_specification() -> None:
         lp.EqualRank,
         lp.RecordNotHeld,
         lp.MarkConflict,
+        lp.ConfigRefused,
+        lp.InvalidRecordName,
     ):
         assert refusal.__bases__ == (lp.Refusal,)
 
 
 def test_the_package_has_the_names_of_the_specification() -> None:
     classes = "Pocket PocketCreated PocketPublished HoldEnded Shed HeldView"
+    of_a_board = "Board FakeClock TraceContext Discard ConfigBound ConfigRefused InvalidRecordName"
     enum_names = "Outcome ShedReason Mark RankMemory Place PocketFate"
     refusals = "RankOutOfRange NumberOutOfRange PocketNotClaimable NotHeld EqualRank RecordNotHeld"
     others = "version LibpachinkoError Refusal MarkConflict"
-    assert sorted(lp.__all__) == sorted(f"{classes} {enum_names} {refusals} {others}".split())
+    assert sorted(lp.__all__) == sorted(
+        f"{classes} {of_a_board} {enum_names} {refusals} {others}".split()
+    )
     enums = {
-        lp.Outcome: ["NEW_KEY", "SUPERSEDED", "STALE"],
+        lp.Outcome: ["CREATED", "NEW_KEY", "SUPERSEDED", "STALE"],
         lp.ShedReason: ["SUPERSEDED", "STALE", "NACKED"],
         lp.Mark: ["UNSETTLED", "ACKED", "NACKED"],
         lp.RankMemory: ["EVERY_KEY"],
         lp.Place: ["KEEP", "MOVE", "PARK"],
         lp.PocketFate: ["QUEUED", "IDLE", "PARKED"],
+        lp.ConfigBound: [
+            "EXPIRY_LIMIT_POSITIVE",
+            "PULL_BATCH_POSITIVE",
+            "LEASE_TTL_NON_NEGATIVE",
+            "DISCARD_TTL_NON_NEGATIVE",
+            "DEAD_LETTER_TTL_NON_NEGATIVE",
+        ],
     }
     for enum, names in enums.items():
         assert [member.name for member in enum] == names
@@ -129,10 +141,19 @@ def test_the_package_has_the_names_of_the_specification() -> None:
         lp.HoldEnded: "fate shed",
         lp.Shed: "key rank payload reason note",
         lp.HeldView: "key rank payload mark",
+        lp.TraceContext: "traceparent tracestate",
+        lp.Discard: "pocket_key record_key rank payload trace_context reason shed_at expires_at",
     }
     for answer, names in answers.items():
         assert [field.name for field in fields(answer)] == names.split()
     required, keyword = inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY
+    settings = [
+        "lease_ttl",
+        "max_consecutive_expiries",
+        "max_pull_batch",
+        "discard_ttl",
+        "dead_letter_ttl",
+    ]
     signatures: dict[Callable[..., object], tuple[list[str], list[str], dict[str, None]]] = {
         lp.Pocket.create: (
             ["key"],
@@ -144,6 +165,14 @@ def test_the_package_has_the_names_of_the_specification() -> None:
         lp.Pocket.ack: (["self", "record_key"], [], {}),
         lp.Pocket.nack: (["self", "record_key"], ["note"], {"note": None}),
         lp.Pocket.end_hold: (["self", "place"], ["position"], {"position": None}),
+        lp.Board.start: ([], ["clock", *settings], dict.fromkeys(settings)),
+        lp.Board.publish: (
+            ["self", "pocket_key", "record_key"],
+            ["rank", "payload", "trace_context"],
+            {"trace_context": None},
+        ),
+        lp.FakeClock().advance: (["by"], [], {}),
+        lp.FakeClock().set: (["moment"], [], {}),
     }
     for call, (positional, keywords, defaults) in signatures.items():
         parameters = inspect.signature(call).parameters.values()

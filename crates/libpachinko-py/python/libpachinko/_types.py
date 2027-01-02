@@ -1,6 +1,7 @@
-"""The values that a pocket takes and answers with."""
+"""The values that a pocket and a board take and answer with."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 
 
@@ -13,8 +14,10 @@ class RankMemory(Enum):
 
 
 class Outcome(Enum):
-    """What an accepted publish did to the record."""
+    """What an accepted publish to a pocket or a board did."""
 
+    CREATED = "created"
+    """It made the pocket, with this record in it. Only a board answers this."""
     NEW_KEY = "new_key"
     """It made the record, because the key had none."""
     SUPERSEDED = "superseded"
@@ -24,7 +27,7 @@ class Outcome(Enum):
 
 
 class ShedReason(Enum):
-    """Why a pocket let go of a version that nobody acked."""
+    """Why a pocket or a board shed a version that nobody acked."""
 
     SUPERSEDED = "superseded"
     """A version with a higher rank took over."""
@@ -32,7 +35,7 @@ class ShedReason(Enum):
     """It was published at a rank below the newest one of the record or, if the key had no record,
     below the one at which it last left."""
     NACKED = "nacked"
-    """It was nacked when its hold ended."""
+    """It was nacked when its hold ended. No `Discard` has this."""
 
 
 class Mark(Enum):
@@ -110,3 +113,54 @@ class HoldEnded[T]:
     fate: PocketFate
     shed: tuple[Shed[T], ...]
     """Oldest record first."""
+
+
+class ConfigBound(Enum):
+    """A bound that the settings of a board can break."""
+
+    EXPIRY_LIMIT_POSITIVE = "expiry_limit_positive"
+    """`max_consecutive_expiries` is at least 1."""
+    PULL_BATCH_POSITIVE = "pull_batch_positive"
+    """`max_pull_batch` is at least 1."""
+    LEASE_TTL_NON_NEGATIVE = "lease_ttl_non_negative"
+    """`lease_ttl` is not negative."""
+    DISCARD_TTL_NON_NEGATIVE = "discard_ttl_non_negative"
+    """`discard_ttl` is not negative."""
+    DEAD_LETTER_TTL_NON_NEGATIVE = "dead_letter_ttl_non_negative"
+    """`dead_letter_ttl` is not negative."""
+
+
+@dataclass(frozen=True)
+class TraceContext:
+    """A trace context to send with a payload. Nothing reads it, and its text comes back as it was.
+
+    It is carried as UTF-8, so a lone surrogate is a `UnicodeEncodeError`.
+    """
+
+    traceparent: str
+    tracestate: str | None = None
+
+    def __post_init__(self) -> None:
+        texts = [self.traceparent]
+        if self.tracestate is not None:
+            texts.append(self.tracestate)
+        if not all(issubclass(type(text), str) for text in texts):
+            raise TypeError("traceparent must be a str, and tracestate a str or None")
+        for text in texts:
+            str.encode(text)
+
+
+@dataclass(frozen=True)
+class Discard:
+    """A version that lost on rank, as a board keeps it."""
+
+    pocket_key: str
+    record_key: str
+    rank: int
+    payload: bytes
+    trace_context: TraceContext | None
+    reason: ShedReason
+    shed_at: datetime
+    """The board's time when it was shed."""
+    expires_at: datetime
+    """`discard_ttl` after that. A time after the year 9999 reads as `datetime.max`."""

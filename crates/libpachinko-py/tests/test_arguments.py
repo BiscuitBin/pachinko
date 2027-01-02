@@ -1,8 +1,10 @@
-"""What a call makes of its arguments before it reaches the pocket."""
+"""What a call makes of its arguments before it reaches the pocket or the board."""
 
 from collections.abc import Callable
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any, Never
+from unittest.mock import Mock
 
 import libpachinko as lp
 import pytest
@@ -27,6 +29,27 @@ class Int(int):
 
     __index__ = __int__ = __eq__ = __lt__ = __le__ = __gt__ = __ge__ = fails
     __bool__ = __hash__ = __repr__ = __str__ = fails
+
+
+class Length:
+    """Compares like a `timedelta`, but is not one."""
+
+    def __lt__(self, _: object) -> bool:
+        return False
+
+
+class Moment:
+    """Has a time zone and subtracts like a `datetime`, but is not one."""
+
+    def utcoffset(self) -> timedelta:
+        return timedelta(0)
+
+    def __sub__(self, _: object) -> timedelta:
+        return timedelta(0)
+
+
+class Trace(lp.TraceContext):
+    """A subclass, which a board could not give back."""
 
 
 class Untouchable:
@@ -164,3 +187,119 @@ def test_a_payload_and_a_note_come_back_unread() -> None:
     assert shed.payload is payload and shed.note is note
     [held] = pocket.pull(1)
     assert held.payload is newer
+
+
+# Each case in the next three tests supplies a wrong type. Some also supply an invalid value.
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(clock=None, max_pull_batch=0),
+        dict(clock=SimpleNamespace(now=lp.FakeClock().now), max_pull_batch=0),
+        dict(clock=Mock(spec=lp.FakeClock), max_pull_batch=0),
+        dict(max_pull_batch=0, lease_ttl=Length()),
+        dict(max_pull_batch=0, discard_ttl=Length()),
+        dict(max_pull_batch=0, dead_letter_ttl=1),
+    ],
+)
+def test_a_start_refuses_a_wrong_type_before_any_bound(changes: dict[str, Any]) -> None:
+    arguments: dict[str, Any] = {"clock": lp.FakeClock()}
+    with pytest.raises(TypeError):
+        lp.Board.start(**arguments | changes)
+
+
+@pytest.mark.parametrize("value", ["1", 1.0, Index(), Mock(spec=int), Mock(spec=timedelta)])
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("max_consecutive_expiries", "int"),
+        ("max_pull_batch", "int"),
+        ("lease_ttl", "timedelta"),
+        ("discard_ttl", "timedelta"),
+        ("dead_letter_ttl", "timedelta"),
+    ],
+)
+def test_a_start_names_the_setting_of_a_wrong_type(name: str, kind: str, value: Any) -> None:
+    arguments: dict[str, Any] = {"clock": lp.FakeClock(), "lease_ttl": timedelta(days=-1)}
+    with pytest.raises(TypeError, match=f"^{name} must be {kind} or None$"):
+        lp.Board.start(**arguments | {name: value})
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(pocket_key=b"p"),
+        dict(record_key=None),
+        dict(rank="1"),
+        dict(rank=1.0),
+        dict(rank=Index()),
+        dict(payload=bytearray(b"v")),
+        dict(payload=memoryview(b"v")),
+        dict(payload="v"),
+        dict(payload=[1, 2]),
+        dict(trace_context=("parent", None)),
+        dict(trace_context="parent"),
+        dict(trace_context=Trace("parent")),
+        dict(trace_context=Mock(spec=lp.TraceContext, traceparent="parent", tracestate=None)),
+    ],
+)
+def test_a_board_refuses_a_wrong_type_before_anything_else(changes: dict[str, Any]) -> None:
+    board = lp.Board.start(clock=lp.FakeClock())
+    arguments: dict[str, Any] = {
+        "pocket_key": BROKEN,
+        "record_key": BROKEN,
+        "rank": TOO_BIG,
+        "payload": b"v",
+    }
+    with pytest.raises(TypeError):
+        board.publish(**arguments | changes)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda clock: clock.advance(1),
+        lambda clock: clock.advance(Length()),
+        lambda clock: clock.set(Moment()),
+        lambda clock: clock.set(date(1970, 1, 2)),
+    ],
+)
+def test_a_clock_refuses_a_wrong_type(call: Callable[[Any], object]) -> None:
+    clock = lp.FakeClock()
+    clock.advance(timedelta(hours=1))
+    before = clock.now()
+    with pytest.raises(TypeError):
+        call(clock)
+    assert clock.now() == before
+
+
+@pytest.mark.parametrize(
+    ("texts", "error"),
+    [
+        ((b"a",), TypeError),
+        ((BROKEN, 1), TypeError),
+        ((BROKEN, Mock(spec=str)), TypeError),
+        ((BROKEN,), UnicodeEncodeError),
+        (("a", BROKEN), UnicodeEncodeError),
+    ],
+)
+def test_a_trace_context_is_text_with_a_utf_8_form(
+    texts: tuple[Any, ...], error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        lp.TraceContext(*texts)
+
+
+def test_a_board_reads_an_int_of_a_subclass_without_its_own_code() -> None:
+    clock = lp.FakeClock()
+    limits: list[Any] = [Int(TOO_BIG), Int(1), True]
+    for limit in limits:
+        lp.Board.start(clock=clock, max_consecutive_expiries=limit, max_pull_batch=limit)
+    with pytest.raises(lp.ConfigRefused):
+        lp.Board.start(clock=clock, max_pull_batch=Int(-TOO_BIG - 1))
+    board = lp.Board.start(clock=clock)
+    for rank in (Int(-TOO_BIG), True, Int(TOO_BIG - 1)):
+        board.publish("p", "k", rank=rank, payload=b"")
+    with pytest.raises(lp.RankOutOfRange):
+        board.publish("p", "k", rank=Int(TOO_BIG), payload=b"")
+    ranks = [discard.rank for discard in board.discards]
+    assert ranks == [-TOO_BIG, 1] and {type(rank) for rank in ranks} == {int}

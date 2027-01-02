@@ -1,4 +1,19 @@
-//! The pachinko library. The specification under `docs/specs/` defines what it will do.
+//! The pachinko library: the board of a deployment.
+//!
+//! The specification under `docs/specs/` defines what it does. It performs no effect itself.
+
+mod board;
+mod clock;
+mod config;
+mod publish;
+mod record_name;
+
+pub use board::Board;
+pub use clock::{Clock, FakeClock, Timestamp, earliest_timestamp};
+pub use config::{Config, ConfigBound, ConfigError};
+pub use pocket::ShedReason;
+pub use publish::{Discard, Payload, PublishOutcome, Refusal, TraceContext};
+pub use record_name::{InvalidRecordName, valid_record_name};
 
 /// Returns the version of this crate.
 ///

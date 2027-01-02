@@ -41,12 +41,12 @@ code to see a new test fail before trusting a passing run.
 
 ### Queue suite design and scenarios
 
-> **Design, not yet built.** The [specification](../specs/pachinko.allium) wins where
-> they differ.
+> **Partly built:** the start of a board and its publish. The
+> [specification](../specs/pachinko.allium) wins where they differ.
 
-- Positions, shed entries and creation order show on no public surface, so tests need an
-  inspection seam. The empty `testing` feature in `crates/libpachinko/Cargo.toml`
-  reserves it.
+- Discards show in the order they were created. Positions show on no public surface, so the
+  `testing` feature of `crates/libpachinko` lets a test read the positions of the pockets and
+  the board's next number. Later slices add what their tests need.
 - Hold the invariants with a property test: run random operations, refused ones included,
   against a model written from the `requires` clauses rather than the code. Check every
   invariant after every step, and fail if the walk misses a state or an outcome.

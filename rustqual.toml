@@ -26,13 +26,25 @@ max_suppression_ratio = 0.05
 [suppression]
 pin_headroom = 0.10
 
-# On with no `[[architecture.pattern]]` table: there are not yet several Rust modules
-# to bound. The first boundary rule flips no switch; it adds its table and a
-# fixture that breaks it once, which `just metrics` must see fail (decision 0012). The
-# effect bans are not rules here, because this file also governs crates/pachinko, which
-# may use every effect; they are gate 8's, in crates/libpachinko/clippy.toml.
+# The boundaries between modules, which `rustc` does not hold. `just metrics` must see each
+# rule fire on tests/fixtures/metrics-violation (decision 0012). The effect bans are not
+# rules here, because this file also governs crates/pachinko, which may use every effect;
+# they are gate 8's, in crates/libpachinko/clippy.toml.
 [architecture]
 enabled = true
+
+# The globs start at each crate that is checked. In crates/libpachinko, `board` is the top
+# module. The rule holds in crates/libpachinko-py on purpose too: a `board` module there is
+# the bridge to it, and only lib.rs registers that. No other crate has a `board`. The
+# `crate::Board` and `super::Board` forms are the same type through lib.rs. rustqual matches
+# the text of a path, so the rule refuses these usual forms and no others: a path through
+# `use crate as root;` or `super::super` gets past it, and is for code review to find.
+[[architecture.pattern]]
+name = "only_lib_uses_board"
+forbid_path_prefix = ["crate::board", "crate::Board", "super::board", "super::Board"]
+forbidden_in = ["src/**"]
+except = ["src/board.rs", "src/lib.rs"]
+reason = "the board uses the other modules, and never the reverse"
 
 [complexity]
 enabled = true

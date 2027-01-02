@@ -1,7 +1,10 @@
 """Python interface to the pachinko library."""
 
+from libpachinko._board import Board
 from libpachinko._exceptions import (
+    ConfigRefused,
     EqualRank,
+    InvalidRecordName,
     LibpachinkoError,
     MarkConflict,
     NotHeld,
@@ -11,9 +14,11 @@ from libpachinko._exceptions import (
     RecordNotHeld,
     Refusal,
 )
-from libpachinko._native import version
+from libpachinko._native import FakeClock, version
 from libpachinko._pocket import Pocket, PocketCreated
 from libpachinko._types import (
+    ConfigBound,
+    Discard,
     HeldView,
     HoldEnded,
     Mark,
@@ -24,12 +29,19 @@ from libpachinko._types import (
     RankMemory,
     Shed,
     ShedReason,
+    TraceContext,
 )
 
 __all__ = [
+    "Board",
+    "ConfigBound",
+    "ConfigRefused",
+    "Discard",
     "EqualRank",
+    "FakeClock",
     "HeldView",
     "HoldEnded",
+    "InvalidRecordName",
     "LibpachinkoError",
     "Mark",
     "MarkConflict",
@@ -48,5 +60,6 @@ __all__ = [
     "Refusal",
     "Shed",
     "ShedReason",
+    "TraceContext",
     "version",
 ]

@@ -218,8 +218,8 @@ test-doc-default:
         done
     }
     testing_is_off libpachinko libpachinko pachinko libpachinko-py
-    testing_is_off record-queue record-queue record-queue-py pocket libpachinko-py
-    testing_is_off pocket pocket libpachinko-py
+    testing_is_off record-queue record-queue record-queue-py pocket libpachinko pachinko libpachinko-py
+    testing_is_off pocket pocket libpachinko pachinko libpachinko-py
     for package in libpachinko pachinko record-queue pocket; do
         cargo test --doc --package "$package" --locked
     done
@@ -385,7 +385,7 @@ clippy:
 # gate 8 (`effects`).
 [group('gate')]
 [doc('Check complexity, cohesion, and coupling with rustqual')]
-metrics:
+metrics: _env
     #!/bin/sh
     set -eu
     pin=$(sed -n 's/^rustqual@//p' tools-source.txt)
@@ -400,6 +400,23 @@ metrics:
     rustqual crates/pocket --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/record-queue-py --config rustqual.toml --fail-on-warnings --format github
     rustqual crates/libpachinko-py --config rustqual.toml --fail-on-warnings --format github
+    # Each line of the fixture that ends in `// breaks: RULE` must be reported for that rule,
+    # every rule needs such a line, and nothing else may be reported.
+    fixture=tests/fixtures/metrics-violation
+    want=$(cd "$fixture" && sed -n 's|^.*// breaks: \(.*\)$|\1|p' src/*.rs | sort -u)
+    rules=$(python -B -c 'import tomllib; config = tomllib.load(open("rustqual.toml", "rb")); print(*(rule["name"] for rule in config["architecture"]["pattern"]), sep="\n")' | sort)
+    if [ -z "$rules" ] || [ "$want" != "$rules" ]; then
+        printf 'metrics: rustqual.toml has the rules:\n%s\n%s breaks:\n%s\n' "$rules" "$fixture" "$want" >&2
+        exit 1
+    fi
+    want=$(cd "$fixture" && grep -Hn '// breaks: ' src/*.rs | sed 's|^\([^:]*\):\([0-9]*\):.*// breaks: \(.*\)$|\1,line=\2::architecture/pattern/\3|' | sort)
+    out=$(rustqual "$fixture" --config rustqual.toml --fail-on-warnings --format github 2>&1) && status=0 || status=$?
+    got=$(printf '%s\n' "$out" | sed -e '/^::error::Quality analysis: /d' -e 's/^::warning file=//' -e 's/ — .*//' | sort)
+    if [ "$status" -ne 1 ] || [ "$got" != "$want" ]; then
+        printf 'metrics: %s must break its rules exactly here (exit 1):\n%s\nrustqual exited %s:\n%s\n' "$fixture" "$want" "$status" "$out" >&2
+        exit 1
+    fi
+    printf 'metrics: each boundary rule fires on %s\n' "$fixture"
 
 # Gate 8: pure library crates (libpachinko, record-queue and pocket) perform no
 # effect themselves (decisions 0008, 0041 and 0043). The script checks their
@@ -515,8 +532,8 @@ check-agents: _env
 # rejects stale or malformed waivers and undefined config references, and checks
 # the names in the board's specification and in the layer map. Each run takes
 # every folder that its modules import from, because a `use` of a module
-# outside the run fails as unresolved. docs/specs/ runs alone, which shows that
-# the board's specification needs no other. Waiver terms:
+# outside the run fails as unresolved. docs/specs/ also runs alone, which shows
+# that the board's specification needs no other. Waiver terms:
 # docs/how-to/work-with-the-specs.md.
 [group('gate')]
 [doc('Verify Allium specs: diagnostics, findings, waivers, config refs, and the layer map')]
@@ -532,7 +549,7 @@ check-specs: _env
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
         crates/record-queue/specs/ crates/record-queue-py/specs/
     alliumpy gate --fail-on info --fail-on-findings --format "$fmt" \
-        crates/record-queue/specs/ crates/pocket/specs/ crates/libpachinko-py/specs/
+        docs/specs/ crates/record-queue/specs/ crates/pocket/specs/ crates/libpachinko-py/specs/
     python -B scripts/check_specs.py
 
 # Resolves a specification module name under docs/specs/, crates/pocket/specs/,

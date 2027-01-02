@@ -1,7 +1,7 @@
 ---
 id: T108
 title: "Implement Board slice 1 (start, clock, names, publish) in Rust and Python"
-status: todo
+status: done
 depends_on: [T106]
 parallel_with: []
 branch: ticket/t108-board-start-clock-names-publish
@@ -461,3 +461,213 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 `just check-specs`, `just check-agents`, `just test`, `just effects`, `just public-api`,
 `just test-doc-default`, `just metrics`, `just py-lint && just py-typecheck && just py-test`,
 then `just check`.
+
+## Hand-back notes
+
+The code is final at commit `3ab38a6`. The commits after it change only this ticket. All results below
+are from that commit, except the baseline and the size of the first build.
+
+- **Baseline:** `just check` at `f9ae408`, before any edit, was green: 77 Rust tests, and 242 and 115
+  Python tests.
+- **Commits**, from `f9ae408`: `00ef0fb` (specifications, layer map, decision `0038`, spec gate),
+  `1d0cd3c` (Rust board, real clock, boundary rule), `82dabad` (Python), `f289bda` (handbook),
+  `4a9fb37` (two gaps in the tests), `42548ce` (the rebuild), `8c5c61f` (findings of the first
+  review), `c485abc` and `2002656` (findings of the second) and `3ab38a6` (findings of the third). The
+  others change only this ticket.
+
+### Allowed by the maintainer on 2027-01-02, by question dialog
+
+- One run of `just lock`. `Cargo.lock` gained six lines, under `libpachinko` and `pachinko`. No package
+  is new and no version moved.
+- One sentence in decision `0012`, which is outside "Files touched". It said that module boundary rules
+  "will return".
+- Three review rounds, in place of the one checkpoint that this ticket names.
+
+### Two builds
+
+The maintainer asked for a rebuild after the first complete build, as in `T106`. The code of the first
+build was deleted, and the second was written from empty files. It keeps the specifications, the public
+interface and the tests. The first build ends at `f326079`, and both are in this branch.
+
+| | First | Second |
+| --- | --- | --- |
+| An accepted publish | changes the board in one way if it makes the pocket, and in another if not | ends in one step, for both |
+| Judging a record name | a function for each key, one for a segment and one for the length | one function judges the segments of both keys |
+| Modules of `libpachinko` | seven | five: what a publisher gives and gets back is one module |
+| `FakeClock` in Python | a Python class around a native one. Both halves turned milliseconds into Python times | the native class. Times cross as `datetime` and `timedelta`, and only the bridge converts them |
+| The five settings in Python | limits and lengths each checked in their own way | one pass over one table |
+| A `TypeError` for a key | names an argument of the bridge, `name` | names `pocket_key` or `record_key` |
+| Lines of code added, without tests and comments, at `f326079` and `3ab38a6` | 697 | 663 |
+
+Tests that changed for the second build, in `crates/libpachinko-py/tests`:
+
+- The object that is not a clock has a `now` of its own. It used a private attribute that is gone.
+- The signatures of `advance` and `set` are read from a clock, because Python calls `self`
+  positional-only for a native method. Both are also called by keyword once.
+- The text of a `TypeError` for a setting names the setting.
+- New: an object that only behaves like a `datetime` is no moment.
+
+### Differences from this ticket
+
+- **No rules for a Python board.** The ticket asks for distinct rule names in `libpachinko-py.allium`,
+  such as `PyBoardPublish` and `RefuseBoardPublishRankOutOfRange`. `pachinko.allium` already has every
+  check of a start and a publish, in Python's order, and a copy could drift from it. The surfaces
+  `PyBoardCreation` and `PyBoardAccess` provide `boards/Start()` and `boards/Publish(...)`, and say what
+  Python adds. The clock has rules, because no other file has them. The team that wrote the ticket has
+  no objection.
+- **`ConfigBound` in Rust has two variants**, the two that a Rust caller can break. Python has all five.
+- **The five defaults** share one test, with an assertion for each, where the ticket asks for a test each.
+
+### Choices of the team, not the maintainer's
+
+- **State.** A `Board` has its config, its clock, `next_position`, `latest`, its pockets by key, and its
+  discards in the order they were made. A publish checks the name, makes one call on the pocket, reads
+  the clock if a version was shed, and only then changes `next_position`, `latest` and the discards.
+- **`NumberOutOfRange`** of a pocket becomes `EqualRank`, one of the two refusals that exist. The layer
+  map rules the case out below the counter's limit. Past the limit the counter saturates, so nothing
+  panics.
+- **The boundary rule** `only_lib_uses_board` forbids `crate::board`, `super::board` and the same type
+  through the crate root. It also covers `crates/libpachinko-py`, on purpose. `just metrics` compares
+  all that `rustqual` says about the fixture with the tags in it, line by line.
+- **The `testing` seam** is two methods: `next_position` and `pocket_positions`.
+- **A clone of a `Board`** has a clone of its clock, so the clock decides whether the two share their
+  time. The clones of both clocks that exist do. Each board keeps its own `latest`.
+- **No subclass of `TraceContext`.** A discard gives back a `TraceContext`, which no object of a subclass
+  is equal to. So `Board.publish` raises `TypeError` for one.
+- **Limits of any size.** The Python half checks that a limit is at least 1. After that, one that does
+  not fit in 64 bits is too big, and the bridge takes the largest.
+- **Exceptions.** The bridge raises every refusal but `ConfigRefused`, which the Python half raises
+  because it carries `broken_bounds`.
+
+### Limits
+
+- Four of the five settings are stored and nothing reads them before slices 2 to 4. A bridge that mixed
+  up `lease_ttl` and `dead_letter_ttl`, or the two limits, would pass every test today.
+- A clock that panics during a publish that sheds a version loses that version. The specification calls
+  such a clock a defect. No clock in this repository panics.
+- The boundary rule matches the text of a path. One through `use crate as root;` or `super::super` gets
+  past it, and is for code review to find.
+- A subclass of `FakeClock` whose `__init__` takes arguments needs a `__new__` that takes them too, as
+  for any native class. The specification promises nothing about it.
+
+### Obligations
+
+- `pachinko`: 261 obligations, 68 covered, 193 uncovered.
+- `libpachinko-py`: 81 obligations, 76 covered, 5 uncovered.
+
+Rust cannot pass a rank out of range or a negative TTL, so Python tests cover these four refusals:
+
+| Refusal | Test |
+| --- | --- |
+| Rank out of range | `test_the_rank_is_checked_before_the_name` in `test_board.py`, and `test_board_model.py` |
+| `lease_ttl`, `discard_ttl` or `dead_letter_ttl` below 0 | `test_each_bound_is_broken_alone`, a row for each, and `test_a_refused_start_names_every_broken_bound_in_order`, in `test_board.py` |
+
+| Uncovered in `pachinko` | Count | Reason |
+| --- | --- | --- |
+| Leases, holds, pulls, marks, dead letters, lapses, the tick, `StartLeaseFacility`, and the states of a pocket other than queued | 178 | Slices 2 to 4 |
+| `value-equality` and `entity-fields` of `ShedVersion`, `CreateAnswer` and `PublishAnswer`, and `surface-exposure.PocketBoundary` | 7 | The board shows none of them. They are values of `crates/pocket`, whose tests cover them |
+| `surface-actor`, for each of the six surfaces | 6 | Surface names no actor, or nothing calls it yet (`Consuming`) |
+| `rule-failure.StartDeployment.1`, `rule-failure.RefuseStartInvalidConfig.1` | 2 | `Boards.count = 0`: each `Board::start` is a deployment of its own, so there is no second start to refuse |
+
+Uncovered in `libpachinko-py`: `surface-actor` for its five surfaces, which name no actor.
+
+The planner lists nothing for a guarantee or a black box. These have tests of their own:
+
+| Guarantee or black box | Test |
+| --- | --- |
+| `DiscardsInCreationOrder` | `discards_keep_the_order_they_were_made_in` in `tests/board.rs`, its twin in `test_board.py`, all models |
+| `ReadingChangesNothing` | all models, which read everything after every step |
+| `EveryDropIsVisible`, as far as a publish goes | all models, which compare every discard whole |
+| `BoardPromises.NumbersRise` | `tests/model.rs`, with exact numbers |
+| `valid_record_name` and its order | the unit tests of `record_name.rs`, `tests/record_name.rs`, and `nothing_normalises_a_record_key` in `tests/board.rs` |
+| `StartArguments`, `PublishArguments`, `TraceContextText` | `test_arguments.py`, `test_board.py` |
+| `TimesInPython`, `OneObjectPerBoard`, `BoardPayloads` | `test_board.py` |
+| `BoardLostAnswer` | `test_lost_answer.py`, at every moment of a publish that supersedes, is stale, or makes a record or a pocket |
+
+### Verification
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.42%, and 93.83% and 97.30% for the two new bridge files, `board.rs` and `clock.rs` |
+| `just test`, in it | 0 | "103 tests run: 103 passed, 0 skipped"; one of them runs the Python tests |
+| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "210 passed" (`libpachinko-py`) |
+| `just metrics`, in it | 0 | "metrics: each boundary rule fires on tests/fixtures/metrics-violation" |
+| `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
+| `just effects`, in it | 0 | passed |
+| `just check-specs`, in it | 0 | 1, 2 and 4 files, each with 0 errors, 0 warnings, 0 info and 0 findings |
+| `just check-agents`, in it | 0 | "check-agents: all checks passed"; `AGENTS.md` has 238 words |
+
+**Faults were planted in scratch copies** to see the tests fail:
+
+- `just mutants --package libpachinko --package pachinko`: "57 mutants tested in 62s: 44 caught, 13
+  unviable".
+- By hand, one at a time: 24 in `libpachinko`, 28 in the bridge and 35 in the Python half. 85 of the 87
+  were caught. The other two are in the Python half:
+  - `lease_ttl` and `dead_letter_ttl` in the wrong order, which nothing reads (see "Limits").
+  - A fault built around one test of `test_lost_answer.py`: for the payload of that test only, a publish
+    also puts a second record into the new pocket. Only a publish of that second key would show it, and
+    the test makes none. The random walks look at every key, but never send that payload.
+- `just metrics` with each of these: exit 1 each time.
+  - In `rustqual.toml`: each of the four prefixes dropped, a prefix misspelt, the rule renamed, a second
+    rule that nothing breaks, and no rule at all.
+  - In the fixture: another finding, and a file that does not parse.
+  - In `libpachinko`: `clock.rs` using the board.
+- Without `--features testing`, `the_tests_of_the_inspection_seam_are_compiled` fails.
+
+Both random walks fail if they miss an outcome or a refusal of a publish.
+
+### Reviews
+
+Three rounds, in place of the one checkpoint of §14, as the maintainer allowed: correctness;
+architecture and simplicity; and every line of the diff. All three were on the second build.
+Builder: Claude Code, Claude Opus 5.6. Triage: a separate Claude Opus 5.6 session that neither wrote
+nor reviewed the change. Sol and Neon judged each other's findings and Copilot's in each round, and
+started the first and the third with an empty context.
+
+| Reviewer | Model | Round 1 | Round 2 | Round 3 |
+| --- | --- | --- | --- | --- |
+| Codex CLI (Sol) | `gpt-6.2-sol`, high | conformance | simpler code | a ledger of every line |
+| Antigravity CLI (Neon) | Gemini Neon, high | breakage, with planted faults | architecture | a ledger of every line |
+| GitHub Copilot CLI | Claude Sonnet 5.5, by reading only | its own `/review` | needless code | its own `/review` |
+
+Round 1, at `1a8839d` (`ai_tmp/review/T108-1/verdicts.md`). Nobody found a fault in `Board::publish`.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| `FakeClock.set` ran the `-` of a `datetime` subclass, and could set a wrong time or one before 1970 | high | Valid. `datetime` itself subtracts now |
+| A subclass of `TraceContext` was accepted and came back unequal | high | Valid. `publish` refuses one |
+| No test saw `TraceContext` or `Discard` lose `frozen`, or `SystemClock::start` not read the wall time | high | Valid. Tests added |
+| The test of an interrupted publish never made a pocket | medium | Valid. Added, with a trace context in each case |
+| `just metrics` missed a rule whose name is written in single quotes | medium | Valid. A TOML parser reads the names |
+| `use crate as root;` and `super::super` get past the boundary rule | medium | Valid in part. The limit is stated, because a list of prefixes is never complete |
+| An object with a forged `__class__` passed for a clock; two claims were too wide; a text spoke of a "Rust Duration" | low | Valid. Corrected |
+| `Board::clone` clones the clock in place of sharing one | high (Sol), medium (Neon) | No change. The team that wrote the ticket meant this |
+| No rules for a Python board | low | No change. See "Differences from this ticket" |
+| `record_name::check` looks at every rule before it answers | low | The same answers. Changed in round 2, to be simpler |
+| Copilot 1 to 3: a comment on a panicking clock, the refusal for `NumberOutOfRange`, a sentence in decision `0012` | low | No change. All three are true, or asked for by this ticket |
+
+Round 2, at `38c49fd` (`ai_tmp/review/T108-2/verdicts.md`): nobody wants the parts divided differently.
+
+| Proposal | Verdict and reason |
+| --- | --- |
+| Early returns in `record_name::check` | Accepted |
+| One file in the fixture of `just metrics`, in place of six | Accepted |
+| Discards cross the bridge without a clone of each | Accepted |
+| A table of settings keyed by bound in `Board.start` | Accepted, then taken back: it was longer, and no longer caught two limits that change places |
+| The direction of the dependencies on one page, in place of two | Accepted |
+| Cut five tests whose faults the models catch too | Rejected. This ticket asks for each of these examples |
+| Copilot: one function for the text of a `ShedReason`; no type check in `TraceContext` | Rejected. The first fails `just metrics`. The second would put the encoding before the types |
+
+Round 3, at `581710d` (`ai_tmp/review/T108-3/verdicts.md`): both ledgers cover all 50 files and keep
+every line of the library.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| A test with `Duration::MAX` could not see milliseconds that are cut off | medium | Valid. Another length shows it |
+| `just metrics` passed with a fixture file that does not parse | medium | Valid, and refused by mistake in round 1. It fails now |
+| `isinstance` believed a forged `__class__` in two more places | low | Valid. Corrected |
+| A `str` subclass with its own `==` can make a returned trace context unequal | low | Valid in part. `BoardPayloads` now promises the same text, and no more |
+| One test and one helper method that nothing needed, and three sentences | low | Valid. Cut, or corrected |
+
+Sol and Neon checked the fixes of their own findings in the first and the third round, by planting the
+same faults again: all are caught, at `38c49fd` and `3ab38a6`.

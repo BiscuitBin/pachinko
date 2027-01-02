@@ -180,6 +180,7 @@ class CheckSpecsTests(unittest.TestCase):
 
     def test_real_libpachinko_py_specs_passes(self) -> None:
         gate_set = (
+            REPO_ROOT / "docs" / "specs",
             REPO_ROOT / "crates" / "record-queue" / "specs",
             REPO_ROOT / "crates" / "pocket" / "specs",
             REPO_ROOT / "crates" / "libpachinko-py" / "specs",
@@ -196,6 +197,7 @@ class CheckSpecsTests(unittest.TestCase):
         calls = re.findall(r"alliumpy gate .*\\\n(.*)", justfile)
         groups = [" ".join(f"{d.as_posix()}/" for d in group) for group in check_specs.SPEC_GROUPS]
         self.assertEqual(groups, [folders.strip() for folders in calls])
+        self.assertIn("docs/specs/", groups, "the board's specification is also checked alone")
         on_disk = {REPO_ROOT / "docs" / "specs", *REPO_ROOT.glob("crates/*/specs")}
         self.assertEqual({REPO_ROOT / d for group in check_specs.SPEC_GROUPS for d in group}, on_disk)
 

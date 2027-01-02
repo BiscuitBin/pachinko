@@ -1,6 +1,10 @@
 //! The pachinko service. It serves nothing yet.
 
+mod clock;
+
 use std::io::{self, Write};
+
+pub use clock::{ClockError, SystemClock};
 
 /// Writes the library version to `out`.
 ///

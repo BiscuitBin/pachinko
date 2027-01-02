@@ -50,7 +50,8 @@
 --   - Worker pools and priority classes (standard against high-memory
 --     workers, spot against reserved): each pool or class runs as its own
 --     deployment; a pocket carries neither.
---   - Reading the discard and dead-letter queues: open question.
+--   - Reading the shed queues, but for the discards, which the code that
+--     holds the board may read (Inspecting): open question 2.
 --
 -- Dependencies
 --   None. This module imports no other specification. Decided by the
@@ -159,7 +160,9 @@
 --     bounds and ignored HTTP headers of trace context sit outside this
 --     module (decision 0033). Typed String below because Allium 3 has no
 --     byte type; the String stands for the whole content. Decided by the
---     maintainer on 2026-12-18 (decision 0033).
+--     maintainer on 2026-12-18 (decision 0033). Both are plain data, never
+--     an object of a caller, so dropping a payload runs no code of a
+--     caller. Decided by the maintainer on 2027-01-01.
 --   Batch: what a pull that claims or holds a lease hands back, the lease,
 --     the pocket key, the lease's expires_at and zero or more records.
 --   Number: a value given out by the board's one rising counter, starting
@@ -838,6 +841,13 @@ rule RefuseStartInvalidConfig {
 -- existing Board, a rule that reads no clock leaves board.latest alone
 -- too; StartDeployment sets latest to earliest_timestamp() with no
 -- clock read and no at timestamp.
+--
+-- The clock always answers. One that fails is a defect rather than a
+-- refusal, as decision 0025 rules for a source of lease ids. Chosen by the
+-- team.
+--
+-- A deadline is a time plus a TTL. One that lies beyond the largest time
+-- that there is becomes that largest time. Chosen by the team.
 --
 -- Every clocked outcome has one time: a chained rule takes the at of
 -- the rule that emitted its trigger, which carries it.
@@ -1651,13 +1661,12 @@ rule LeaseExpiryKeepsPlace {
 -- records and the ranks, the pocket's place, the lease, the count of
 -- lapses, the numbers used and the shed entries. The invariants hold after
 -- the whole of it. PocketWork.NoSilentDropOnNormalReturn covers normal
--- return only: if dropping the payload of an acked version panics inside
--- a pocket, the shed versions and the fate can be lost. The hold has
--- still ended, and the pocket's state and position are as the rule puts
--- them. The board must not lose a shed version this way, because
--- EveryDropIsVisible allows no silent loss. Payloads of plain bytes would
--- run no code of a caller when they are dropped. How the board does it is
--- not settled yet.
+-- return only: in a pocket that takes any payload, dropping an acked one
+-- can panic, and the shed versions and the fate are then lost. That cannot
+-- happen on the board. Its payloads are plain bytes with an optional trace
+-- context, and dropping one runs no code that could panic (see Payload in
+-- Vocabulary). So the contract is enough for EveryDropIsVisible. Decided
+-- by the maintainer on 2027-01-01.
 --
 -- The board keeps each shed version: a nacked one as a DeadLetter, with
 -- the consumer of the lease and the time of the nack, which is the note
@@ -2130,6 +2139,35 @@ surface Consuming {
         LeaseLapses
 }
 
+-- The boundary with the code that holds the board, which may read the
+-- board's time and its discards. Decided by the maintainer on 2027-01-01
+-- (decision 0038). It is a surface of its own, because on Publishing it
+-- would promise the discards to every publisher. Chosen by the team.
+surface Inspecting {
+    context board: Board
+
+    -- discard.payload is the whole payload, its trace context included.
+    exposes:
+        board.latest
+        for discard in Discards:
+            discard.pocket.key
+            discard.key
+            discard.rank
+            discard.payload
+            discard.reason
+            discard.shed_at
+            discard.expires_at
+
+    @guarantee DiscardsInCreationOrder
+        -- The discards are those of the whole board, in the order they
+        -- were created. That order settles equal shed_at values, across
+        -- pockets too, and is no order of versions: rank gives that.
+
+    @guarantee ReadingChangesNothing
+        -- Reading board.latest or the discards changes no state, reads no
+        -- clock and removes no entry.
+}
+
 -- The boundary with whatever sends the deployment its ticks; decision
 -- 0019 records the service's ticker.
 surface Timekeeping {
@@ -2241,6 +2279,11 @@ surface PocketBoundary {
 -- refuses does not touch its pocket, none is removed for capacity, and
 -- each pocket keeps its own. The line keeps what is left. So the three
 -- lines below are questions 2, 6 and 12.
+--
+-- On 2027-01-01 the maintainer ruled on part of question 2: the code that
+-- holds the board may read its discards (see Inspecting). Listing the dead
+-- letters, and any HTTP route, are for later. Decision 0038 already
+-- refuses replay, consuming and revival.
 
 open question "Who reads the discard and dead-letter queues, and what can they do: an operator listing, a replay action back into the pocket, or a consumable stream under the lease model? The answer also fixes what an entry must carry; reason and nacked_by are kept on that assumption."
 open question "Should a newly created pocket be able to jump to the front of the pocket queue, opt-in, for fast first service?"
