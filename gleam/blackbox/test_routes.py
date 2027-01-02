@@ -4,7 +4,7 @@ import time
 import unittest
 
 import wire
-from api import b64, encoded, row
+from api import b64, dump, encoded, row
 from case import CLOCK_SLACK_MS, ServedCase
 
 MAX_RANK = 2**63 - 1
@@ -365,6 +365,24 @@ class Routes(ServedCase):
                 connection.send(wire.request_bytes(method, target))
                 self.assertEqual(connection.read_reply(method).status, status, target)
 
+    def test_a_release_does_not_overtake_the_ack_before_it(self) -> None:
+        """Both are sent at once. The blanks make the ack the slower one to read."""
+        names = {"pocket_key": self.pocket, "record_key": "k"}
+        ack = dump({"consumer_id": self.consumer} | names) + b" " * 200_000
+        release = dump({"consumer_id": self.consumer})
+        with wire.Connection(self.service.address) as connection:
+            for rank in range(1, 51):
+                self.api.put(self.pocket, "k", rank)
+                lease = self.batch(self.api.pull(self.consumer))["lease_id"]
+                connection.send(
+                    wire.request_bytes("POST", f"/leases/{lease}/ack", ack)
+                    + wire.request_bytes("POST", f"/leases/{lease}/release", release)
+                )
+                self.expiry(connection.read_reply())
+                self.assert_json(
+                    connection.read_reply(), {"pocket": "idle", "lease_id": lease}
+                )
+
 
 class BrokenHttp(ServedCase):
     """Requests that are no HTTP/1.1, which the server library may answer itself (O51)."""
@@ -401,6 +419,20 @@ class BrokenHttp(ServedCase):
     def test_a_very_long_path_does_no_harm(self) -> None:
         reply = self.api.call("GET", "/" + "x" * 100_000)
         self.assertIn(reply.status, (404, 414, 431), reply)
+        self.assert_empty(self.api.call("GET", "/readyz"), 204)
+
+    def test_a_long_consumer_id_is_served_or_answers_414(self) -> None:
+        """A request line has a limit of its own, which the page does not name."""
+        self.assert_outcome(self.api.pull("x" * 7_000), "no_pocket")
+        target = "/consumers/" + "x" * 9_000
+        with wire.Connection(self.service.address) as connection:
+            connection.send(f"POST {target}".encode())  # The line does not end here.
+            self.assert_empty(connection.read_reply(), 414)
+        reply = self.api.pull("x" * 9_000)
+        if reply.status == 200:  # The whole line arrived at once.
+            self.assert_outcome(reply, "no_pocket")
+        else:
+            self.assert_empty(reply, 414)
         self.assert_empty(self.api.call("GET", "/readyz"), 204)
 
 

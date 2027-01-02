@@ -41,7 +41,7 @@
 gleam/build/
 **/erl_crash.dump
 
-# The tools tools.txt and tools-source.txt pin because conda-forge lacks them,
+# The tools tools.txt, tools-source.txt and tools-sha256.txt pin because conda-forge lacks them,
 # installed by `just install-tools`. Ignored for the same reason as target/: a
 # binary Git can see aborts the snapshot.
 **/.tools/

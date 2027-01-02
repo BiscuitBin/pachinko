@@ -61,11 +61,14 @@ Erlang in front of it opens the listener, passes requests and replies on, and tu
 into `503` (ruling O51). Routes and rules are in Gleam. The listener is a child of our own
 supervisor (ruling O49), so it ends with the service and leaves nothing behind.
 
-**A stand-in for `rebar3`.** These three packages have no `gleam.toml`, so Gleam calls a
-program named `rebar3` to build them. conda-forge has no `rebar3`.
-`scripts/gleam-tools/rebar3` is not `rebar3`. It compiles the three, at the locked versions,
-with the pinned Erlang, and refuses any other package, version or option. The real
-`rebar3`, downloaded with a pinned checksum as `BiscuitBin/knarr` does, would replace it.
+**`rebar3`.** These three packages have no `gleam.toml`, so Gleam calls a program named
+`rebar3` to build them. That is the standard path, and
+[Gleam's install pages](https://gleam.run/install/) name `rebar3` beside Erlang. conda-forge
+has no `rebar3`. `just install-tools` downloads the release that `tools-sha256.txt` pins,
+and refuses it if its sha256 differs. Each recipe that runs Gleam checks the sha256 again.
+The recipes also keep `rebar3` from the network, and from the global configuration of
+whoever runs them. `BiscuitBin/knarr` does the same. The maintainer allowed the download on 2027-01-02.
+Before that, a small script of our own stood in for `rebar3`.
 
 **Logs.** The service will log through OTP's `logger` and a small Erlang module. The
 package `logging` was tried and not chosen: it writes to standard output and has no `trace`
@@ -88,9 +91,9 @@ port `0` of the loopback address.
 | One environment and one `just check` cover Rust, Python and Gleam | Good |
 | A gate neither fetches a package nor rewrites `manifest.toml` | Good |
 | Every contributor downloads Erlang, also for work on the Rust crates | Bad |
-| A new version of one of the three, or a fourth package without a `gleam.toml`, stops the build until the stand-in changes or goes | Bad |
+| `rebar3` and its security fixes are moved by hand, because Renovate does not read its pin | Bad |
 | `cowboy` and its two packages are about 40,600 lines of Erlang that Gleam cannot check, and our Erlang in front of them has only its tests | Bad |
 | Without a floor, no gate notices Gleam code that no test runs | Bad |
 
-Revisit the guards if Gleam gains a locked mode, and the stand-in if conda-forge gains
-`rebar3` or the maintainer allows its download.
+Revisit the guards if Gleam gains a locked mode, and the download if conda-forge gains
+`rebar3`.

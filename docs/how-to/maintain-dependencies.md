@@ -38,6 +38,16 @@ Before approving a `tools.txt` bump, check that the release has a macOS archive 
 as a Linux one. Renovate resolves on crates.io, and CI installs on Linux only, so a
 missing macOS archive is never caught.
 
+`rebar3` in `tools-sha256.txt` moves by hand, because Renovate does not read that file.
+This shows the newest release: its version, its notes and its sha256.
+
+```console
+gh api repos/erlang/rebar3/releases/latest --jq '.tag_name, .body, (.assets[] | select(.name == "rebar3").digest | ltrimstr("sha256:"))'
+```
+
+Put the version, the sha256 and the address into `tools-sha256.txt`, then run
+`just install-tools` and `just check`.
+
 ## Hooks, actions and the tooling package
 
 Resolve a hook or action tag to its commit with:

@@ -76,7 +76,7 @@ Gates that resolve Cargo dependencies pass `--locked`, with one exception: the s
 recipes, because `cargo-insta` cannot forward `--locked`; they run `lock-check` first and
 run offline.
 
-Gates 7 and 9 need per-worktree binaries in `.tools/bin`; a missing tool fails the gate
+Gates 7 and 9 and the Gleam gates need per-worktree binaries in `.tools/bin`; a missing tool fails the gate
 rather than skipping.
 
 Gates 4, 5, 15 to 18, 21, 22, 24, 25 and 30 also run in gate 3 so each names its own failure. Gate 3

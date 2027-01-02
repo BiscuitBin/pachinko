@@ -32,8 +32,7 @@ gleam/manifest.toml       The locked Hex packages; Gleam writes it
 docs/                     This handbook; manifest.yml registers every page
 docs/specs/               Allium specification for the board and its pocket queue
 docs/decisions/           Why the project is built this way
-scripts/                  First run, effects, public-API, agent, manifest, pin, diagrams, ticket shell, Gleam checks
-scripts/gleam-tools/      A stand-in for `rebar3`, which builds `cowboy`, `ranch` and `cowlib`
+scripts/                  First run, effects, public-API, agent, manifest, pin, diagrams, ticket shell, Gleam checks; installer for pinned files
 tests/fixtures/           Positive-control crates for the effects and public-api gates
 tests/scripts/            Unit tests for the Python check scripts
 double/diagrams/          Four figures from the removed Python double

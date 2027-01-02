@@ -62,7 +62,8 @@ The release publish job fetches the tag again and refuses to publish if it moved
   ([`deny.toml`](../../deny.toml); lockfiles in
   [decision 0007](../decisions/0007-dependency-policy.md)).
 - Binaries in [`tools.txt`](../../tools.txt) pin versions with no checksum or signature
-  check beyond download transport. `alliumpy` is pinned in
+  check beyond download transport. `rebar3` in [`tools-sha256.txt`](../../tools-sha256.txt)
+  is refused unless its sha256 is the pinned one. `alliumpy` is pinned in
   [`pyproject.toml`](../../pyproject.toml) and hashed in `pixi.lock`
   ([decision 0040](../decisions/0040-alliumpy-as-the-allium-checker.md)).
 - `rustqual` builds from crates.io source, or takes a signed prebuilt binary, with the
