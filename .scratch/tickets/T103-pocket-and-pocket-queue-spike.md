@@ -1,7 +1,7 @@
 ---
 id: T103
 title: "Pocket and pocket-queue spike: interface, specifications, and open questions"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t103-pocket-and-pocket-queue-spike
@@ -293,7 +293,7 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 | 2 | Claim the front pocket while an earlier pocket is leased | `PullClaimsFrontPocket` (`978 to 1018`) |
 | 3 | Two lapses in either order keep the pocket order | `LeaseExpiryKeepsPocketAtFront` (`1494 to 1511`); `docs/decisions/0023-pocket-order.md` (`27 to 28`) |
 | 4 | Release with records left moves the pocket to the back | `ReleaseRequeuesPocket` (`1366 to 1390`) |
-| 5 | Idle an empty pocket, then revive it with a publish of a new key or a rank higher than remembered or stored | `ReleaseIdlesEmptyPocket` (`1395 to 1416`), `ReviveIdlePocket` (`889 to 899`) |
+| 5 | Idle an empty pocket, then revive it with a publish of a new key or a rank higher than remembered | `ReleaseIdlesEmptyPocket` (`1395 to 1416`), `ReviveIdlePocket` (`889 to 899`) |
 | 6 | Park a pocket at the expiry limit, then revive it with a publish of a new key or a rank higher than remembered or stored | `LeaseExpiryParksPocket` (`1473 to 1492`), `ReviveParkedPocket` (`901 to 911`) |
 | 7 | An acked record stays held through a pull and a newer publish, then the lease lapses | `AckMarksRecord` (`1088 to 1111`), `PullWithinLease` (`954 to 976`), `DeferBehindHeldVersion` (`791 to 813`), `LeaseExpiryKeepsPocketAtFront` (`1494 to 1511`), `ConsumeAckedVersionQueueDeferred` (`1641 to 1656`) |
 | 8 | An ack naming the wrong pocket is refused before the pocket is called | `RefuseAckNotHeld` (`1164 to 1180`); `docs/decisions/0025-caller-contract.md` (`42`) |
@@ -331,10 +331,12 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 | `ticket/t103-pocket-and-pocket-queue-spike` | `.scratch/tickets/T103-pocket-and-pocket-queue-spike.md` | `status:` and hand-back notes |
 | `ticket/t103-pocket-and-pocket-queue-spike` | `.scratch/research/pocket-and-pocket-queue/README.md` | spike report naming the prototype commit |
 | `ticket/t103-pocket-and-pocket-queue-spike` | `.scratch/research/pocket-and-pocket-queue/*.svg` | four SVG drawings |
-| `prototype/pocket-and-pocket-queue` (unmerged) | `prototype/pocket/*.py`, `prototype/pocket/scenarios.py` | runnable sketch and ten scenarios |
+| `ticket/t103-pocket-and-pocket-queue-spike` | `.scratch/research/pocket-and-pocket-queue/prior-art.md` | the research that the maintainer asked for at the stop |
+| `prototype/pocket-and-pocket-queue` (unmerged) | `prototype/pocket/*.py` | runnable sketch, ten scenarios in `scenarios.py`, tries for the questions in `questions.py` |
 | `prototype/pocket-and-pocket-queue` (unmerged) | `prototype/pocket/rust-check/` | scratch crate for questions 7 and 9 |
 | `prototype/pocket-and-pocket-queue` (unmerged) | `docs/specs/pocket.allium`, `docs/specs/pocket-queue.allium` | draft Allium specifications |
-| `prototype/pocket-and-pocket-queue` (unmerged) | `Justfile`, `scripts/check_specs.py` | only if a draft imports `record-queue.allium` |
+| `prototype/pocket-and-pocket-queue` (unmerged) | `Justfile` | recipes `prototype-scenarios` and `prototype-rust`; `check-specs` reads `crates/record-queue/specs/` with `docs/specs/` |
+| `prototype/pocket-and-pocket-queue` (unmerged) | `scripts/check_specs.py` | the same two folders in one group, because a draft imports `record-queue.allium` |
 
 ## Steps
 
@@ -345,21 +347,26 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 2. **Runnable sketch:** on `prototype/pocket-and-pocket-queue`, build `prototype/pocket/`
    using the standard library only (commits there still run the repository's general text
    hooks such as `editorconfig-checker` and `typos`; `py-lint` and `py-typecheck` cover
-   only `crates/record-queue-py/`, per `.pre-commit-config.yaml`, lines 138 to 150) and
-   run `.pixi/envs/default/bin/python prototype/pocket/scenarios.py`, which exits with `0`
-   only when all ten scenarios pass. Temporarily break one rule in the sketch on purpose,
-   run that command to prove it fails with a non-zero exit status, quote the failure, and
-   restore the rule.
+   only `crates/record-queue-py/`, per `.pre-commit-config.yaml`, lines 138 to 150;
+   ShellCheck, `taplo` and the TOML check read `prototype/` too) and run
+   `just prototype-scenarios`, a recipe that exists only on that branch. It exits with `0`
+   only when all ten scenarios pass, and then the small tries for the nine questions in
+   `prototype/pocket/questions.py`. In a copy of the commit, break one rule on purpose, run
+   `prototype/pocket/scenarios.py` there to prove that it fails with a non-zero exit status,
+   and quote the failure.
 3. **Rust check:** on the same branch, write the scratch crate
    `prototype/pocket/rust-check/`. Its manifest carries its own empty `[workspace]` table,
    its own lockfile, and a path dependency on `crates/record-queue`. Run
-   `cargo check --offline --manifest-path prototype/pocket/rust-check/Cargo.toml`; no
-   `just` recipe covers a crate outside the workspace. For question 9, try layouts (a),
+   `just prototype-rust`, a recipe that exists only on that branch. It tests the forms that
+   compile, and compares the errors of the forms that must not compile with saved ones. A
+   plain `cargo check` proves nothing here, because all of the check is test code. For
+   question 9, try layouts (a),
    (b), and (c) under one owner and without a mutex. For question 7, try `RecordQueue`
    behind a trait like the removed `PocketRecords`. Where a layout needs a change in
    `record-queue`, such as a public `RankMemory`, make it in a copy inside the scratch
    crate and record it. Quote the compiler's error for each layout that does not compile,
-   because that is a result too.
+   because that is a result too. The changed copy is
+   `prototype/pocket/rust-check/record-queue-open/`.
 4. **Stop for maintainer rulings:** show the maintainer draft drawings, what the scenarios
    and the Rust check did, and side-by-side options for each of the nine questions, then wait for rulings.
 5. **Draft specifications:** on `prototype/pocket-and-pocket-queue`, write
@@ -376,9 +383,8 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 ## Acceptance criteria
 
 - Baseline `just check` is quoted in hand-back notes.
-- `.pixi/envs/default/bin/python prototype/pocket/scenarios.py` exits with `0` on
-  `prototype/pocket-and-pocket-queue` with all ten scenarios passing, and a deliberate
-  one-rule break is quoted showing a non-zero exit.
+- `just prototype-scenarios` exits with `0` on `prototype/pocket-and-pocket-queue` with all
+  ten scenarios passing, and a deliberate one-rule break is quoted showing a non-zero exit.
 - For each of the three layouts of question 9 and for the trait of question 7, the Rust
   check either compiles or its compiler error is quoted, with any change that
   `record-queue` would need.
@@ -394,12 +400,156 @@ The sketch must run and assert these ten scenarios against `docs/specs/pachinko.
 
 ## Verification
 
-- On `prototype/pocket-and-pocket-queue`: run
-  `.pixi/envs/default/bin/python prototype/pocket/scenarios.py` (must exit with `0` only
-  when all ten scenarios pass, plus the deliberate one-rule break failure quote), run
-  `cargo check --offline --manifest-path prototype/pocket/rust-check/Cargo.toml`, and run
-  `just check-specs`.
+- On `prototype/pocket-and-pocket-queue`: run `just prototype-scenarios` (must exit with
+  `0` only when all ten scenarios pass, plus the deliberate one-rule break failure quote),
+  `just prototype-rust`, `just check-specs` and `just check`.
 - On `ticket/t103-pocket-and-pocket-queue-spike`: run `just check`, check that
   `git diff --name-only origin/main...HEAD` lists only
   `.scratch/tickets/T103-pocket-and-pocket-queue-spike.md` and
   `.scratch/research/pocket-and-pocket-queue/`, and check `git status --short` is empty.
+
+## Hand-back notes
+
+The report is `.scratch/research/pocket-and-pocket-queue/README.md`. It names the prototype commit
+`a406fa2`. In this ticket, "Queue" for the layer above the pockets is the name from before the
+rulings. It is called `Board` now.
+
+- **Baseline:** `just check` at `50fb6b3`, before any edit, in both worktrees: exit 0 each time, "All
+  checks passed and the worktree is unchanged."
+- **Changes to this ticket:** the maintainer asked on 2027-01-01 for `just` recipes in place of the two
+  direct commands, so steps 2 and 3, the acceptance criteria, the verification and `Files touched` name
+  them. Scenario 5 no longer says "or stored", because an idle pocket has no stored record.
+
+### Rulings at step 4 (the maintainer, 2027-01-01)
+
+Before ruling, they paused the stop and asked for research on prior art. `prior-art.md` beside the
+report has it.
+
+| Question | Ruling |
+| --- | --- |
+| 1. Expiry count | With the leases: on the lease while the pocket is leased, else in a small table of pockets that wait after a lapse. Cleared when a pocket idles or parks |
+| 2. Instead of `leased` | Worked out: `held`, `queued` or `idle`. Only `parked` is stored |
+| 3. Lease end | One call: keep, move or park. The pocket answers queued, idle or parked |
+| 3b. Last lease id | With the lease facility |
+| 4. Skipping | Only claimable pockets are in the pocket queue. The position on the pocket is the truth, and a test compares the index with it |
+| 5. Seeing a parked pocket | Not ruled: open on their wish until an answer is needed |
+| 6. New pocket first | There is room. Only recorded |
+| 7. The trait | None until there is a second store. Decision 0019 is to be amended |
+| 8. The name | `Board` |
+| 9. Remembered ranks | Each pocket keeps its own, inside its record queue, as `record-queue` works today. Nothing is lent, and decision 0041 stands |
+
+Ruling 9 changed on the same day. The first ruling was one store for the deployment, lent for each call.
+The question had given Apache Iggy as stronger support than it is. The maintainer was told, talked it
+through, and ruled again for reasons of their own, which are in the report. Checkpoints 1 and 2 below
+reviewed the work in its first form.
+
+Deleting a pocket stays open on purpose, and the report proposes nothing.
+
+### Choices of the team, not the maintainer's
+
+- The deliberate break is made in a copy of the commit, not in the worktree.
+- Each Rust layout that compiles also runs the rank part of scenario 10 on record queues. The ticket
+  asks only what compiles.
+- In the drafts, marked as "proposed": reviving a pocket is a call of its own, the board hands a new
+  pocket its empty record queue, the end of a hold has two named answers, and asking for the next pocket
+  changes nothing.
+
+### Verification on the prototype branch, at `a406fa2`
+
+The breaks ran on a copy of `9fd1758`. `a406fa2` changes only a comment in `docs/specs/pocket.allium`.
+
+- `just prototype-scenarios`: exit 0, "10 of 10 scenarios passed", and every try in `questions.py`.
+- The deliberate break, in a copy: a lapse moves the pocket to the next number instead of keeping its
+  place. `scenarios.py` exits 1 after scenarios 1 and 2, in `lapses_keep_the_order`, with
+  "AssertionError: [4, 2, 1, 3]". The pocket has number 4, which the counter never gave out.
+- 22 such breaks of one rule each, in a copy: all caught, 19 by `scenarios.py` and by `questions.py`, 2
+  only by the first and 1 only by the second.
+- `just prototype-rust`: exit 0. The forms that compile pass their tests. The others fail with exactly
+  these errors:
+
+| Form | Error |
+| --- | --- |
+| Question 9, a stored `Rc` view | `E0277`: `Rc<RefCell<Store>>` cannot be sent between threads safely |
+| Question 9, a stored `Arc` view | `E0277`: `RefCell<Store>` cannot be shared between threads safely |
+| Question 9, a stored `&mut` view | `E0499`: cannot borrow `*store` as mutable more than once at a time |
+| Question 9, a stored `Rc` view without the bounds | It compiles, but its owner does not: `E0277`, `Rc<RefCell<Store>>` cannot be sent between threads safely |
+| Question 7, a trait that returns the crate's own answers | `E0639`: cannot create non-exhaustive struct using struct expression |
+| Question 7, another store that makes the crate's held set | `E0624`: associated function `new` is private |
+| Question 7, the old trait of single steps | `E0609`: no field `position` on type `record_queue::HeldView<()>`; `E0616`: field `records` of struct `record_queue::RecordQueue` is private |
+
+- Layouts a, b and the lent form of c compile, and so does a trait at the level of rules with answers of
+  its own. Layout a, the ruled one, needs nothing. Layout c needs `record-queue` to take a memory on
+  `publish` and `end`.
+- `just check-specs`: exit 0, "check-specs: all waivers and config references verified".
+- `just check`: exit 0, "All checks passed and the worktree is unchanged."
+
+### Verification on this branch
+
+At `7a27040`, the last commit that changes the report:
+
+- `just check`: exit 0, "All checks passed and the worktree is unchanged."
+- `git diff --name-only origin/main...HEAD`: this ticket, and `README.md`, `prior-art.md` and the four
+  drawings in `.scratch/research/pocket-and-pocket-queue/`. Nothing else.
+- `git status --short`: empty.
+
+The commit after it changes only this ticket.
+
+### Reviews
+
+Two reviewers with the lenses of §14, in one round each, and triage by an agent that neither wrote nor
+reviewed the change. The harnesses were Codex with `gpt-6.2-sol` (conformance) and Antigravity with Gemini
+Neon high (breakage). The author and the triage were Claude Opus 5.6 in Claude Code.
+
+| Checkpoint | Commit | Record | Result |
+| --- | --- | --- | --- |
+| 1. Sketch and Rust check, before the stop | `0ad986a` | `ai_tmp/review/T103-1/verdicts.md` | 12 findings, one of them found by both. All valid, two in part, and one as an option rather than a fault. Fixed in `a04962d` |
+| 2, part 1. The two drafts | `62bd953` | `ai_tmp/review/T103-2/verdicts-drafts.md` | 15 findings, with three overlaps between the two reviewers. All valid, some in part. Fixed in `fa97847` |
+| 2, part 2. This report | `160a680` | `ai_tmp/review/T103-2/verdicts-report.md` | 14 findings, two of them found by both. All valid, two in part. Fixed in `464c44f` |
+| 3. Ruling 9 changed: the sketch, the drafts and this report | `9fd1758` and `a283225` | `ai_tmp/review/T103-3/verdicts.md` | 5 findings, one of them found by both: three medium, two low. All accepted, and none against the ruling. Fixed in `a406fa2`, `e1792a7` and `7a27040` |
+
+High-severity findings were valid at checkpoints 1 and 2, and no second round was run. Instead, after
+checkpoint 1 the triage agent ran the reviewers' own failing cases on the fix commit. After part 1 of
+checkpoint 2 it read each fix and ran `just check`.
+
+- **Checkpoint 1, valid:** scenarios 6 and 8 missed two faults (C1, C2). The changed copy of
+  `record-queue` dropped payloads before it remembered their ranks (C3, B6). Layout c stored its view in
+  Python, which Rust refuses (B3). Claims about questions 3, 7 and 9 went too far (B1, B2, B4, C4 to C6).
+  Saying keep, move or park was an option to try, and not a fault (B5). It became the ruling.
+- **Checkpoint 2, part 1, valid:** only a publish may revive a pocket (D1). The end of a hold promised more
+  than the record queue does (D2, DB1). A new pocket's record queue must remember no rank, and a move needs
+  a position (DB2, DB3). Who checks a pocket key (D4), and gaps in the table of states, the wording and
+  the list of changes (D3, D5 to D9, DB4 to DB6).
+- **Checkpoint 2, part 2, valid:** the report gave Iggy as stronger support for the first ruling on
+  question 9 than it is, and misplaced a remark about Redis (R1, RB1). It left out the specification
+  check and split tickets 1 and 2 badly (RB2). What the tests of a panic show was said too widely, and no
+  way was open to place a pocket before the drop (R2, RB3). Claims about scenario 10, the pocket order,
+  Kafka and Valkey were too wide (R3, R4, R7, R8). The wording of two rulings, these notes, and labels in
+  three drawings were corrected (R5, R6, RB4 to RB6).
+- **Checkpoint 3, valid:** the list of changes left out the entity and two invariants of the remembered
+  ranks (C9-1). The prior art read more into Kafka and DataFusion than they show (C9-2, CB1). A comment in
+  the draft said that no rule reads the count of ranks, and one does (C9-3). A condition about the Python
+  package was left over from the first ruling (CB2).
+
+Parts of findings that were not accepted:
+
+| Finding | Part not accepted | Why |
+| --- | --- | --- |
+| Checkpoint 1, B2 | That layout b "breaks" when its store is overruled | It needs a rule that forgets ranks, and there is none |
+| Checkpoint 1, B4 | That a stored view is open to us | A stored shared view still makes the owner not `Send` |
+| Checkpoint 1, B5 | That a lease end with a position is a fault | No wrong result was shown. It was tried as an option |
+| Drafts, DB2 | A second guard on the position | The sequences shown break two promises of the board, so a guard would check a promise twice |
+| Drafts, DB3 | Refusing a position that is given with keep or park | It is harmless, and the draft says that it is not used |
+| Drafts, DB4 | That the answer of `record-queue` does not tell whether an arrival was used, and one answer type for each call | It can be worked out, and the draft now says how. The two named answers are marked as proposed |
+| Drafts, DB5 | An argument for the lent ranks in each rule, and a policy that changes on reading | The form follows `record-queue.allium`, and the policy is a guess about later work |
+| Drafts, DB6 | A list of the calls that enter and leave the index | It would repeat the table of states |
+| Report, RB1 | That Iggy's version with borrows for memory only worked | The same page says that it failed too |
+| Report, RB5 | An arrow head on the line for the lent ranks | It would look like a call by the store |
+
+### Handed back
+
+- The report's lists of changes and its six suggested tickets. The first needs the branch
+  `prototype/pocket-and-pocket-queue` to be pushed, with the maintainer's yes.
+- Four open questions: seeing a parked pocket, deleting a pocket, one call for a publish that places its
+  pocket, and a call that does not fit a pocket's state.
+- Not run: speed at 100,000 pockets, a whole lease end of the board that fails half way, and a pocket in
+  Rust.
