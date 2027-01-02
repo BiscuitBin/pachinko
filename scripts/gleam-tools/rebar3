@@ -2,38 +2,39 @@
 %% -*- erlang -*-
 %% A stand-in for rebar3, not rebar3. Gleam builds a Hex package that has no
 %% gleam.toml by calling a program named `rebar3`, and conda-forge has none. This
-%% builds the one such package in gleam/manifest.toml, hpack_erl (mist needs it),
-%% with the pinned Erlang, and refuses anything else. The real rebar3, pinned by
-%% checksum, would replace it (docs/decisions/0044-gleam-toolchain-and-packages.md).
--mode(compile).
+%% builds the three such packages in gleam/manifest.toml with the pinned Erlang,
+%% and refuses anything else. The real rebar3, pinned by checksum, would replace
+%% it (docs/decisions/0044-gleam-toolchain-and-packages.md).
 
-main(["bare", "compile", "--paths", "../*/ebin"]) ->
-    Source = "src/hpack.app.src",
-    filelib:is_regular(Source) orelse refuse("the package is not hpack_erl"),
-    {ok, [{application, hpack, Properties}]} = file:consult(Source),
-    proplists:get_value(vsn, Properties) =:= "0.3.0" orelse refuse("hpack_erl is not version 0.3.0"),
-    {ok, Config} = file:consult("rebar.config"),
-    Options = [warnings_as_errors, debug_info],
-    %% cover_enabled, ct_opts and profiles configure rebar3's tests only.
-    case [Entry || {Key, _} = Entry <- Config, not lists:member(Key, [cover_enabled, ct_opts, profiles])] of
-        [{erl_opts, Options}, {deps, []}] -> ok;
-        Other -> refuse(io_lib:format("unknown options in rebar.config: ~tp", [Other]))
-    end,
-    Ebin = filename:join(os:getenv("REBAR_BARE_COMPILER_OUTPUT_DIR"), "ebin"),
-    ok = filelib:ensure_path(Ebin),
-    Files = lists:sort(filelib:wildcard("src/*.erl")),
-    Modules = [compile(File, [report, {outdir, Ebin} | Options]) || File <- Files],
-    Application = {application, hpack, [{modules, Modules} | Properties]},
-    ok = file:write_file(filename:join(Ebin, "hpack.app"), io_lib:format("~tp.~n", [Application]));
+%% A new version goes here only after a look at what its build needs.
+versions() -> #{cowboy => "2.23.0", ranch => "2.5.0", cowlib => "2.24.0"}.
+
+%% Gleam calls it in a copy of the package, and wants the modules in its ebin/,
+%% where each of the three packages already ships its .app file.
+main(["bare", "compile", "--paths", "../*/ebin" = Libraries]) ->
+    [{application, Name, Properties}] = terms(filelib:wildcard("ebin/*.app")),
+    Version = proplists:get_value(vsn, Properties),
+    maps:find(Name, versions()) =:= {ok, Version} orelse refuse("unknown package", {Name, Version}),
+    [refuse("unknown option in rebar.config", Term) || Term <- terms(filelib:wildcard("rebar.config")), not known(Term)],
+    %% For -include_lib of another package.
+    ok = code:add_pathsa(filelib:wildcard(Libraries)),
+    Options = [debug_info, report_errors, {i, "include"}, {outdir, "ebin"}],
+    [refuse("cannot compile", File) || File <- filelib:wildcard("src/*.erl"), compile:file(File, Options) =:= error];
 main(Arguments) ->
-    refuse(io_lib:format("unknown arguments: ~tp", [Arguments])).
+    refuse("unknown arguments", Arguments).
 
-compile(File, Options) ->
-    case compile:file(File, Options) of
-        {ok, Module} -> Module;
-        error -> refuse("cannot compile " ++ File)
-    end.
+terms(Files) ->
+    lists:append([element(2, {ok, _} = file:consult(File)) || File <- Files]).
 
-refuse(Reason) ->
-    io:format(standard_error, "rebar3 stand-in: ~ts~n", [Reason]),
+%% Gleam fetched the dependencies already, as manifest.toml locks them.
+known({deps, Dependencies}) ->
+    [element(1, Dependency) || Dependency <- Dependencies] -- maps:keys(versions()) =:= [];
+%% debug_info is always on, and a warning about a package helps nobody here.
+known({erl_opts, Options}) ->
+    lists:all(fun(Option) -> is_atom(Option) andalso lists:prefix("warn_", atom_to_list(Option)) end, Options -- [debug_info]);
+known(_) ->
+    false.
+
+refuse(Reason, Term) ->
+    io:format(standard_error, "rebar3 stand-in: ~ts: ~tp~n", [Reason, Term]),
     halt(1).

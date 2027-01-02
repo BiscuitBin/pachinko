@@ -93,16 +93,17 @@ install-tools: _env
     pins=$(sed -e '/^#/d' -e '/^$/d' tools-source.txt); [ -z "$pins" ] || env -u GITHUB_TOKEN -u GH_TOKEN cargo binstall --root .tools --no-confirm --locked --disable-strategies crate-meta-data --only-signed --no-discover-github-token $pins
 
 # Cargo.lock, pixi.lock and gleam/manifest.toml, exactly as committed. Never
-# rewrites any of them. Gleam takes its own list of fetched packages at its word,
-# so the list goes first, or a deleted package folder would never come back.
+# rewrites any of them. The fetched Hex packages go first, because Gleam takes
+# what stands in their folder at its word. It brings them back from its own cache.
 [group('setup')]
 [group('network')]
 [doc('Install what the three lockfiles name, as committed; run after pulling')]
 sync:
     cargo fetch --locked
     pixi install --frozen
+    just _gleam-env
     python -B scripts/check_gleam_manifest.py gleam --before-fetch
-    rm -f gleam/build/packages/packages.toml
+    rm -rf gleam/build/packages
     just _in-gleam gleam deps download
 
 [group('setup')]
@@ -713,7 +714,7 @@ _gleam-env: _env
     #!/bin/sh
     set -eu
     env="{{justfile_directory()}}/.pixi/envs/default"
-    for tool in gleam erl; do
+    for tool in gleam erl erlc escript; do
         if [ "$(command -v "$tool")" != "$env/bin/$tool" ]; then
             printf '%s is not in the pixi environment; run just sync\n' "$tool" >&2
             exit 1
