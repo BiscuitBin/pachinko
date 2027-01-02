@@ -99,7 +99,7 @@ it, so the log is not a second store.
 | Consequence | Kind |
 | --- | --- |
 | Recovery after a dead consumer will take `lease_ttl`, plus up to one sweep interval, plus work in progress | Bad |
-| Until the log exists, a crash of the board loses its records and remembered ranks. A publish that waited can then be accepted at a lower rank than one before the crash | Bad |
+| Until the log exists, a crash of the board loses its records, leases and remembered ranks. A publish that waited can then be accepted at a lower rank than one before the crash | Bad |
 | When the inbox is full, part of a burst is refused, acks too, and clients must try again | Bad |
 | Memory will stay unbounded because nothing limits how many records it holds | Bad |
 | Anyone reaching the listening address will be able to use the queue without authentication or TLS | Bad |
