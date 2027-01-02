@@ -1,7 +1,7 @@
 -module(pachinko_test_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([ask/2, no_listener_left/0]).
+-export([ask/2, listener_rows/0, listener_rows_become/1]).
 
 %% Sends one raw request to a loopback port, and returns the status, the headers
 %% and the body of the reply: whatever comes until the server closes. The header
@@ -32,13 +32,16 @@ rest(Socket) ->
         {error, closed} -> <<>>
     end.
 
-%% ranch clears its table a moment after a listener has stopped.
-no_listener_left() -> no_listener_left(100).
+%% A test that kills a listener leaves rows here for good.
+listener_rows() -> lists:sort(ets:tab2list(ranch_server)).
 
-no_listener_left(0) ->
+%% ranch clears its table a moment after a listener has stopped.
+listener_rows_become(Expected) -> listener_rows_become(Expected, 100).
+
+listener_rows_become(_Expected, 0) ->
     false;
-no_listener_left(Tries) ->
-    case ets:tab2list(ranch_server) of
-        [] -> true;
-        _ -> timer:sleep(10), no_listener_left(Tries - 1)
+listener_rows_become(Expected, Tries) ->
+    case listener_rows() of
+        Expected -> true;
+        _ -> timer:sleep(10), listener_rows_become(Expected, Tries - 1)
     end.
