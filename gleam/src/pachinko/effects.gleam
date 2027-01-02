@@ -4,6 +4,7 @@
 
 import gleam/bool
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/result
 
 /// Made once, when the service starts. A restarted board gets the same ones, so
@@ -15,11 +16,19 @@ pub type Effects {
     now_ms: fn() -> Int,
     /// 64 random bits for the lease ids.
     seed: Int,
-    /// Sends `Nil` to the subject after this many milliseconds. What it gives
-    /// back switches the alarm off, unless it has gone off.
+    /// Sends `Nil` to the subject after this many milliseconds, or after
+    /// `longest_wait_ms` if that is less. What it gives back switches the alarm
+    /// off: then no `Nil` comes any more. It is for the process that owns the
+    /// subject, and only if that has not taken the `Nil` yet.
     set_alarm: fn(Subject(Nil), Int) -> fn() -> Nil,
   )
 }
+
+/// The longest time that Erlang's timers and supervisors take, 2^32 - 1 milliseconds
+/// or about 49 days. The flags of the service accept more, but a wait ends here: a
+/// request then times out, a tick comes and a stop kills the board, although the flag
+/// names a later time.
+pub const longest_wait_ms = 4_294_967_295
 
 /// Why the service cannot start.
 pub type StartError {
@@ -95,10 +104,14 @@ pub fn start_error_message(error: StartError) -> String {
 }
 
 fn set_alarm(subject: Subject(Nil), delay_ms: Int) -> fn() -> Nil {
-  let timer = process.send_after(subject, delay_ms, Nil)
+  let timer =
+    process.send_after(subject, int.min(delay_ms, longest_wait_ms), Nil)
   fn() {
-    process.cancel_timer(timer)
-    Nil
+    case process.cancel_timer(timer) {
+      process.Cancelled(..) -> Nil
+      // It went off, and its message is here or on its way.
+      process.TimerNotFound -> process.receive_forever(subject)
+    }
   }
 }
 

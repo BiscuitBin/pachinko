@@ -197,7 +197,7 @@ fn run(
 ) -> Answer {
   case board_owner.run(handle:, command:, deadline_ms:) {
     // The service stops (ruling O32).
-    board_owner.Answered(board.Failed(..)) -> HangUp
+    board_owner.Answered(board.Failed(board.LeaseIdSourceFailed(..))) -> HangUp
     board_owner.Answered(answer) -> to_answer(answer:, command:)
     other -> unanswered(other)
   }
@@ -262,6 +262,8 @@ fn to_answer(answer answer: board.Answer, command command: Command) -> Answer {
       refuse(wire.RecordNotHeld(name:))
     board.Refused(board.MarkConflict(name:)), _ ->
       refuse(wire.MarkConflict(name:))
+    // `Failed` never comes here. `run` takes the failed lease-id source, and
+    // `board_process` ends the board at any other defect.
     board.Refused(board.RankOutOfRange(..)), _
     | board.Refused(board.InvalidRecordName(..)), _
     | board.Refused(board.EqualRank(..)), _

@@ -48,7 +48,7 @@ pub type Listening {
 /// can still be on its way after that. A connection that is killed in between sends
 /// no second one.
 pub type Activity {
-  RequestBegan(connection: Pid)
+  RequestBegan(connection: Pid, method: String, path: String)
   RequestEnded(connection: Pid)
 }
 
@@ -89,13 +89,13 @@ pub fn refuse_connections(listening: Listening) -> Nil {
 }
 
 /// Ends the listener, which is a child of this supervisor, for good. Idle
-/// connections close. Those that send a reply have this time to finish, and at least
-/// half a second.
+/// connections close at once. Those that send a reply have this time to finish, and
+/// at least half a second. Returns whether that was enough.
 pub fn close(
   listening listening: Listening,
   supervisor supervisor: Pid,
   within_ms within_ms: Int,
-) -> Nil {
+) -> Bool {
   let Listening(name:, pid:, ..) = listening
   terminate(name:, pid:, supervisor:, within_ms:)
 }
@@ -142,7 +142,7 @@ fn terminate(
   pid pid: Pid,
   supervisor supervisor: Pid,
   within_ms within_ms: Int,
-) -> Nil
+) -> Bool
 
 @external(erlang, "pachinko_owner_ffi", "log_error")
 fn log_error(message: String) -> Nil

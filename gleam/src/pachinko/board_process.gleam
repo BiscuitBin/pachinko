@@ -190,13 +190,11 @@ fn is_abandoned(state: State, request: Request) -> Bool {
   || is_withdrawn(state.inbox.withdrawals, request.ticket)
 }
 
-/// Takes the withdrawals that are there. Those of earlier requests came too late.
-fn is_withdrawn(withdrawals: Subject(Reference), ticket: Reference) -> Bool {
-  case process.receive(withdrawals, within: 0) {
-    Ok(withdrawn) -> withdrawn == ticket || is_withdrawn(withdrawals, ticket)
-    Error(Nil) -> False
-  }
-}
+/// Takes the withdrawal of this request, if it is there. Others stay in the inbox: if
+/// the gate has failed, one can be for a request of the next gate that waits behind
+/// this one.
+@external(erlang, "pachinko_owner_ffi", "is_withdrawn")
+fn is_withdrawn(withdrawals: Subject(Reference), ticket: Reference) -> Bool
 
 fn apply(state: State, command: Command) -> #(State, board.Answer) {
   let State(setup:, board:, ..) = state

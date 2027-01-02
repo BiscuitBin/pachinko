@@ -739,6 +739,36 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 
 **Source:** `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O40`, `O43`).
 
+## O70. The reader of the log goes away
+
+**Ruling:** Use (b). When standard error closes while running, keep serving with the in-memory queue intact and still exit `0` on clean shutdown. Drop log lines; logging may stay off without retrying.
+
+**Reason:** Logs inform only, while the queue holds live records, leases, and remembered ranks in memory. A restarting log collector must not end the Erlang VM and wipe state. A closed Unix pipe never reopens, so retrying adds nothing.
+
+**What speaks against it:** Logs stop silently until restart, and `serve 2>&1 | head` stays running.
+
+**Source:** `docs/reference/configuration.md`, `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O34`, `O43`).
+
+## O71. Standard output or standard error is full from the start
+
+**Ruling:** Use (a). Blocking on a full, unread stdout or stderr pipe is acceptable; add no write timeout. Document that callers must read or redirect both streams.
+
+**Reason:** Full-pipe backpressure is standard Unix behaviour. `docs/reference/configuration.md` and `O42` require printing `listening on <address>` on bind, so dropping writes breaks port `0`, while failing cannot log to a full stderr. While `/readyz` stays `starting`, no queued work is at risk.
+
+**What speaks against it:** A wedged start ignores `SIGTERM` until drained or killed with `SIGKILL`.
+
+**Source:** `docs/reference/configuration.md`, `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O42`).
+
+## O72. The deadline during validation
+
+**Ruling:** A true check 2–7 refusal (`400` or `413`) may arrive late; do not preempt in-memory validation or rewrite it to `408`. Keep `--request-timeout-ms` on body reads (`O38`), gate wait, and board wait (`O28`), so a valid request past the deadline still answers `408` before the board.
+
+**Reason:** Body, row, and nesting caps bound handler work without blocking the board or probes. A true refusal shows nothing changed (`docs/reference/http-api.md`), whereas `408` makes the outcome unknown and invites retries.
+
+**What speaks against it:** With a short timeout, a large bad batch answers late.
+
+**Source:** `docs/reference/http-api.md`, `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O28`, `O38`).
+
 ## Corrections
 
 - **O8** says that `multi_time_warp` is the default of OTP. That is unproven. The service
@@ -753,3 +783,6 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
   level, so it is not used. OTP's `logger` does the work.
 - **O56** allows a message without a row. `docs/reference/http-api.md`, "Order of checks", asks for
   the first bad row, and that page wins. GS03 names the row for these faults too.
+- **O5 and O28** say that a caller watches board and gate. It watches the gate only, because the
+  gate ends with the board. Storms with 14,259 random kills and the black-box suite found no
+  difference from outside.

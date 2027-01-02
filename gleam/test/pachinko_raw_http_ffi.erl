@@ -2,7 +2,7 @@
 -module(pachinko_raw_http_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([connect/1, send/2, receive_reply/1, rest/1, close/1, reset/1, connections/1, listener_name/1]).
+-export([connect/1, send/2, receive_reply/1, rest/1, close/1, reset/1, connections/1, listener_name/1, max_connections/1]).
 
 connect(Port) ->
     {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}, {nodelay, true}], 5000),
@@ -64,6 +64,10 @@ connections(Port) ->
 listener_name(Port) ->
     {Name, _Info} = listener(Port),
     Name.
+
+max_connections(Port) ->
+    {_Name, #{max_connections := Max}} = listener(Port),
+    atom_to_binary(Max).
 
 listener(Port) ->
     %% Answers when ranch has cleared up after listeners that have ended.

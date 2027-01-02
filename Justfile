@@ -778,18 +778,22 @@ gleam-lint: gleam-manifest-check
     just _in-gleam sh ../scripts/run_glinter.sh
 
 # The program that `gleam-serve` runs, into gleam/build/erlang-shipment. Gleam
-# compiles all of it anew each time. It then names a start script of its own, which
-# is not the one to use, so its words show only if it fails.
+# compiles all of it anew each time, and then names a start script of its own, which
+# is not the one to use.
 [private]
 _gleam-export: gleam-manifest-check
-    output=$(just _in-gleam gleam export erlang-shipment 2>&1) || { printf '%s\n' "$output" >&2; exit 1; }
+    just _in-gleam gleam export erlang-shipment
 
-# Flags go to `pachinko serve`.
+# Flags go to `pachinko serve`. What the build says shows only if it fails, so the
+# output is that of the service.
 [group('develop')]
 [no-exit-message]
 [doc('Build and run the Gleam service in the foreground, with the given flags')]
-gleam-serve *args: _gleam-export
-    @exec scripts/run_gleam_serve.sh serve "$@"
+gleam-serve *args:
+    #!/bin/sh
+    set -eu
+    output=$(just _gleam-export 2>&1) || { printf '%s\n' "$output" >&2; exit 1; }
+    exec scripts/run_gleam_serve.sh serve "$@"
 
 # Some tests start the program.
 [group('gate')]
