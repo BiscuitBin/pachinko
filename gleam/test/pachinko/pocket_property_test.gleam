@@ -457,17 +457,22 @@ fn model_held_records(model: Model) -> List(HeldRecord(Int, Int)) {
 /// then publishes each key at and below its highest rank. That shows the
 /// deferred versions, the order of the records and the remembered ranks,
 /// which no view does. The run goes on from before the probe.
+///
+/// The numbers are the next free ones. Only where the counter has come to its
+/// end are they the last ones in range instead, used or not, because a refusal
+/// would show nothing.
 fn probe(run: Run) -> Nil {
   let publish = fn(key, rank, next_number) {
     Publish(key:, rank:, next_number:, payload: -1)
   }
-  let revive = publish("probe", 0, run.next_number)
+  let revive = publish("probe", 0, int.min(run.next_number, last - 1))
   let shown = list.fold([EndHold(Keep), revive, Pull(100)], run.pair, go_on)
   use key <- list.each(keys)
   let highest = result.unwrap(highest_rank(model: shown.model, key:), 0)
   // The publish before used two numbers at most.
-  go_on(shown, publish(key, highest, run.next_number + 2))
-  go_on(shown, publish(key, highest - 1, run.next_number + 2))
+  let next_number = int.min(run.next_number + 2, last)
+  go_on(shown, publish(key, highest, next_number))
+  go_on(shown, publish(key, highest - 1, next_number))
   Nil
 }
 
@@ -730,11 +735,11 @@ pub fn any_calls_follow_the_specifications_test() -> Nil {
 }
 
 /// The runs would prove little if they never reached a rule. This names each
-/// rule that the model can follow, and finds all of them in runs made the same
-/// way.
+/// rule that the model can follow, and finds all of them in 1,000 more runs,
+/// from another seed.
 pub fn random_runs_reach_every_rule_test() -> Nil {
   let #(scenarios, _) =
-    qcheck.generate(scenario(), 1000, qcheck.seed(20_270_102))
+    qcheck.generate(scenario(), 1000, qcheck.seed(20_270_103))
   let reached =
     scenarios
     |> list.flat_map(run)

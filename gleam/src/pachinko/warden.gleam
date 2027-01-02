@@ -183,7 +183,10 @@ pub fn last_lease_id(warden: Warden) -> Int {
   tell(warden, GetLastLeaseId)
 }
 
-pub fn save_last_lease_id(warden: Warden, last_lease_id: Int) -> Nil {
+pub fn save_last_lease_id(
+  warden warden: Warden,
+  last_lease_id last_lease_id: Int,
+) -> Nil {
   tell(warden, SaveLastLeaseId(last_lease_id:, reply: _))
 }
 
@@ -192,27 +195,30 @@ pub fn board(warden: Warden) -> Option(board_process.Inbox) {
   tell(warden, GetBoard)
 }
 
-pub fn supervisor_started(warden: Warden, pid: Pid) -> Nil {
+pub fn supervisor_started(warden warden: Warden, pid pid: Pid) -> Nil {
   tell(warden, SupervisorStarted(pid:, reply: _))
 }
 
 pub fn board_started(
-  warden: Warden,
-  pid: Pid,
-  inbox: board_process.Inbox,
+  warden warden: Warden,
+  pid pid: Pid,
+  inbox inbox: board_process.Inbox,
 ) -> Nil {
   tell(warden, BoardStarted(pid:, inbox:, reply: _))
 }
 
-pub fn gate_started(warden: Warden, address: gate.Address) -> Nil {
+pub fn gate_started(
+  warden warden: Warden,
+  address address: gate.Address,
+) -> Nil {
   tell(warden, GateStarted(address:, reply: _))
 }
 
-pub fn ticker_started(warden: Warden, pid: Pid) -> Nil {
+pub fn ticker_started(warden warden: Warden, pid pid: Pid) -> Nil {
   tell(warden, TickerStarted(pid:, reply: _))
 }
 
-pub fn defect_found(warden: Warden, defect: board.Defect) -> Nil {
+pub fn defect_found(warden warden: Warden, defect defect: board.Defect) -> Nil {
   tell(warden, DefectFound(defect:, reply: _))
 }
 
@@ -224,56 +230,61 @@ fn tell(warden: Warden, message: fn(Subject(answer)) -> Message) -> answer {
 
 fn handle(state: State, message: Message) -> Next(State, Message) {
   actor.continue(case message {
-    GetReadiness(reply:) -> answer(state, reply, find_readiness(state))
-    GetGate(reply:) -> answer(state, reply, find_gate(state))
+    GetReadiness(reply:) -> answer(state:, reply:, with: find_readiness(state))
+    GetGate(reply:) -> answer(state:, reply:, with: find_gate(state))
     GetBoard(reply:) ->
-      answer(state, reply, option.map(state.board, fn(part) { part.address }))
-    GetLastLeaseId(reply:) -> answer(state, reply, state.last_lease_id)
+      answer(
+        state:,
+        reply:,
+        with: option.map(state.board, fn(part) { part.address }),
+      )
+    GetLastLeaseId(reply:) -> answer(state:, reply:, with: state.last_lease_id)
     SaveLastLeaseId(last_lease_id:, reply:) ->
-      State(..state, last_lease_id:) |> answer(reply, Nil)
+      State(..state, last_lease_id:) |> answer(reply:, with: Nil)
     SupervisorStarted(pid:, reply:) ->
-      State(..state, supervisor: watch(state.supervisor, pid, Nil))
-      |> answer(reply, Nil)
-    // A part that starts takes the place of the one before it, whose end may
-    // not have been told yet. The parts after it start anew too.
-    BoardStarted(pid:, inbox:, reply:) ->
+      State(..state, supervisor: Some(watch(pid, Nil)))
+      |> answer(reply:, with: Nil)
+    // A part that starts takes the place of one that has ended.
+    BoardStarted(pid:, inbox:, reply:) -> {
+      let state = await_end(state, state.board)
+      State(..state, board: Some(watch(pid, inbox)))
+      |> answer(reply:, with: Nil)
+    }
+    GateStarted(address:, reply:) -> {
+      let state = await_end(state, state.gate)
+      State(..state, gate: Some(watch(address.pid, address)))
+      |> answer(reply:, with: Nil)
+    }
+    TickerStarted(pid:, reply:) -> {
+      let state = await_end(state, state.ticker)
       State(
         ..state,
-        board: watch(state.board, pid, inbox),
-        gate: forget(state.gate),
-        ticker: forget(state.ticker),
-      )
-      |> answer(reply, Nil)
-    GateStarted(address:, reply:) ->
-      State(
-        ..state,
-        gate: watch(state.gate, address.pid, address),
-        ticker: forget(state.ticker),
-      )
-      |> answer(reply, Nil)
-    TickerStarted(pid:, reply:) ->
-      State(
-        ..state,
-        ticker: watch(state.ticker, pid, Nil),
+        ticker: Some(watch(pid, Nil)),
         has_served: True,
         is_broken: False,
       )
-      |> answer(reply, Nil)
+      |> answer(reply:, with: Nil)
+    }
     DefectFound(defect:, reply:) -> {
       log_error("the board cannot go on: " <> describe_defect(defect))
       let state = State(..state, phase: drain(state.phase))
       state.on_failure(BoardDefect(defect))
-      answer(state, reply, Nil)
+      answer(state:, reply:, with: Nil)
     }
     BeginDrain(reply:) ->
-      State(..state, phase: drain(state.phase)) |> answer(reply, Nil)
+      State(..state, phase: drain(state.phase)) |> answer(reply:, with: Nil)
     BeginStop(reply:) ->
-      State(..state, phase: Stopped) |> answer(reply, find_running(state))
+      State(..state, phase: Stopped)
+      |> answer(reply:, with: find_running(state))
     ProcessEnded(down:) -> note_end(state, down)
   })
 }
 
-fn answer(state: State, reply: Subject(a), answer: a) -> State {
+fn answer(
+  state state: State,
+  reply reply: Subject(a),
+  with answer: a,
+) -> State {
   process.send(reply, answer)
   state
 }
@@ -324,21 +335,8 @@ fn drain(phase: Phase) -> Phase {
   }
 }
 
-fn watch(
-  before: Option(Part(address)),
-  pid: Pid,
-  address: address,
-) -> Option(Part(address)) {
-  let _none = forget(before)
-  Some(Part(pid:, monitor: process.monitor(pid), address:))
-}
-
-fn forget(part: Option(Part(address))) -> Option(Part(address)) {
-  case part {
-    Some(part) -> process.demonitor_process(part.monitor)
-    None -> Nil
-  }
-  None
+fn watch(pid: Pid, address: address) -> Part(address) {
+  Part(pid:, monitor: process.monitor(pid), address:)
 }
 
 fn note_end(state: State, down: process.Down) -> State {
@@ -352,16 +350,20 @@ fn note_end(state: State, down: process.Down) -> State {
   case ended(supervisor), ended(board), ended(gate), ended(ticker) {
     True, _, _, _ -> State(..state, supervisor: None) |> note_last_end(down)
     _, True, _, _ ->
-      State(..state, board: None) |> note_failure("the board", down)
+      State(..state, board: None) |> note_failure(name: "the board", down:)
     _, _, True, _ ->
-      State(..state, gate: None) |> note_failure("the gate", down)
+      State(..state, gate: None) |> note_failure(name: "the gate", down:)
     _, _, _, True ->
-      State(..state, ticker: None) |> note_failure("the ticker", down)
+      State(..state, ticker: None) |> note_failure(name: "the ticker", down:)
     False, False, False, False -> state
   }
 }
 
-fn note_failure(state: State, name: String, down: process.Down) -> State {
+fn note_failure(
+  state state: State,
+  name name: String,
+  down down: process.Down,
+) -> State {
   case state.phase, failure(down.reason) {
     InService, Ok(cause) | Draining, Ok(cause) -> {
       log_error(name <> " failed: " <> cause)
@@ -373,11 +375,11 @@ fn note_failure(state: State, name: String, down: process.Down) -> State {
 
 /// The supervisor of the board has ended. It gives the same reason when it gives up
 /// and when its own supervisor stops it. What tells them apart is whether a part had
-/// failed. All parts ended before it, so the news of each is here or comes now.
+/// failed. All parts ended before it.
 fn note_last_end(state: State, down: process.Down) -> State {
   let state =
     state
-    |> note_failure("the supervisor of the board", down)
+    |> note_failure(name: "the supervisor of the board", down:)
     |> await_end(state.board)
     |> await_end(state.gate)
     |> await_end(state.ticker)
@@ -391,6 +393,8 @@ fn note_last_end(state: State, down: process.Down) -> State {
   State(..state, phase: Stopped)
 }
 
+/// Takes the news that a part has ended. The part has, but the news may not have
+/// come yet.
 fn await_end(state: State, part: Option(Part(address))) -> State {
   case part {
     Some(part) ->

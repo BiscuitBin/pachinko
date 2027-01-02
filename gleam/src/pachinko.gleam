@@ -32,6 +32,7 @@ pub fn start_supervisor(
   port port: Int,
   on_start on_start: fn(Result(Int, ListenError)) -> Nil,
 ) -> StartResult(Supervisor) {
+  // nolint: assert_ok_pattern -- the defaults are valid
   let assert Ok(config.Serve(config)) = config.parse(["serve"])
   use effects <- result.try(
     effects.start(effects.system())
