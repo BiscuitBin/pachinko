@@ -102,7 +102,7 @@ pub fn warden_child(service: Service) -> ChildSpecification(Nil) {
 pub fn board_child(service: Service) -> ChildSpecification(Nil) {
   supervision.supervisor(fn() {
     use started <- result.map(start_board_supervisor(service))
-    warden.supervisor_started(service.warden, started.pid)
+    warden.supervisor_started(warden: service.warden, pid: started.pid)
     actor.Started(pid: started.pid, data: Nil)
   })
   |> supervision.restart(supervision.Temporary)
@@ -137,12 +137,12 @@ fn start_board(service: Service) -> StartResult(Nil) {
         effects: settings.effects,
         apply: settings.apply,
         last_lease_id: warden.last_lease_id(warden),
-        save_last_lease_id: warden.save_last_lease_id(warden, _),
-        on_defect: warden.defect_found(warden, _),
+        save_last_lease_id: warden.save_last_lease_id(warden:, last_lease_id: _),
+        on_defect: warden.defect_found(warden:, defect: _),
       ),
     ),
   )
-  warden.board_started(warden, started.pid, started.data)
+  warden.board_started(warden:, pid: started.pid, inbox: started.data)
   actor.Started(pid: started.pid, data: Nil)
 }
 
@@ -153,7 +153,7 @@ fn start_gate(service: Service) -> StartResult(Nil) {
     board: inbox,
     now_ms: settings.effects.now_ms,
   ))
-  warden.gate_started(warden, started.data)
+  warden.gate_started(warden:, address: started.data)
   actor.Started(pid: started.pid, data: Nil)
 }
 
@@ -165,7 +165,7 @@ fn start_ticker(service: Service) -> StartResult(Nil) {
     sweep_ms: settings.sweep_ms,
     effects: settings.effects,
   ))
-  warden.ticker_started(warden, started.pid)
+  warden.ticker_started(warden:, pid: started.pid)
   started
 }
 
@@ -233,7 +233,7 @@ pub fn run(
   command command: Command,
   deadline_ms deadline_ms: Int,
 ) -> Reply {
-  ask(handle, board_process.Apply(command), deadline_ms)
+  ask(handle:, work: board_process.Apply(command), deadline_ms:)
 }
 
 /// Reads the lease that a consumer holds. It waits in the same line as a command,
@@ -243,10 +243,14 @@ pub fn read_lease(
   consumer consumer: String,
   deadline_ms deadline_ms: Int,
 ) -> Reply {
-  ask(handle, board_process.ReadLease(consumer), deadline_ms)
+  ask(handle:, work: board_process.ReadLease(consumer), deadline_ms:)
 }
 
-fn ask(handle: Handle, work: Work, deadline_ms: Int) -> Reply {
+fn ask(
+  handle handle: Handle,
+  work work: Work,
+  deadline_ms deadline_ms: Int,
+) -> Reply {
   let Handle(service:, gate:) = handle
   let effects = service.settings.effects
   case gate.ask(gate:, work:, deadline_ms:, effects:) {

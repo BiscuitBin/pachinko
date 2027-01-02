@@ -99,7 +99,7 @@ pub fn start(setup: Setup) -> StartResult(Inbox) {
       }
     }
   })
-  |> actor.on_message(fn(state, message) { handle(state, message, parent:) })
+  |> actor.on_message(fn(state, message) { handle(state:, message:, parent:) })
   |> actor.start
 }
 
@@ -112,8 +112,8 @@ fn select_all(inbox: Inbox) -> process.Selector(Message) {
 }
 
 fn handle(
-  state: State,
-  message: Message,
+  state state: State,
+  message message: Message,
   parent parent: Pid,
 ) -> Next(State, Message) {
   case message {
