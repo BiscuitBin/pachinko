@@ -1,0 +1,299 @@
+---
+id: T105
+title: "Scaffold libpachinko-py, write its Pocket specification, and extend checks for two Python packages"
+status: todo
+depends_on: [T104]
+parallel_with: []
+branch: ticket/t105-libpachinko-py-scaffold-and-spec
+estimated_size: M
+---
+
+# T105: Scaffold `libpachinko-py`, write its `Pocket` specification, and extend checks for two Python packages
+
+## Context
+
+On 2027-01-01 the maintainer ruled on the crate layout and pocket contract: a standalone
+`pocket` crate holds one pocket; `libpachinko` is the board crate holding leases and a
+private index-only pocket queue; one Python package (`libpachinko-py`) exposes `Pocket`
+first and `Board` in later slices while `record-queue-py` stays standalone (decision 0041);
+a publish that creates or revives a pocket is one call offering `next_number` and answering
+how many numbers it used; and a call that does not fit a pocket's state is refused without
+changing state. `T104` landed the `pocket` stub crate, the joint specification cutover
+(`crates/pocket/specs/pocket.allium`, `docs/specs/pocket-queue.allium`,
+`docs/specs/pachinko.allium`, and `crates/record-queue/specs/record-queue.allium`), and the
+crate-layout decision.
+
+Today the repository's Python build, lint, format, type-check, test, specification, and
+manifest gates assume one PyO3 package (`crates/record-queue-py`). The table below lists
+every hardcoded recipe, hook, script, and test at commit `50fb6b3` that must widen to
+support two Python packages. Follow `.scratch/tickets/CONVENTIONS.md`.
+
+## Goal
+
+Create the `crates/libpachinko-py` stub crate (Python package `libpachinko`) exporting
+`version()`, write its first Allium 3 specification
+(`crates/libpachinko-py/specs/libpachinko-py.allium`) defining the full Python `Pocket`
+contract and canonical session, and update every workspace check and script unit test so two
+PyO3 packages build, lint, type-check, test, and pass `just check` offline with a clean
+worktree.
+
+After this ticket merges, a Python caller can run this smoke check (turn it into
+`crates/libpachinko-py/tests/test_smoke.py`):
+
+```python
+import importlib.metadata
+import libpachinko
+
+assert libpachinko.version() == importlib.metadata.version("libpachinko")
+assert "version" in libpachinko.__all__
+```
+
+### Canonical `Pocket` session (runs once `T106` is done)
+
+`crates/libpachinko-py/specs/libpachinko-py.allium` governs this session, and `T106` turns
+it into a `pytest` test:
+
+```python
+import pytest
+import libpachinko as lp
+
+n = 0
+created = lp.Pocket.create("tenant/a", next_number=n, record_key="k1", rank=1, payload="v1")
+p = created.pocket
+assert created.used == 2
+n += created.used
+assert (p.key, p.position, p.parked, p.is_queued, p.is_held, p.is_idle) == (
+    "tenant/a", 0, False, True, False, False
+)
+assert len(p) == 1 and "k1" in p and p.remembered_key_count == 0
+
+batch = p.pull(1)
+assert p.is_held and batch == [lp.HeldView("k1", 1, "v1", lp.Mark.UNSETTLED)]
+deferred = p.publish("k1", rank=2, next_number=n, payload="v2")
+assert deferred == lp.PocketPublished(lp.Outcome.SUPERSEDED, None, False, 1)
+n += deferred.used  # n is now 3
+p.nack("k1", note="bad")
+moved = p.end_hold(lp.Place.MOVE, position=n)
+assert moved == lp.HoldEnded(
+    lp.PocketFate.QUEUED, (lp.Shed("k1", 1, "v1", lp.ShedReason.NACKED, "bad"),)
+)
+assert p.is_queued and p.position == 3
+n += 1  # n is now 4
+
+p.pull(1)
+p.ack("k1")
+idled = p.end_hold(lp.Place.MOVE, position=n)  # 4 is unused because no record stays
+assert idled == lp.HoldEnded(lp.PocketFate.IDLE, ())
+assert p.is_idle and p.position is None and p.remembered_key_count == 1
+
+stale = p.publish("k1", rank=1, next_number=n, payload="old")  # reuses 4; spends 0
+assert stale == lp.PocketPublished(
+    lp.Outcome.STALE, lp.Shed("k1", 1, "old", lp.ShedReason.STALE, None), False, 0
+)
+assert p.is_idle and p.position is None
+with pytest.raises(lp.EqualRank):
+    p.publish("k1", rank=2, next_number=n, payload="dup")
+assert p.is_idle and p.position is None and len(p) == 0
+
+revived = p.publish("k1", rank=3, next_number=n, payload="v3")  # record 4, pocket 5
+assert revived == lp.PocketPublished(lp.Outcome.NEW_KEY, None, True, 2)
+n += revived.used  # n is now 6
+assert p.is_queued and p.position == 5
+
+p.pull(1)
+parked = p.end_hold(lp.Place.PARK)
+assert parked == lp.HoldEnded(lp.PocketFate.PARKED, ())
+assert p.parked and p.position is None and "k1" in p
+with pytest.raises(lp.PocketNotClaimable):
+    p.pull(1)
+assert p.parked and p.position is None
+
+sup_rev = p.publish("k1", rank=4, next_number=n, payload="v4")  # waiting record keeps 4, pocket 6
+assert sup_rev == lp.PocketPublished(
+    lp.Outcome.SUPERSEDED, lp.Shed("k1", 3, "v3", lp.ShedReason.SUPERSEDED, None), True, 1
+)
+n += sup_rev.used  # n is now 7
+assert p.is_queued and p.position == 6
+```
+
+## Non-goals
+
+- This ticket does not implement `Pocket` in Rust or bind `Pocket` in `libpachinko-py`
+  (`T106`).
+- This ticket does not specify or bind `Board`, `Leases`, fake clocks, or ticks in
+  `libpachinko-py`; later board slices add them.
+- This ticket does not change `crates/record-queue` or `crates/record-queue-py` behaviour,
+  and it adds no new third-party Rust or Python dependency.
+- This ticket does not answer the open questions on seeing a parked pocket (question 5) or
+  deleting a pocket; both stay open.
+
+## Design decisions and constraints
+
+### Stub crate and dependency hygiene (`crates/libpachinko-py`)
+
+```text
+crates/libpachinko-py/
+├── Cargo.toml                  # cdylib + rlib; mirrors [workspace.lints] with unsafe_code = "deny"
+├── pyproject.toml              # maturin build backend, module-name = "libpachinko._native", ruff, pytest
+├── specs/libpachinko-py.allium # Pocket Python interface spec (imports pocket.allium & record-queue.allium)
+├── src/lib.rs                  # thin _native exposing version() -> libpachinko::version(), plus unit tests
+├── python/libpachinko/
+│   ├── __init__.py             # exports version and __all__
+│   ├── _native.pyi             # PEP 484 stub for _native
+│   └── py.typed                # PEP 561 marker
+└── tests/
+    ├── conftest.py             # Hypothesis "gate" profile (database=None, derandomize=True)
+    └── test_smoke.py           # smoke test for version() and __all__
+```
+
+- Copy the manifest pattern of `crates/record-queue-py/Cargo.toml` and
+  `crates/record-queue-py/pyproject.toml` at `50fb6b3`: `crate-type = ["cdylib", "rlib"]`,
+  `pyo3 = { workspace = true }` under `[dependencies]`,
+  `pyo3 = { workspace = true, features = ["auto-initialize"] }` under `[dev-dependencies]`,
+  `features = ["pyo3/extension-module"]` only in `crates/libpachinko-py/pyproject.toml`, and
+  mirrored `[lints.*]` with `unsafe_code = "deny"`.
+- **Avoid unused dependencies (`cargo shear`):** `just deps-unused` runs
+  `cargo shear --locked --offline` (`50fb6b3:Justfile:490–491`,
+  `50fb6b3:.pre-commit-config.yaml:37–42`). Declare
+  `libpachinko = { path = "../libpachinko", version = "0.1.0" }` and have `version()` return
+  `libpachinko::version()`. Do **not** add `pocket` to `crates/libpachinko-py/Cargo.toml`
+  yet; `T106` adds `pocket` when `Pocket` is bound.
+- Add Rust unit tests (`Python::attach`) in `crates/libpachinko-py/src/lib.rs` covering
+  `version()` and native module registration to hold the workspace 90% line coverage floor
+  (`50fb6b3:Justfile:19, 430–436`).
+- **Network steps need maintainer leave:** Adding a workspace member changes `Cargo.lock`,
+  so `just lock` (and `just sync` on a cold cache) must run. Both recipes sit in
+  `[group('network')]` (`50fb6b3:Justfile:91–103`) and require maintainer permission first.
+
+### Python `Pocket` contract (`crates/libpachinko-py/specs/libpachinko-py.allium`)
+
+Follow `crates/record-queue-py/specs/record-queue-py.allium` (`50fb6b3`) in header sections
+and style, importing `crates/pocket/specs/pocket.allium` (as `pocket`) and
+`crates/record-queue/specs/record-queue.allium` (as `core`). Scope this specification to
+`Pocket` only (excluding `Board`, `on_shed`, `with` blocks, leases, clocks, seeing a parked
+pocket, and deleting a pocket).
+
+- **Public exports (once `T106` lands):** `version`, `Pocket[T]`, enums `Place` (`KEEP`,
+  `MOVE`, `PARK`), `PocketFate` (`QUEUED`, `IDLE`, `PARKED`), `Outcome` (`NEW_KEY`,
+  `SUPERSEDED`, `STALE`), `ShedReason` (`SUPERSEDED`, `STALE`, `NACKED`), `Mark`
+  (`UNSETTLED`, `ACKED`, `NACKED`), `RankMemory` (`EVERY_KEY`), frozen dataclasses
+  `Shed[T](key, rank, payload, reason, note)`, `HeldView[T](key, rank, payload, mark)`,
+  `PocketCreated[T](pocket, used)`, `PocketPublished[T](outcome, shed, revived, used)`, and
+  `HoldEnded[T](fate, shed)`, plus exceptions `LibpachinkoError(Exception)`,
+  `Refusal(LibpachinkoError)`, `RankOutOfRange(Refusal)`, `NumberOutOfRange(Refusal)`,
+  `EqualRank(Refusal)`, `RecordNotHeld(Refusal)`, `MarkConflict(Refusal)`,
+  `PocketNotClaimable(Refusal)`, and `NotHeld(Refusal)`.
+- **Integer rules (matching `record-queue-py` at
+  `50fb6b3:crates/record-queue-py/src/queue.rs:210–228`):** Every integer input (`rank`,
+  `next_number`, `position`, `limit`) accepts `int`, `bool`, and `int` subclasses via
+  `PyInt` without running subclass code, and rejects `__index__`-only objects with
+  `TypeError`. `pull(limit)` accepts any integer size (`< 1` opens no hold; `> 2**63 - 1`
+  pulls all queued records). `rank` outside `[-2**63, 2**63 - 1]` raises `RankOutOfRange`.
+  `next_number` or a move `position` outside `[-2**63, 2**63 - 1]` raises
+  `NumberOutOfRange`.
+- **Overflow guard (proposed by the team):** If a call could need `next_number + 1`
+  (`Pocket.create`, or `publish` while `idle` or `parked`) and `next_number == 2**63 - 1`,
+  one rule refuses it with `NumberOutOfRange` before changing anything. Mark this rule as
+  proposed by the team in `libpachinko-py.allium`.
+
+| Call or property | Signature and result | Check order (first failure wins; nothing changes) |
+| --- | --- | --- |
+| `Pocket.create` | `(key: str, *, next_number: int, record_key: str, rank: int, payload: T, rank_memory: RankMemory \| None = None) -> PocketCreated[T]` (`used == 2`) | `TypeError` on argument types -> `UnicodeEncodeError` on `key` then `record_key` -> `RankOutOfRange` -> `NumberOutOfRange` (including `next_number == 2**63 - 1`) |
+| `pocket.publish` | `(record_key: str, *, rank: int, next_number: int, payload: T) -> PocketPublished[T]` (`used` in `{0, 1, 2}`) | `TypeError` -> `UnicodeEncodeError` on `record_key` -> `RankOutOfRange` -> `NumberOutOfRange` (including `position is None` and `next_number == 2**63 - 1`) -> `EqualRank` |
+| `pocket.pull` | `(limit: int) -> list[HeldView[T]]` | `TypeError` on non-`PyInt` `limit` -> `PocketNotClaimable` when `idle` or `parked` |
+| `pocket.ack` | `(record_key: str) -> None` | `TypeError` on non-`str` -> `NotHeld` -> lone-surrogate `record_key` gives `RecordNotHeld` -> `RecordNotHeld` / `MarkConflict` |
+| `pocket.nack` | `(record_key: str, *, note: object = None) -> None` | Same check order as `pocket.ack` |
+| `pocket.end_hold` | `(place: Place, *, position: int \| None = None) -> HoldEnded[T]` | `TypeError` if `place` is not `Place`, if `Place.MOVE` lacks a `PyInt` `position`, or if `Place.KEEP`/`Place.PARK` receives a `position` other than `None` (an explicit `None` is the same as leaving it out) -> `NumberOutOfRange` on `Place.MOVE` `position` -> `NotHeld` |
+| Read-only views | `key`, `position`, `parked`, `is_queued`, `is_held`, `is_idle`, `remembered_key_count`, `held_records -> tuple[HeldView[T], ...]`, `len(p)`, `k in p` | `k in p` returns `False` for non-`str` and lone surrogates |
+
+### Multi-package checks and gate updates
+
+| Gate or file (lines at `50fb6b3`, before `T104`) | Change required for two Python packages |
+| --- | --- |
+| `Justfile:597–603` (`py-build`) | Build both `crates/record-queue-py/Cargo.toml` and `crates/libpachinko-py/Cargo.toml` into `target/wheels`, assert `len(wheels) == 2`, and extract every wheel into `target/py-site` |
+| `Justfile:612–614` (`py-lint`) and `284` (`format`) | Run `ruff check` and `ruff format` separately on `crates/record-queue-py` and `crates/libpachinko-py`, each with its own `pyproject.toml` |
+| `Justfile:618–619` (`py-typecheck`) | Run `ty check` separately for each package with its own `--extra-search-path` |
+| `Justfile:623–624` (`py-test`) | Never use `--import-mode=importlib` (it breaks six files in `crates/record-queue-py/tests/` that use `from helpers import ...`). Run each package in default mode with its own `-c pyproject.toml`. With filter-only args, exit `5` from one package means zero matches there; exit `5` only if both packages report `5`, and fail immediately on any other non-zero exit. With a path argument, run only that path with its owning package's `-c` |
+| `Justfile:201–223` (`test-doc-default`) | Add `libpachinko-py` to the `libpachinko` feature-graph loop (proving `libpachinko-py` never enables `libpachinko/testing`) |
+| `Justfile:395–398` (`metrics`) | Add `rustqual crates/libpachinko-py --config rustqual.toml --fail-on-warnings --format github` |
+| `Justfile:516–546` (`check-specs`, `_resolve-spec`) and `scripts/check_specs.py:385–391` | Add spec group `(crates/record-queue/specs, crates/pocket/specs, crates/libpachinko-py/specs)` to both files, and add `crates/libpachinko-py/specs/$1.allium` to `_resolve-spec` |
+| `.pre-commit-config.yaml:138–150` | Widen `py-lint` and `py-typecheck` file filters to cover both `crates/record-queue-py` and `crates/libpachinko-py` |
+| `.pre-commit-fix.yaml:39–51` | Define separate `ruff-fix` and `ruff-format` hooks for `crates/record-queue-py` and `crates/libpachinko-py`, each using its own `--config` and `files:` filter |
+| `scripts/check_manifests.py:60–71` | Add `"libpachinko-py": {("rust", "unsafe_code"): "deny"}` to `ALLOWED_LINT_OVERRIDES`; forbid `libpachinko`, `pachinko`, `pocket`, `record-queue`, and `record-queue-py` from depending on `libpachinko-py`, and forbid `libpachinko-py` from depending on `pachinko` or `record-queue-py` |
+| `tests/scripts/test_check_manifests.py` and `tests/scripts/test_check_specs.py` | Add unit tests for the new `FORBIDDEN_DEPS` edges, `libpachinko-py` lint-mirror drift, and the new three-folder `libpachinko-py` spec group (looping over all three directories) |
+
+- Leave `Justfile:461` (`site`) and `scripts/check_public_api.py:20` (`WORK_CRATES`)
+  unchanged: PyO3 binding crates are excluded from both. CI
+  (`50fb6b3:.github/workflows/ci.yml:53–68, 153–156`) calls the `just` recipes directly and
+  needs no workflow edit.
+
+## Working from the specifications
+
+Use `allium` to read `crates/pocket/specs/pocket.allium`,
+`crates/record-queue/specs/record-queue.allium`, and
+`crates/record-queue-py/specs/record-queue-py.allium`, and use `tend` to write
+`crates/libpachinko-py/specs/libpachinko-py.allium`. Verify `just plan-spec libpachinko-py`
+and `just model-spec libpachinko-py` resolve cleanly.
+
+## Files touched
+
+| File | Change |
+| --- | --- |
+| `crates/libpachinko-py/Cargo.toml`, `crates/libpachinko-py/pyproject.toml` (new) | PyO3 crate and maturin/ruff/pytest config |
+| `crates/libpachinko-py/specs/libpachinko-py.allium` (new) | First Allium 3 specification (Python `Pocket` contract) |
+| `crates/libpachinko-py/src/lib.rs` (new) | Stub `_native` module with `version()` and Rust unit tests |
+| `crates/libpachinko-py/python/libpachinko/__init__.py`, `_native.pyi`, `py.typed` (new) | Python package stub, type stubs, and marker |
+| `crates/libpachinko-py/tests/conftest.py`, `test_smoke.py` (new) | Hypothesis profile and smoke tests |
+| `Cargo.lock` | Regenerated via `just lock` (with maintainer leave) |
+| `Justfile`, `.pre-commit-config.yaml`, `.pre-commit-fix.yaml` | Two-package Python build, lint, format, type-check, test, metrics, doc-default, and spec checks |
+| `scripts/check_manifests.py`, `scripts/check_specs.py` | Lint override, dependency rules, and spec group for `libpachinko-py` |
+| `tests/scripts/test_check_manifests.py`, `tests/scripts/test_check_specs.py` | Unit tests covering the new manifest and spec rules |
+| `pyproject.toml` | Update the line-38 comment naming only `crates/record-queue-py` |
+| `AGENTS.md`, `docs/project/repository-map.md`, `docs/explanation/architecture.md`, `docs/how-to/work-with-the-specs.md`, `docs/reference/quality-gates.md`, `CHANGELOG.md` | Register `libpachinko-py` and `crates/libpachinko-py/specs/` only where existing statements become untrue; keep `AGENTS.md` under 300 words |
+
+## Steps
+
+1. Pick up per `.scratch/tickets/CONVENTIONS.md` §11 (`just initialize`, baseline
+   `just check`).
+2. Create `crates/libpachinko-py/` (manifests, stub `_native`, Python package, and smoke
+   tests) and update `scripts/check_manifests.py`, `scripts/check_specs.py`, their unit
+   tests, `Justfile`, `.pre-commit-config.yaml`, and `.pre-commit-fix.yaml`.
+3. Ask the maintainer for leave, then run `just lock` (and `just sync` if the Cargo cache is
+   cold).
+4. Write `crates/libpachinko-py/specs/libpachinko-py.allium` using `tend` matching the
+   contract table and canonical session above, and verify `just check-specs` and
+   `just plan-spec libpachinko-py`.
+5. Prove all four `just py-test` modes: no args (both suites pass), a `-k` filter matching
+   only `libpachinko-py` (exits `0` with only that suite's matches), a `-k` filter matching
+   neither suite (exits `5`), and a single file path
+   `crates/libpachinko-py/tests/test_smoke.py` (runs only that file).
+6. Update the listed handbook pages, `AGENTS.md` (under 300 words), and `CHANGELOG.md`, run
+   `just check`, and run the §14 review checkpoint before asking to push.
+
+## Acceptance criteria
+
+- `crates/libpachinko-py/specs/libpachinko-py.allium` defines every export, signature,
+  result field, exception, and check order in the contract table above, passes
+  `just check-specs`, and resolves via `just plan-spec libpachinko-py`.
+- `just py-build` unpacks both wheels into `target/py-site`; `just py-lint`,
+  `just py-typecheck`, `just format`, and `.pre-commit-fix.yaml` check and format each
+  package with its own config.
+- `just py-test` runs each package in default mode and passes all four checks in step 5 (no
+  args, second-package-only filter, zero-match filter returning exit `5`, and single file
+  path running only that file).
+- `just check-agents` and `just check` pass with a clean worktree, and listed docs and
+  `CHANGELOG.md` reflect `libpachinko-py` accurately.
+
+## Review
+
+One checkpoint after `just check` is green and before asking to push: Sol takes
+`conformance` and Neon takes `breakage`, with outputs under `ai_tmp/review/T105-1/`. Follow
+the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
+
+## Verification
+
+`just check-specs`, `just check-agents`, `just test`, `just test-doc-default`,
+`just py-lint && just py-typecheck && just py-test`,
+`just py-test -k test_libpachinko_only_filter`, `just py-test -k matches_no_test_anywhere`
+(expect exit `5`), `just py-test crates/libpachinko-py/tests/test_smoke.py`, then
+`just check`.
