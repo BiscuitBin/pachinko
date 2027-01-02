@@ -111,11 +111,8 @@ pub fn board_child(service: Service) -> ChildSpecification(Nil) {
 fn start_board_supervisor(
   service: Service,
 ) -> StartResult(supervisor.Supervisor) {
-  // `Transient`, because the board ends normally when it is asked to, which OTP
-  // would report as an error of a permanent child.
   let board =
     supervision.worker(fn() { start_board(service) })
-    |> supervision.restart(supervision.Transient)
     |> supervision.timeout(ms: service.settings.stop_within_ms)
   supervisor.new(supervisor.RestForOne)
   |> supervisor.restart_tolerance(
@@ -138,7 +135,7 @@ fn start_board(service: Service) -> StartResult(Nil) {
         apply: settings.apply,
         last_lease_id: warden.last_lease_id(warden),
         save_last_lease_id: warden.save_last_lease_id(warden:, last_lease_id: _),
-        on_defect: warden.defect_found(warden:, defect: _),
+        on_no_lease_id: warden.no_lease_id(warden:, cause: _),
       ),
     ),
   )
@@ -189,8 +186,9 @@ pub opaque type Handle {
 }
 
 pub type Reply {
-  /// What the board says. `board.Refused` is a refusal. At `board.Failed` the
-  /// service stops, and the client gets no reply (ruling O32).
+  /// What the board says. `board.Refused` is a refusal. `board.Failed` comes only
+  /// for a pull that got no lease id. Then the service stops, and the client gets no
+  /// reply (ruling O32). At another defect the board fails.
   Answered(answer: board.Answer)
   LeaseRead(lease: Option(LeaseView))
   /// The deadline passed while the request waited. It was not applied.
@@ -200,8 +198,8 @@ pub type Reply {
   TimedOutPerhapsApplied
   /// The request was not applied.
   NotReady(reason: NotReady)
-  /// The board failed with the request in its hands. Nobody knows whether it was
-  /// applied, and the queue starts empty.
+  /// The board had the request, and then the board or the gate failed, or `stop`
+  /// ended them. Nobody knows whether the request was applied.
   BoardFailed
 }
 

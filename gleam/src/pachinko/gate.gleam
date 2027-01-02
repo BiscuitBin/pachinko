@@ -185,7 +185,10 @@ pub fn start(
     |> actor.returning(Address(pid: process.self(), messages:))
     |> Ok
   })
-  |> actor.on_message(handle)
+  |> actor.on_message(fn(state, message) {
+    use <- contain
+    handle(state, message)
+  })
   |> actor.start
 }
 
@@ -196,6 +199,10 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
     Done(answer:) -> state |> finish(answer) |> send_next
   })
 }
+
+/// Keeps what a request holds out of the reason that the process ends with.
+@external(erlang, "pachinko_owner_ffi", "contain")
+fn contain(run: fn() -> a) -> a
 
 fn enter(state: State, request: Request) -> State {
   let Line(front:, back:) = state.line

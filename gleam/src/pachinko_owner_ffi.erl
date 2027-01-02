@@ -2,7 +2,7 @@
 -module(pachinko_owner_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([random_bytes/1, stop_supervisor/1, failure/1, log_error/1]).
+-export([random_bytes/1, contain/1, fail/1, failure/1, stop_supervisor/1, log_error/1]).
 
 random_bytes(Count) ->
     try
@@ -10,6 +10,46 @@ random_bytes(Count) ->
     catch
         error:_ -> {error, nil}
     end.
+
+%% Runs the function. If it fails, the process ends with a text that names the
+%% failure and holds no value: a value can hold a payload, and OTP logs the reason
+%% (ruling O40).
+contain(Run) ->
+    try
+        Run()
+    catch
+        exit:shutdown -> exit(shutdown);
+        exit:{shutdown, {failed, Cause}} -> fail(Cause);
+        _:Reason:Stack -> fail(describe(Reason, Stack))
+    end.
+
+%% OTP logs the inbox of a process that fails, unless the reason is a `shutdown`. A
+%% supervisor restarts a permanent child for any reason.
+fail(Cause) -> exit({shutdown, {failed, Cause}}).
+
+describe(#{gleam_error := Kind, module := Module, line := Line}, _Stack) ->
+    text("~s in ~ts, line ~b", [Kind, Module, Line]);
+describe(Reason, [{Module, Function, Arity, _} | _]) when is_integer(Arity) ->
+    text("~ts in ~ts:~ts/~b", [name(Reason), Module, Function, Arity]);
+describe(Reason, [{Module, Function, Arguments, _} | _]) ->
+    text("~ts in ~ts:~ts/~b", [name(Reason), Module, Function, length(Arguments)]);
+describe(Reason, _Stack) ->
+    name(Reason).
+
+name(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
+name(Reason) when is_tuple(Reason), is_atom(element(1, Reason)) -> atom_to_binary(element(1, Reason));
+name(_) -> <<"an error">>.
+
+text(Format, Arguments) -> unicode:characters_to_binary(io_lib:format(Format, Arguments)).
+
+%% Names why a process failed, if it did: a supervisor ends its children with
+%% `shutdown`. Takes the ExitReason of gleam/erlang/process.
+failure(normal) -> {error, nil};
+failure(killed) -> {ok, <<"killed">>};
+failure({abnormal, shutdown}) -> {error, nil};
+failure({abnormal, {shutdown, {failed, Cause}}}) -> {ok, Cause};
+failure({abnormal, {Reason, [_ | _] = Stack}}) -> {ok, describe(Reason, Stack)};
+failure({abnormal, Reason}) -> {ok, name(Reason)}.
 
 %% Returns when the supervisor and its children have ended, which they may have
 %% done already.
@@ -20,18 +60,6 @@ stop_supervisor(Pid) ->
         exit:_ -> ok
     end,
     nil.
-
-%% Names why a process failed, if it did: a supervisor ends its children with
-%% `shutdown`. The values inside a reason are left out, because they can hold a
-%% payload (ruling O40).
-failure(normal) -> {error, nil};
-failure(shutdown) -> {error, nil};
-failure({abnormal, Reason}) -> failure(Reason);
-failure({#{gleam_error := Kind, module := Module, line := Line}, _Stack}) ->
-    {ok, iolist_to_binary(io_lib:format("~s in ~ts, line ~b", [Kind, Module, Line]))};
-failure(Reason) when is_atom(Reason) -> {ok, atom_to_binary(Reason)};
-failure(Reason) when is_tuple(Reason), tuple_size(Reason) > 0 -> failure(element(1, Reason));
-failure(_) -> {ok, <<"an error">>}.
 
 log_error(Message) ->
     logger:error("~ts", [Message]),
