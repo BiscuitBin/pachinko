@@ -11,9 +11,10 @@ requires: []
 ## Status
 
 Accepted on the branch `feature/gleam-service`, which does not go into `main`. The
-maintainer asked for the Gleam service on 2027-01-02. The Oracle decided what is marked
-with a ruling below ([rulings](../../.scratch/gleam-service/ORACLE.md)), and the maintainer
-can overturn it.
+number `0044` belongs to that branch: `main` may give it to another record, and this one
+then takes a new number here. The maintainer asked for the Gleam service on 2027-01-02. The
+Oracle decided what is marked with a ruling below
+([rulings](../../.scratch/gleam-service/ORACLE.md)), and the maintainer can overturn it.
 
 ## Context
 
