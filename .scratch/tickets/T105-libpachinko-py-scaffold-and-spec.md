@@ -300,13 +300,15 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `f997957`, unless a line names another commit. The commit after it
+Quoted outputs are from commit `9ef514b`, unless a line names another commit. The commit after it
 changes only this ticket.
 
 - **Baseline:** `just check` at `84a8bba`, before any edit: "All checks passed and the worktree is
   unchanged."; "242 passed" in the Python tests.
 - **Commits:** `978a3b2` (crate, manifest rules, Python gates), `0cd413d` (specification and its
-  gates), `0f1f4ae` (handbook), `f997957` (two argument types named in the specification).
+  gates), `0f1f4ae` (handbook), `f997957` and `2134354` (argument types and the constructor in the
+  specification), and two after review, `62bd4f6` and `9ef514b`. `2aa01cd` merges `main`, which had
+  added the file of `T107` and nothing else.
 
 ### Allowed by the maintainer on 2027-01-01, by question dialog
 
@@ -323,9 +325,10 @@ changes only this ticket.
   rule of its own for it.
 - **Specification gate.** Its wiring landed with the specification, not in step 2. `just check-specs`
   fails on a folder that does not exist.
-- **`py-test` with no arguments** fails if either package selects no test. Accepting exit `5` there, as
-  the table reads, would pass an emptied suite. Paths of both packages in one call, and a path that does
-  not start with `crates/record-queue-py/` or `crates/libpachinko-py/`, exit `2` with a message.
+- **`py-test` without a filter** fails if either package selects no test. Only `-k`, `-m` and
+  `--deselect` make it accept exit `5` from one package, or an emptied suite would pass. Paths of both
+  packages in one call, and a path that does not start with `crates/record-queue-py` or
+  `crates/libpachinko-py`, exit `2` with a message.
 - **The filter in "Verification".** No test is called `test_libpachinko_only_filter`, so that filter
   exits `5`. `test_version_is_exported` is the test that only `libpachinko-py` has.
 - `len(p)` and `k in p` read the records of the pocket's record queue. The surface in `pocket.allium`
@@ -334,8 +337,9 @@ changes only this ticket.
 ### Choices of the team, not the maintainer's
 
 - **No wrapper entity.** A Python `Pocket` adds no state, so the rules act on the `Pocket` of
-  `pocket.allium`. `OneObjectPerPocket` says that there is one Python object for each pocket, and that
-  copying or pickling it raises `TypeError`, as in `record-queue-py`.
+  `pocket.allium`. `OneObjectPerPocket` says that there is one Python object for each pocket.
+  Copying or pickling it raises `TypeError`, as in `record-queue-py`, and so does calling `Pocket(...)`:
+  only `Pocket.create` makes one.
 - **`LostAnswer`.** If an exception such as `RecursionError` interrupts a call, the answer is lost. The
   specification says what the caller can still read, and how to keep the numbers rising. It asks for no
   machinery.
@@ -344,9 +348,9 @@ changes only this ticket.
 
 `just check` gives it no arguments, so they do not touch the gate.
 
-- Any argument, and not only a filter, makes it accept that one package selects no test.
-- A package path after an option, as in `--deselect crates/...`, counts as a path to run. Write
-  `--deselect=crates/...`.
+- Under a filter, a package with no tests at all looks the same as one without a match.
+- After any other option, a separate value with a slash is taken for a path, as in
+  `--junitxml target/r.xml`, and exits `2`. Write `--junitxml=target/r.xml`.
 
 ### Verification
 
@@ -366,25 +370,30 @@ changes only this ticket.
 | `-k matches_no_test_anywhere` | 5 | 242 deselected | 1 deselected |
 | `crates/libpachinko-py/tests/test_smoke.py` | 0 | not run | 1 passed |
 | `./crates/libpachinko-py/tests/test_smoke.py::test_version_is_exported -k exported` | 0 | not run | 1 passed |
+| `crates/libpachinko-py` | 0 | not run | 1 passed |
+| `-v` | 0 | 242 passed | 1 passed |
 
 **Each widened gate was seen to fail,** in a scratch copy, where the recipe that checks the tools' path
-was emptied. The copy was of `f997957`:
+was emptied. The copy was of `9ef514b`:
 
 | Fault | Gate | Seen in |
 | --- | --- | --- |
 | Unused import, bad format | `py-lint` | each package |
 | Wrong type | `py-typecheck` | each package |
-| Failing test; no tests at all | `py-test` (exit 1; exit 5) | each package |
+| Failing test | `py-test` (exit 1) | each package |
+| No tests at all, with no arguments, `-v`, or `-q -x` | `py-test` (exit 5) | each package |
 | Only one wheel built | `py-build` | "AssertionError" |
 | Deeply nested function | `metrics` | each package |
 | Broken enum, stale waiver | `check-specs`, `scripts/check_specs.py` | each package |
 | `libpachinko/testing` turned on | `test-doc-default` | `libpachinko-py` |
 | Unused dependency | `deps-unused` | `libpachinko-py` |
+| The new group, or `crates/pocket/specs/` in it, missing from `SPEC_GROUPS` | `tests/scripts/test_check_specs.py` | "FAIL: test_spec_groups_match_the_gate_calls" |
 | Forbidden dependency, drifted lint | `tests/scripts/test_check_manifests.py` | both, as unit tests |
 
 `just format` repaired a badly formatted file in each package. Each of the four `ruff` hooks in
-`.pre-commit-fix.yaml` repaired its own package and left the other alone. The `py-lint` and `py-typecheck` hooks run for a Python
-file of either package, and skip a Rust file.
+`.pre-commit-fix.yaml` repaired its own package and left the other alone. At `f997957`, the `py-lint` and `py-typecheck` hooks
+ran for a Python file of either package, and skipped a Rust file. Their configuration has not changed
+since.
 
 **What the checker does not see** was compared by a scratch script with `pocket.allium` and
 `record-queue.allium`: 5 calls and 1 provided trigger (name, argument names and order), 7 enum values,
