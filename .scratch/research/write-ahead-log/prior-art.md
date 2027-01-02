@@ -305,6 +305,8 @@ Base URL: `https://github.com/apache/iggy/blob/9dd8a454f0aea89c19c649f32d164528f
 
 Nothing below has been applied to `T112`–`T116`; each row awaits maintainer approval.
 
+**Answered since, on 2027-01-02:** the maintainer said "All four (Recommended)" to the changes, and "Full time again (Recommended)" to the question about leases at the end of this part. The text here stays as it was written; what followed is in `T111`, `T112` and `T116`.
+
 | # | Ticket and place | Exact words to insert | Supporting claims | Cost and what speaks against it |
 | --- | --- | --- | --- | --- |
 | 1 | `T112` trial 2 & Acceptance criteria; `T113` trial 3 & Acceptance criteria; `T114` trial 2 | **`T112` trial 2:** "Prove the test fails on four planted faults: (a) an answer sent before its save, (b) a refusal (`EqualRank` or `LeaseNotActive`) that skips waiting via an early error return, (c) a `get_lease` read that skips waiting, and (d) an empty answer (`NoPocketAvailable`) that skips waiting." (Update `T112` acceptance criteria to "all four planted leak faults".) **`T113` trial 3 & acceptance criteria:** "Run all planted faults of `T112` through the shared crash test (plus the unsynced-drop power cut)." **`T114` trial 2:** "Prove the crash/leak harness fails if an answer (write, refusal via an early error return, `get_lease` read, or `NoPocketAvailable`) leaves to a caller before its plan is saved." | `T2` (empty scan claims return without waiting), `K2` (thrown heartbeat refusals skip high watermark) | Small (~15–20 lines and 1 crash-harness run shared across A, B, C). Against: `T112` already logs `NoPocketAvailable`, so fault (d) mainly guards against bypassing a shared reply path. |

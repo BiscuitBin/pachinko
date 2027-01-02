@@ -26,6 +26,16 @@ alone does not rule a form out. Kill/restart proves leases, rising lease IDs, an
 ranks (including left keys) survive, plus restart time for small and large boards. Throwaway
 code stays unmerged; the maintainer decides after `T116`.
 
+### Added on 2027-01-02
+
+A reading of the whole plan found steps that no ticket covered. The maintainer allowed adding them
+to `T113` to `T116`. How each one is done is proposed by the team.
+
+- Trial 4 below. Its rows are built in `T114`, in the shared crash tests, and run here for form A.
+- Trial 2 says more exactly what to record when a saved request panics in replay.
+- From `T111`'s report: trials 2 and 3 and the acceptance criteria.
+  The maintainer's answer on all four of its proposed changes: "All four (Recommended)".
+
 ## What differs from `T112` for form A (proposed by the team)
 
 - **What is saved:** each incoming request plus every outside input needed for exact replay —
@@ -49,12 +59,21 @@ code stays unmerged; the maintainer decides after `T116`.
    leaving out a board setting. (Early answers are caught by the shared crash test below.)
 2. **Failed save and ambiguous tail:** prove a definite pre-write failure leaves the board
    unchanged without reloading, while an unclear write checks the log tail before answering
-   later requests. Record what happens if a saved request panics during replay.
+   later requests. If the bench allows more than one save at once, run the failed save with a
+   later save already under way, and prove nothing from the later save counts or is answered.
+   Record what happens if a saved request panics during replay: whether the form
+   can start again at all, what it takes to start it, and whether an answered change is lost by
+   that. Do not add a rule for skipping such a request; whether one may be skipped is the
+   maintainer's decision.
 3. **Form-dependent shared trials from `T112`:** run `T112`'s exact **throughput and wait**
-   (with bottlenecks named and records/s beside requests/s), **crash and leak** (including
-   planted early-answer fault and unsynced-drop power cut), **full writer inbox**, and **restart
-   time** (both board sizes x both history lengths, plus snapshot cost). Other `T112` trials
-   stay in `T112` (`T116` runs the long-stall trial once for A, B, and C).
+   (with bottlenecks named and records/s beside requests/s), **crash and leak**, **full writer
+   inbox**, and **restart time** (both board sizes x both history lengths, plus snapshot cost).
+   Run all planted faults of `T112` through the shared crash test (plus the unsynced-drop power
+   cut). Other `T112` trials stay in `T112` (`T116` runs the long-stall trial once for A, B,
+   and C).
+4. **The three added rows, for form A:** requests lost in one crash, an ordinary stop with a save
+   under way, and a disk that hangs (`T114`, trial 4). If `T114` is not ready, `T116` runs them
+   for form A and the hand-back notes say so.
 
 **Rule on shared bench code:** follows `T112`'s rule (`T113` may add to the shared bench and
 try larger group limits; any change to delays, load, or what is counted stops the ticket).
@@ -82,8 +101,11 @@ try larger group limits; any change to delays, load, or what is counted stops th
 
 - `just prototype-wal-a-crash` and `just prototype-wal-a-bench` pass on `T112`'s unchanged log,
   delays, load, and counting rules (following `T112`'s group-limit rule); missing-tick,
-  missing-setting, and early-answer planted faults are quoted failing non-zero.
+  missing-setting, and early-answer planted faults are quoted failing non-zero. All planted
+  faults of `T112` ran through the shared crash test (plus the unsynced-drop power cut).
 - Requests/s, records/s, what stopped each run, wait (p50, p99), failed-save/full-inbox
   results, and restart times (2 sizes x 2 histories + snapshot cost) are recorded.
+- The result of a saved request that panics in replay is recorded, and trial 4 is recorded or
+  handed to `T116` by name.
 - Only this ticket changes on the ticket branch, one §14 review ran on the commit pair,
   `just check` passes, and `git status --short` is empty.
