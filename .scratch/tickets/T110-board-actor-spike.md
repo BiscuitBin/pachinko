@@ -194,22 +194,29 @@ maintainer, so the status stays `todo` and trial 1 keeps its `[OPEN]` mark.
 
 | Waits for the maintainer | Where it stands |
 | --- | --- |
-| The candidate | Report, sections 1 and 2. Team proposal, not chosen: plain Tokio |
+| The candidate | Report, sections 1 and 2. Team proposal, not chosen: plain Tokio, a close call with Kameo |
 | The board's own thread | Report, section 6. Team proposal, not chosen: keep it |
-| The full inbox | Report, sections 4 and 9. Team proposal, not chosen: wait for two thirds of the deadline |
+| The full inbox | Report, sections 4 and 9. Team proposal, not chosen: a short wait, then a clear refusal. It touches the ruling of 2026-11-24 on refusing a publish |
 
 - **Outcome:** `.scratch/research/board-actor-spike/README.md`. Each candidate passes trials 1 to 3
   with our additions, and each of the 24 faults was caught on each of them.
+- **Verification on `f0de0e8`** (spike branch): `just trial N` and `just broken N` for 1, 1f, 1g, 2
+  and 3 on each candidate, 30 of 30 with exit 0. At `55f997a` it was 29 of 30: the fault
+  `SingleTimerAsRefused` escaped once on plain Tokio, because the fault picked at random. Repaired,
+  it was caught in 20 of 20 more runs. The clean versions: 15 of 15 sound suites with exit 0. Trial
+  4 ran on the files of `242e65a`, three runs with exit 0, with no build or test beside it.
+- **Baseline** on `40a13dc`: `just check`, exit 0, "All checks passed and the worktree is unchanged."
+  The final result is quoted below.
 - **Found on the way:** `ractor-supervisor` 0.2.0 does not compile with `ractor` 0.16.7, so the
   spike has a supervisor of its own, as the ticket allows. `enqueue` and `try_enqueue` of Kameo
   0.22.2 panic in the caller when the mailbox is full, closed or timed out.
-- **The code** is on the local branch `spike/t110-board-actor`, commit `f0de0e8`, not pushed.
+- **The code** is on the local branch `spike/t110-board-actor`, last commit `1020f33`, not pushed.
 
 Where this ticket's text was not followed:
 
 | Asked | Done | Decided by |
 | --- | --- | --- |
 | Trial 1 runs the rule that the maintainer chose | No rule was chosen yet, so all four rules and kept places were run as team proposals | The team |
-| Nothing more | Extra runs: the race at the end of the wait, a workload under each rule, a lease id from before a restart, a middle load and calls from inside the service in trial 4 | The team |
+| Nothing more | Extra runs: clients that give up early, the race at the end of the wait, a workload under each rule, a lease id from before a restart, a middle load and calls from inside the service in trial 4 | The team |
 | Start after `T109` has merged, with its choice filled in | The work began on the branch of `T109`, which merged during it. The choice is still open | The team |
 | `cargo deny` with advisories | Not run: it needs the network | |
