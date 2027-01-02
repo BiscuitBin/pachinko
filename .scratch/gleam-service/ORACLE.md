@@ -559,6 +559,86 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 
 **Source:** `docs/reference/http-api.md` (`Error codes`, `Order of checks`), `docs/explanation/security-model.md` (`Request-shape limits`), `.scratch/gleam-service/ORACLE.md` (`O21`, `O32`, `O36`, `O38`, `O40`), Opus HTTP server report.
 
+## O52. A repeated flag
+
+**Ruling:** Change. Parse every flag occurrence in phase 1 (`O26`), refusing bad values or overflow with `pachinko: usage:` (so `--sweep-ms abc --sweep-ms 5` fails). Check phase 2–3 bounds only on the last value (so `--sweep-ms 0 --sweep-ms 5` starts).
+
+**Reason:** Standard CLI parsers validate every flag token as they scan it. Skipping earlier values hides broken scripts and silently swallows flags like `--sweep-ms --bogus --sweep-ms 5`.
+
+**What speaks against it:** Appending an override cannot fix an earlier malformed value.
+
+**Source:** `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O26`).
+
+## O53. Number text of flags
+
+**Ruling:** Confirm. For the 11 numeric `serve` flags, accept only `-?[0-9]+` (ASCII base-10 digits, no spaces): leading zeros and `-0` (`0`) are accepted, and `+5` fails with `pachinko: usage:`. Keep `--listen` under `O50`.
+
+**Reason:** `docs/reference/configuration.md` leaves flag number syntax open, while `docs/reference/http-api.md`'s no-`-0` rule covers JSON only. Accepting base-10 leading zeros and `-0` matches standard parsers, and refusing `+` keeps syntax strict.
+
+**What speaks against it:** Callers writing `+5` get a usage error.
+
+**Source:** `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O25`, `O50`).
+
+## O54. `lease_id` in a path is not percent-decoded
+
+**Ruling:** Confirm. Validate raw `{lease_id}` (`O37`) directly as 36-character lower-case hyphenated hex (`O24`) without percent-decoding, so `%2D` or any `%`-escape fails check 4 with `400` `bad_request`.
+
+**Reason:** Every valid `lease_id` character (`[0-9a-f-]`) is RFC 3986 unreserved, so clients never need to encode it. Refusing `%`-escapes keeps one canonical wire form, matching `docs/reference/http-api.md`'s lower-case rule and `O27`.
+
+**What speaks against it:** A client needlessly encoding unreserved characters gets `400`.
+
+**Source:** `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O24`, `O37`).
+
+## O55. Lease id on counter overflow
+
+**Ruling:** Confirm. When `at_ms <= last_ts` and the 74-bit counter is `2^74 - 1`, step to `last_ts + 1` (defect at `2^48`) and set the counter to `0 || seed_64 || 0:9`.
+
+**Reason:** Stepping enters a new millisecond, so restarting from the seed follows `docs/decisions/0025/lease-id.svg` and keeps random bits in every id. The higher timestamp strictly rises (`LeaseIdsNeverReused`), with `2^73` ids free.
+
+**What speaks against it:** Using the seed leaves less counter space than carrying to `0`.
+
+**Source:** `docs/decisions/0025/lease-id.svg`, `docs/decisions/0025-caller-contract.md`, `docs/specs/pachinko.allium`.
+
+## O56. Messages for JSON read errors
+
+**Ruling:** Confirm. Omitting `records[i]` is fine for duplicate JSON keys, `-0`, and excessive nesting, if each fails check 2 with `400` `bad_request` naming the fault. Keep `records[i]` (from `0`) for per-row schema faults.
+
+**Reason:** `docs/reference/http-api.md` sets the indexing style when check 2 names a row, not wording for parse errors. Under `O13` and `Corrections`, JSON reading rejects them before row decoding starts.
+
+**What speaks against it:** Callers must find the row of a duplicate key or `-0`.
+
+**Source:** `docs/reference/http-api.md`, `.scratch/gleam-service/ORACLE.md` (`O13`, `Corrections`).
+
+## O57. Other defects of the board
+
+**Ruling:** Count `PocketRefused` and `PocketMissing` as board failures (`O5`, `O6`), not `O32`. Crash the board process on either so `board_sup` restarts it (`next_position` resets to `0`, `last_lease_id` stays per `O15`), callers get `503` `not_ready`, and a fourth failure in 60 seconds stops the service. Keep `O32` for `LeaseIdSourceFailed` only.
+
+**Reason:** `docs/reference/http-api.md` ("Error codes") requires a no-reply stop only for a failed lease-id source, which restarting cannot fix (`O15`, `O16`). The other two defects are internal board faults that fit the maintainer's board-failure ruling.
+
+**What speaks against it:** One fault wipes memory instead of halting immediately.
+
+**Source:** `docs/reference/http-api.md`, `docs/specs/pachinko.allium`, `.scratch/gleam-service/ORACLE.md` (`O5`, `O6`, `O15`, `O16`, `O32`), `ai_tmp/review/GS04-1/tree/gleam/src/pachinko/board.gleam`.
+
+## O58. A defect inside a tick
+
+**Ruling:** Confirm. If any lapse in `Tick` meets a defect, drop the whole tick and return `Board` unchanged (`board.latest` included) with `Failed(defect)`. Under `O57`, the service crashes the board, so no next tick runs on it.
+
+**Reason:** A tick can meet only state corruption (`PocketMissing` or `PocketRefused(NotHeld)`), which `LeasedPocketIsHeld` rules out. Calling each lapse one outcome in `docs/specs/pachinko.allium` sets ordering (`TickAppliesInOrder`), not partial recovery. Keeping earlier lapses without later lapses and decays breaks `TickDrains` and the atomic `apply` seam (`O12`).
+
+**What speaks against it:** Pure callers that retry `Tick` hit the defect again, and a future log must save a tick whole.
+
+**Source:** `docs/specs/pachinko.allium`, `.scratch/gleam-service/ORACLE.md` (`O12`, `O29`, `O57`), `ai_tmp/review/GS04-1/tree/gleam/src/pachinko/board.gleam`.
+
+## O59. An invalid lease-id floor at start
+
+**Ruling:** Change. `start_with_last_lease_id` must check config bounds first, then refuse any `last_lease_id` that `lease_id.next` rejects as `LastIdInvalid` (neither `0` nor a 128-bit UUIDv7), returning an error distinct from `ConfigBound`. Keep `start` returning `Result(Board, List(ConfigBound))`, and accept the maximum UUIDv7 (failing on first claim under `O32`).
+
+**Reason:** An impossible floor blocks every claim. Accepting it lets `/readyz` answer `204` and take publishes until the first `pull` stops the service, hiding a holder bug or corrupt log. Checking at start is pure and leaves `StartDeployment` untouched.
+
+**What speaks against it:** Adds a start error type for a fault the holder should never pass.
+
+**Source:** `docs/specs/pachinko.allium`, `docs/decisions/0025-caller-contract.md`, `.scratch/gleam-service/ORACLE.md` (`O15`, `O32`), `ai_tmp/review/GS04-1/tree/gleam/src/pachinko/board.gleam`, `ai_tmp/review/GS04-1/tree/gleam/src/pachinko/lease_id.gleam`.
+
 ## Corrections
 
 - **O8** says that `multi_time_warp` is the default of OTP. That is unproven. The service
@@ -571,3 +651,5 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
   name.
 - **O35 and O43** name the package `logging`. It writes to standard output and has no `trace`
   level, so it is not used. OTP's `logger` does the work.
+- **O56** allows a message without a row. `docs/reference/http-api.md`, "Order of checks", asks for
+  the first bad row, and that page wins. GS03 names the row for these faults too.
