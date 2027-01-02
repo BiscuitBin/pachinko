@@ -1,7 +1,7 @@
 ---
 id: T106
 title: "Implement Pocket in Rust (crates/pocket) and Python (crates/libpachinko-py)"
-status: todo
+status: done
 depends_on: [T105]
 parallel_with: []
 branch: ticket/t106-pocket-rust-and-python
@@ -410,3 +410,62 @@ unless a line names another commit:
   time, with the name of the package and the library.
 
 The random walk of the Python model fails if its 200 examples miss one of the 27 rules.
+
+### Reviews
+
+Three rounds, in place of the one checkpoint of §14, as the maintainer allowed: correctness;
+architecture and simplicity; and every line of the diff. Builder: Claude Code, Claude Opus 5.6.
+Triage: a separate Claude Opus 5.6 session that neither wrote nor reviewed the change. Sol and Neon
+judged each other's findings and Copilot's in each round, and started the first and the third with
+an empty context.
+
+| Reviewer | Model | Round 1 | Round 2 | Round 3 |
+| --- | --- | --- | --- | --- |
+| Codex CLI (Sol) | `gpt-6.2-sol`, high | conformance | simpler code | a ledger of every line |
+| Antigravity CLI (Neon) | Gemini Neon, high | breakage, with planted faults | architecture | a ledger of every line |
+| GitHub Copilot CLI | Claude Sonnet 5.5, by reading only | its own `/review` | needless code | its own `/review` |
+
+A first round on the second build was stopped when the maintainer asked for the third. What it had
+found about the tests, which stayed, is fixed in `6cd04b8`.
+
+Round 1, at `7881668` (`ai_tmp/review/T106-1/verdicts.md`): ten findings. Nobody found a sequence of
+calls after which the pocket differs from `pocket.allium`.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| B1: the test of a refusal near the recursion limit never reached the lookup of the exception | high | Valid. A test now makes the lookup fail |
+| B2: seven field names of the answers could change unnoticed | high | Valid. All are asserted, in order |
+| C1, B3, Copilot 2: a cycle through the native object alone leaked | high (Sol), then medium | Valid. `__clear__` added, as this ticket asks |
+| B4: after a reload of `_exceptions`, a refusal is no longer the public class | medium | Valid in part, low. No change: nothing promises that, and the enums behave the same |
+| C2: a create with a broken key and a number out of range was untested | medium | Valid. Added |
+| B5: an object with a fitting `.value` was not tried for `place` and `rank_memory` | low | Valid. Added |
+| C3: `PublishResult` is not exported again | low | No change. All three reviewers prefer it so |
+| C4: a finalizer that reads its pocket during `end_hold` gets `RuntimeError` | low | Valid. Stated under "Limits" |
+| Copilot 1: the comment above `test-doc-default` named one library of three | low | Valid. Corrected |
+| Copilot 3: the models do not offer the last number in line | low | No change. Two other tests do |
+
+Neon planted its faults again at `cfef948`, and B1, B2 and the leak are settled.
+
+Round 2, at `cfef948` (`ai_tmp/review/T106-2/verdicts.md`): nobody wants the parts divided differently.
+
+| Proposal | Verdict and reason |
+| --- | --- |
+| Neon 1: one Rust test that runs the Python tests, in place of the bridge's own | Accepted. See "Choices of the team" |
+| Sol S2: one loop for the four commands in `test-doc-default` | Accepted |
+| Sol S1, Copilot 1: fold or cut one Rust test | Falls away with Neon 1 |
+| Neon 2: separate arguments for `publish` in the bridge | Rejected. Only the note of a `TypeError` gets better, and `create` cannot follow |
+| Neon 3: translate refusals in Python | Rejected. 37 lines more. Sol and Neon would keep the present form |
+| Copilot 2, 3: one helper, and one sentence in two files | No change. All three would keep them |
+
+Round 3, at `44acc00` (`ai_tmp/review/T106-3/verdicts.md`): both ledgers keep every line of the
+production code, and Copilot has no finding.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| R3-1: the one Rust test could pass with `PYTHONOPTIMIZE=1` or `PYTEST_ADDOPTS=--collect-only` | high | Valid. It fails now. Sol checked it at `6ac6a17` |
+| Five tests that only repeat the models, and one arm that nothing reaches | low | Cut |
+| Eight rows for `create` ran once for each of three states | low | Valid. They have a test of their own |
+| A count in these notes was out of date | low | Valid. Taken out |
+
+The tests of the first build, as they were at `e44d774`, also pass on the code of `6ac6a17`: 21 in Rust
+and 66 in Python.
