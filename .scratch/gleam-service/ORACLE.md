@@ -794,3 +794,5 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 - **O5 and O28** say that a caller watches board and gate. It watches the gate only, because the
   gate ends with the board. Storms with 14,259 random kills and the black-box suite found no
   difference from outside.
+- **O48, the stand-in for `rebar3`:** replaced on 2027-01-02 by the real `rebar3`, pinned by
+  sha256. The maintainer allowed the download.

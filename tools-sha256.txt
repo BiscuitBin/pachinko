@@ -1,0 +1,9 @@
+# Release files for which neither conda-forge nor cargo-binstall serves, installed by
+# `just install-tools` into the gitignored .tools/bin through scripts/install_pinned.sh.
+# One tool per line: name, version, sha256, address. A file with another sha256 is refused.
+# The file must be the program itself and run on macOS and Linux alike.
+#
+# Gleam builds cowboy, cowlib and ranch by calling a program named rebar3 (decision 0044).
+# The sha256 is the one that GitHub shows for the release. Verified 2027-01-02, with the
+# release's Sigstore bundle.
+rebar3 3.28.1 e4946e0906c5116dc2fabf80ea4831adab69137b43c8aa1aed719d2e91093122 https://github.com/erlang/rebar3/releases/download/3.28.1/rebar3

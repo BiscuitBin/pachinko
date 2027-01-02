@@ -21,10 +21,10 @@ just install-toolchain
 # anything is built with it.
 just check-toolchain
 
-# What conda-forge lacks, from `tools.txt` and `tools-source.txt` into
-# `.tools/bin` through the environment's cargo-binstall, the second list built
-# from source: the network download in the first-run path that no lockfile
-# accounts for.
+# What conda-forge lacks, into `.tools/bin`: `tools.txt` and `tools-source.txt`
+# through the environment's cargo-binstall, the second list built from source,
+# and `tools-sha256.txt` by checksum. This is the network download in the
+# first-run path that no lockfile accounts for.
 just install-tools
 
 # `Cargo.lock` is committed and every gate passes `--locked`; this line exists

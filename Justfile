@@ -3,13 +3,12 @@ set shell := ["sh", "-eu", "-c"]
 
 # pixi owns every tool binary and the Python environment (.pixi/envs/default;
 # pyproject.toml is the manifest, pixi.lock the pin). Tools conda-forge lacks
-# (tools.txt, and tools-source.txt for those with no release binary) live in
-# .tools/bin. Every recipe, and every hook that runs through a recipe, sees both
+# (tools.txt, tools-source.txt for those with no release binary, and
+# tools-sha256.txt for those cargo-binstall cannot fetch) live in .tools/bin. Every recipe, and every hook that runs through a recipe, sees both
 # first; cargo finds cargo-nextest and friends on PATH by name. Neither
 # directory holds a cargo, so rustup's proxy stays first for the compiler
-# (check-toolchain proves it). scripts/gleam-tools holds the stand-in for rebar3
-# that Gleam calls by that name (decision 0044).
-export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + justfile_directory() / "scripts" / "gleam-tools" + ":" + env("PATH")
+# (check-toolchain proves it).
+export PATH := justfile_directory() / ".pixi" / "envs" / "default" / "bin" + ":" + justfile_directory() / ".tools" / "bin" + ":" + env("PATH")
 # PyO3 build scripts and Python recipes resolve the interpreter from the
 # worktree's pixi environment so builds never pick up a stray system Python.
 export PYO3_PYTHON := justfile_directory() / ".pixi" / "envs" / "default" / "bin" / "python"
@@ -84,13 +83,15 @@ install-toolchain:
 # A pass whose list is empty is skipped, since cargo binstall with no crate
 # fails; the guard is plain sh, so it holds for GNU and BSD alike. sed, not
 # grep, strips the comments: it exits 0 on a list with no pins but still fails,
-# and so fails the recipe, when the file is missing or unreadable.
+# and so fails the recipe, when the file is missing or unreadable. The last list,
+# tools-sha256.txt, names files with their sha256, and cargo-binstall has no part in it.
 [group('setup')]
 [group('network')]
-[doc('Install non-conda tools from tools.txt and tools-source.txt into .tools/bin')]
+[doc('Install non-conda tools from the three tools lists into .tools/bin')]
 install-tools: _env
     pins=$(sed -e '/^#/d' -e '/^$/d' tools.txt); [ -z "$pins" ] || cargo binstall --root .tools --no-confirm --locked --disable-strategies compile $pins
     pins=$(sed -e '/^#/d' -e '/^$/d' tools-source.txt); [ -z "$pins" ] || env -u GITHUB_TOKEN -u GH_TOKEN cargo binstall --root .tools --no-confirm --locked --disable-strategies crate-meta-data --only-signed --no-discover-github-token $pins
+    sh scripts/install_pinned.sh tools-sha256.txt .tools/bin
 
 # Cargo.lock, pixi.lock and gleam/manifest.toml, exactly as committed. Never
 # rewrites any of them. The fetched Hex packages go first, because Gleam takes
@@ -708,7 +709,8 @@ py-test *args: lock-check py-build
 
 # An environment from before a pull can hold another Gleam or Erlang than
 # pyproject.toml pins, and a copy elsewhere on PATH cannot pass for it. Erlang
-# itself reports only its major release; the patch level is in OTP_VERSION.
+# itself reports only its major release; the patch level is in OTP_VERSION. Gleam
+# calls rebar3 by name for the packages in Erlang.
 [private]
 _gleam-env: _env
     #!/bin/sh
@@ -729,6 +731,7 @@ _gleam-env: _env
     }
     require gleam "$(gleam --version | sed -n 's/^gleam //p')"
     require erlang "$(cat "$env"/lib/erlang/releases/*/OTP_VERSION 2>/dev/null || :)"
+    sh scripts/install_pinned.sh --check tools-sha256.txt .tools/bin
 
 # Runs a command in gleam/ and fails if it rewrote manifest.toml, which Gleam
 # does without a word where the check before it missed a difference.
