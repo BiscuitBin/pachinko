@@ -85,6 +85,7 @@ thread). Record all figures and the prototype commit in hand-back notes.
      sizes, commands, and prototype commit. `T113` and `T114` may add to the shared part and
      try larger group limits (`T116` then tries them for all forms); any change to delays,
      load, or what is counted stops the ticket.
+  5. In the bench, every client-facing answer leaves through one durability gate.
 
 ## Trials and measures (all proposed parameters marked)
 
@@ -103,7 +104,7 @@ thread). Record all figures and the prototype commit in hand-back notes.
    own number is not trusted). Report **requests/s and records/s first**, then p50/p99 wait
    (ms), and beside each figure name what stopped it (group limit, inbox, board thread, bytes,
    or load driver). A figure capped by a limit or driver does not rank the forms.
-2. **Crash and leak proof (with three planted faults):**
+2. **Crash and leak proof (with four planted faults):**
    - Kill at **named points** while delay is at least 50 ms so the board stands ahead of the
      log: changed but not sent; during save; saved but not answered; a tick ended a lease and
      an ack was refused while the tick is not saved yet (working out the refusal early is
@@ -115,15 +116,18 @@ thread). Record all figures and the prototype commit in hand-back notes.
      saved up to that place by **the log itself** when the answer left; the form's own number
      is not trusted), plus restored leases, rising `last_lease_id`, `board.latest`, counters,
      and remembered ranks (for a departed key, lower rank is stale and equal rank is refused).
-   - Prove the test fails on three planted faults: (a) an answer sent before its save, (b) a
-     refusal (`EqualRank` or `LeaseNotActive`) that skips waiting, (c) a `get_lease` read that
-     skips waiting.
+   - Prove the test fails on four planted faults: (a) an answer sent before its save, (b) a
+     refusal (`EqualRank` or `LeaseNotActive`) that skips waiting via an early error return,
+     (c) a `get_lease` read that skips waiting, and (d) an empty answer (`NoPocketAvailable`)
+     that skips waiting.
    - Because `SIGKILL` keeps the OS page cache and does not test a power cut, run a storage
      wrapper that drops all un-fsynced bytes on crash; assert `> 0` unsynced bytes were dropped
      and prove leaving out `sync_data` on purpose makes the check fail.
 3. **Failure, stall, clock, fence, and handover trials (run once here when shared):**
    - **Failed save:** B fails parked replies past the last good save, drops the board, reloads
-     saved state, and resumes cleanly.
+     saved state, and resumes cleanly. If the bench allows more than one save
+     at once, run the failed save with a later save already under way, and prove nothing from
+     the later save counts or is answered.
    - **Hung save and full writer inbox:** confirm bounded backpressure and no hole in B
      (reserve inbox slot before mutating the board).
    - **Clock behind saved time:** restart with the clock stepped back before `board.latest`;
@@ -179,19 +183,30 @@ thread). Record all figures and the prototype commit in hand-back notes.
 ## Acceptance criteria
 
 - All four trial groups pass through prototype-only `just` recipes on
-  `prototype/write-ahead-log`, with all three planted leak faults and the skipped-sync fault
+  `prototype/write-ahead-log`, with all four planted leak faults and the skipped-sync fault
   quoted failing non-zero, and the power-cut wrapper dropping `> 0` unsynced bytes.
 - Throughput (requests/s and records/s first) and wait (p50, p99) are quoted with each
   bottleneck named, `no log` in its own row, and restart times quoted for both board sizes and
   both history lengths plus snapshot cost.
-- All four items in "What `T113` and `T114` get" hold so A and C plug in without altering the
+- All five items in "What `T113` and `T114` get" hold so A and C plug in without altering the
   shared byte log, delays, load, or counting rules.
 - Only this ticket changes on the ticket branch, one `CONVENTIONS.md` §14 review ran on the
   exact commit pair, `just check` passes, and `git status --short` is empty.
 
 ## Hand-back notes
 
-**Prototype commit: `f7874fb`** on the unmerged local branch `prototype/write-ahead-log`. The branch starts at `5375700`, the last commit of `T111`, as this ticket's branch does. `T111` still waited for the maintainer's answer to its four proposed changes when this ticket started; the team started anyway; that was the team's decision and not the maintainer's. What was built for those proposals is marked **extra** and is not chosen by the maintainer.
+**Prototype commit: `f7874fb`** on the unmerged local branch `prototype/write-ahead-log`. The branch starts at `5375700`, the last commit of `T111`, as this ticket's branch does. `T111` still waited for the maintainer's answer to its four proposed changes when this ticket started; the team started anyway; that was the team's decision and not the maintainer's.
+
+**The maintainer's answer to `T111`, given on 2027-01-02 after these trials: "All four (Recommended)".** The four additions now stand in `T112`, `T113`, `T114` and `T116`, in the words of the report. What they ask of this ticket was already built and ran at `f7874fb`:
+
+| Addition | Where it is met here |
+| --- | --- |
+| 1. A refusal by an early error return, and an empty answer, that skip waiting | Planted faults `early-error-return` (row 2.4) and `early-empty-answer` (row 2.9), both found as `leak_before_saved` |
+| 2. A save that fails with a later one under way | Row 3.1a; planted fault `gap-later-group-commits`, found as `place_gap_on_disk` |
+| 3. One gate for every answer | `gate.rs`; the faults that go round it are caught |
+| 4. Collections with a saved and a newer view as a third kind of draft | Only `T114` |
+
+The output of the crash trials still calls these faults "extra, proposed by T111, not chosen", since it was printed before the answer. What is marked **extra** below is the test form `late`, which the four additions do not ask for.
 
 ### Result in short
 
@@ -250,7 +265,7 @@ The 20 random kills checked 2,950 answers for form B, with all 11 kinds of answe
 - **Stall with a full writer inbox:** a consumer renews in time, the renewal waits behind four hanging saves, the tick runs first, and the lease is lost. The renewal hears `LeaseNotActive`.
 - **Stall with free places:** one save hangs, 3 of 4 places are in use, and the board goes on. `c1` pulled, its answer waits for the save, and its lease ends before the answer leaves. `c1` receives a lease that has already ended. `c2` hears `NoPocketAvailable`, since the third lapse in a row parks the pocket. With all four places taken the outcome is the same.
 - **Actor handover:** the next command runs while an earlier save waits. When the board dies, every waiting caller hears `Unknown`, sent by the reply thread. A caller's place in the inbox is free as soon as the board takes the request, so what limits waiting answers is 4 saves times the group limit, and not the inbox.
-- **Outage longer than a lease:** the saved end stays as the specification says, so the first tick after the restart ends the lease.
+- **Outage longer than a lease:** the saved end stays as the specification says, so the first tick after the restart ends the lease. The maintainer has ruled since (2027-01-02) that every lease gets its full time again when the service comes back from its log. The bench keeps the old behaviour; `T116` holds the ruling.
 
 ### Trial 1: throughput and wait
 
@@ -297,7 +312,7 @@ The row without a log fell too, though no log takes part in it. The two rows wit
 - **The callers** ran on 4 threads, busy 8% to 60% of the time. More threads were not tried.
 - **Steady** means: records published and marked differ by less than 2%, live records and remembered ranks by at most 5%, discards and dead letters stay under their bound, and there are never more leases than callers. The memory of the process was not checked.
 - **No snapshot ran in this trial.** The log only grows, so these are figures between two snapshots and not what a service keeps up over hours; trial 4 shows what a snapshot takes.
-- **Each answer was checked.** With a log: 889,990,468 answers in 25 runs, each against the recorded order and against the log's own mark when it left, none early. Without a log: 158,169,416 in 2 runs, content only. The end of each run with a log was read back and compared. Three planted faults in the same load each ended with exit status 1: an early write answer and an early `get_lease` answer (`LEAK`), and a dropped change (`RESTART MISMATCH`).
+- **Each answer was checked.** With a log: 889,990,468 answers in 25 runs, each against the recorded order and against the log's own mark when it left, none early. **All of them come from runs without a failure, and 79% (701,423,652, in 19 of the 25 runs) from runs without a real sync. The proof that no answer is early and no change is lost rests on the crash trials, not on this number.** Without a log: 158,169,416 in 2 runs, content only. The end of each run with a log was read back and compared. Three planted faults in the same load each ended with exit status 1: an early write answer and an early `get_lease` answer (`LEAK`), and a dropped change (`RESTART MISMATCH`).
 - **Every figure includes the cost of this check.** The loads were chosen in short runs without it. It was not measured apart; the 24 quoted runs of the table lie from 1% above to 11% below the short runs.
 - **Repeated rows:** in the first session a program of the system took about two cores during `B`, 50 ms without sync, and during the board's thread, 0 ms without sync. Those runs gave 599,670 and 550,013 records/s; the table has the repeat. With the shorter warm-up, `B` at 150 ms gave 506,323.
 - **How far the passes differ:** at most 4.4%, except for `B` at 0 ms without sync (7%).
@@ -315,6 +330,7 @@ With `wal bench --form b --trial 4`, each restart in a new process, in the quiet
 | large, the same | 50,000 | **243.1; 241.1; 250.3** | 183.6; 183.5; 185.9 | 30.5; 30.3; 23.9 | 28.9; 27.3; 40.5 |
 
 - **"Cold" here means a new process.** The files were still in the memory of the system. A restart with nothing in memory was not measured.
+- **These times include a first sync that is not part of a restart.** The trial writes the snapshot and the changes without a sync, so the restart is the first to sync them. A service that syncs each save has done that long before. How much of the time that takes was not measured. `T114` repairs the trial and runs it again. Every form is affected in the same way.
 - The changes are single publishes that replace a waiting record, plus one tick. None ends a lease, so a form that has to judge requests again meets its easiest case here.
 - Opening the log is most of the time. It reads and checks the snapshot and all of the log that the snapshot does not cover, and syncs the files.
 
@@ -356,7 +372,7 @@ With `wal bench --form b --trial 4`, each restart in a new process, in the quiet
 
 ### Departures from this ticket
 
-- **This branch also changes the tickets `T113` to `T116`.** A reading of the whole plan found steps that no ticket covered, and the maintainer allowed adding them: requests lost in one crash, an ordinary stop with a save under way, a disk that hangs, an old writer that finishes late on SlateDB, which storage engine and why, and the list of pages and decisions to change. The control runs in `T116` are proposed by the team.
+- **This branch also changes the tickets `T111` and `T113` to `T116`.** `T111` is closed here, with the maintainer's two answers. A reading of the whole plan found steps that no ticket covered, and the maintainer allowed adding them: requests lost in one crash, an ordinary stop with a save under way, a disk that hangs, an old writer that finishes late on SlateDB, which storage engine and why, and the list of pages and decisions to change. The control runs in `T116` are proposed by the team.
 - Both branches were worked on in one folder, switched from a clean tree, and not in a second worktree. `just initialize` was not run, since the folder was set up before. No network was used: `tokio` 1.55.1 was on the disk already.
 - The load runs and most crash runs called the built program through scripts and not through the recipes; the recipes call the same program and were run as well, one commit before the last.
 - Trial 4 ran again after trial 1, since the log had been repaired in between.

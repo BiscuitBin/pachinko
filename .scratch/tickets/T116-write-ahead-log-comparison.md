@@ -28,6 +28,16 @@ any waiting-time limit from real figures. The spike kept the whole board in memo
 must explain for each form how hard it is to move old records out later. The maintainer decides
 from this report, and the real log is built clean afterwards.
 
+**Leases when the service comes back from its log: "Full time again (Recommended)".** The option
+read: "Every lease gets its full time from the moment the service is back. One rule, no new
+setting, and no clock reading from before the outage decides anything. Price: a dead consumer's
+pocket waits up to 5 minutes more, and longer if the service keeps restarting. The specification
+says so." The team's reading: the specification changes in a ticket of its own, with the recovery
+from the log, and not in `T112` to `T116`.
+
+**A disk that hangs for longer than a lease while the service runs: "Decide after T116".** The
+option read: "The log team first measures how each form behaves with a hanging disk."
+
 ## Goal and non-goals
 
 **Goal:** Run the unified suite on one commit and machine, and write
@@ -58,9 +68,14 @@ branch; no Google runs; do not decide for the maintainer.
        can be named.
      - **Eight threads for the callers** and not four, at the best point of each form. If that
        gives at least 5% more, the callers were the limit, and the first figure ranks no form.
-     - **B with one save at once**, beside the row that saves on the board's thread, at 50 and
-       150 ms. Only this pair shows what a thread of its own gives; four saves at once give more
-       for another reason.
+     - **One save at once**, for B at 0 ms with a real sync, at 50 and at 150 ms, with the largest
+       groups. It has two uses. Beside the row that saves on the board's thread it shows what a
+       thread of its own gives; four saves at once give more for another reason. And it is **the
+       row for the real service, if the draft design stays as it is:** that design allows one save
+       at a time, and what the board does meanwhile forms the next group. The main load allows four,
+       so its figures do not hold for that design. A and C run the same row, since the order of
+       the forms could change with it. Where the largest group is full, say that the limit of the
+       bench set the figure.
    - Cold restart time (2 board sizes x 2 history lengths, median and range of 3 runs) plus
      snapshot cost across A, B, and C, and C's draft code and peak memory overhead.
    - Single-run summary on the final merged commit for the whole crash/leak suite (A, B, C),
@@ -76,6 +91,21 @@ branch; no Google runs; do not decide for the maintainer.
      maintainer chose for the board actor. When its board dies, requests that still wait in the
      inbox are given up, while Kameo keeps them. So no trial shows that recovery from the log ends
      before the first waiting request runs.
+   - **Leases after a restart, under the ruling (added; how it is done is proposed by the team):**
+     the bench still ends a saved lease at its saved end, and that stays. So leases that it loses
+     through an outage speak against no form. Say that the real service renews every active lease
+     when it comes back, and what that costs each form, by reading and not by a new trial: what it
+     writes (one entry for each time it comes back, or one for each lease), whether the first
+     answer has to wait for that save, and what a second crash right after it leaves.
+     **Say also what a failed save means under this rule.** In the bench B then drops its board
+     and loads it again from the log, while A and C keep theirs. If that counts as coming back,
+     each failed save gives every lease its full time again in B alone. A draft design for the real
+     service, which nobody has chosen, lets every form come back from its log after a failed save.
+     Then the forms do not differ here, and A and C give up keeping their board.
+   - **Hanging disk and leases (added):** for each form, from the long-stall trial and the trial of
+     a hanging disk: how many answers are held back, which leases are lost although their
+     consumers called in time, what ends the stall, and how long it then takes until the service
+     answers again.
 3. **SlateDB scope and open speed question:** state what the spike proved about SlateDB
    (interface, failure, clock, dependencies), state plainly that **speed on Google Cloud stays
    open**, and name the trial that closes it (a timed run on Google).
@@ -101,10 +131,15 @@ branch; no Google runs; do not decide for the maintainer.
    inbox, readiness during recovery, a hanging save, shutdown), `docs/reference/configuration.md`,
    `docs/specs/pachinko.allium` (recovery, which it leaves to a recovery ticket that does not
    exist), and `README.md`. Name the ticket that makes each change.
-   End with four explicit questions for the maintainer: **(1) which form**, **(2) which limit for
+   For each form, assess what keeps a later way out to a client from going round that gate
+   (the one durability gate of the bench, `T112`).
+   End with five explicit questions for the maintainer: **(1) which form**, **(2) which limit for
    waiting time**, **(3) which storage engine, and why** (added: a tested package, or a log of our
-   own, each with its evidence; say which form was tried on which engine), and **(4) what stays
-   open**. For (3) start from `.scratch/research/storage-durability/options-and-gcp-costs.md`, which
+   own, each with its evidence; say which form was tried on which engine), **(4) what happens when
+   the disk hangs for longer than a lease** (added: for instance, name it as a limit, or let a board
+   that cannot save stop and come back from its log, which needs a time limit for a save), and
+   **(5) what stays open**. For (3) start from
+   `.scratch/research/storage-durability/options-and-gcp-costs.md`, which
    compares seven engines and finds two that fit, SlateDB and a log of our own. Say what has
    changed since: versions, the choice of Kameo, and the weak point of our own log format (`T112`,
    "Known limits").
@@ -114,8 +149,11 @@ branch; no Google runs; do not decide for the maintainer.
 A reading of the whole plan found steps that no ticket covered. The maintainer allowed adding them
 to `T113` to `T116`. How each one is done is proposed by the team.
 
-Item 2 gets the three added rows, item 5 one more line, and item 6 a fourth question and a list of
+Item 2 gets the three added rows, item 5 one more line, and item 6 two more questions and a list of
 every page and decision that has to change.
+
+From `T111`'s report: item 6, on the one gate for answers.
+The maintainer's answer on all four of its proposed changes: "All four (Recommended)".
 
 ## Files touched
 
@@ -135,7 +173,7 @@ every page and decision that has to change.
    loads and group limits once, then repeat the best point of each form and delay **three
    times**, run the control runs, and repeat restart/snapshot times **three times** (rerun after any merge fix).
 2. Write `.scratch/research/write-ahead-log/README.md` in plain language (ISO 24495-1:2023),
-   separating rulings, measured figures, team analysis, proposed decision text, and the four
+   separating rulings, measured figures, team analysis, proposed decision text, and the five
    questions for the maintainer.
 3. Run `just check` on both branches and one §14 review (same commit pair and both diffs).
    Record commit pair, outputs, and verdicts in hand-back notes, commit `status: done`, and ask

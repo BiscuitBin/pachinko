@@ -33,6 +33,8 @@ A reading of the whole plan found steps that no ticket covered. The maintainer a
 to `T113` to `T116`. How each one is done is proposed by the team.
 
 - Trial 4 below: three rows in the shared crash tests, for every form on this branch.
+- From `T111`'s report: the place of the draft and trials 1 and 2.
+  The maintainer's answer on all four of its proposed changes: "All four (Recommended)".
 
 ## What differs from `T112` for form C (proposed by the team)
 
@@ -41,9 +43,10 @@ to `T113` to `T116`. How each one is done is proposed by the team.
 - **When the board changes:** the board plans each request in a group against the committed
   board plus earlier pending plans, sends the planned outcomes to the off-thread writer, and
   applies them to the committed board only after the save succeeds.
-- **Where the draft lives:** choose and document the draft design (a change overlay reaching
-  inside pockets, or a working copy beside the committed board) and measure what it costs in
-  **lines of code, pocket-boundary complexity, and peak extra memory**.
+- **Where the draft lives:** choose and document one draft design—a change overlay reaching
+  inside pockets, a working copy beside the committed board, or collections that keep a saved
+  view and a newer view side by side—and measure its **lines of code, pocket-boundary
+  complexity, and peak extra memory**.
 - **Failed save and restart:** restart loads the snapshot and puts saved changes back, as in B.
   On a definite save failure, discard all unapplied plans (including dependent ones) while
   leaving the committed board untouched without reloading; on an unclear save, check the log
@@ -53,9 +56,12 @@ to `T113` to `T116`. How each one is done is proposed by the team.
 
 1. **Draft cost and failed-plan cleanup:** measure peak extra memory (under 100-record lease
    ends and 64 KiB payloads) and code footprint of the draft. Prove a failed group drops
-   dependent plans cleanly and leaves the committed board unchanged.
+   dependent plans cleanly and leaves the committed board unchanged. If the bench allows more
+   than one save at once, run the failed save with a later save already under way, and prove
+   nothing from the later save counts or is answered.
 2. **Planted early-answer faults:** prove the crash/leak harness fails if an **answer** (write,
-   refusal, or `get_lease` read) leaves to a caller before its plan is saved — and include a
+   refusal via an early error return, `get_lease` read, or `NoPocketAvailable`) leaves to a
+   caller before its plan is saved — and include a
    passing run where the same answer is worked out privately on pending plans and sent only
    after the save.
 3. **Form-dependent shared trials from `T112`:** run `T112`'s exact **throughput and wait**

@@ -1,7 +1,7 @@
 ---
 id: T111
 title: "Write-ahead log prior art: hiding unsaved changes, save failure, backpressure, and restart"
-status: todo
+status: done
 depends_on: []
 parallel_with: []
 branch: ticket/t111-write-ahead-log-prior-art
@@ -139,13 +139,13 @@ Ask before running `just check-links-online` (a `network` recipe).
 
 ## Hand-back notes
 
-**Not done yet.** The research is finished, and its proposals wait for the maintainer (step 5). Until
-they are ruled on and applied, the status stays `todo`, and `T112` to `T116` are unchanged.
+**Done on 2027-01-02.** The maintainer answered both open points by dialog, after this ticket's pull
+request was opened. These lines and the changes to the other tickets are on the branch of `T112`.
 
-| Waits for the maintainer | Where it stands |
-| --- | --- |
-| Four changes to `T112`, `T113`, `T114` and `T116` | Report, "Proposed changes to T112–T116". Proposed by the team, not approved |
-| What becomes of leases after an outage that is longer than a lease | Report, "For the maintainer: lease time after a restart". It needs no change to the spike |
+| Point | The maintainer's answer | Where it went |
+| --- | --- | --- |
+| Four changes to `T112`, `T113`, `T114` and `T116` | "All four (Recommended)" | Into those four tickets, in the words of the report |
+| What becomes of leases when the service comes back after an outage | "Full time again (Recommended)": every lease gets its full time from the moment the service is back | `T116`. The team's reading: the specification changes in a ticket of its own, and the spike stays as it is |
 
 - **Outcome:** `.scratch/research/write-ahead-log/prior-art.md`. Prior art does not choose between A, B
   and C. RabbitMQ's quorum queues are closest to A, and Redis and Taquba are closest to B. None of
