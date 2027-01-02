@@ -268,14 +268,15 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `2335c84`, unless a line names another commit. The commits after it
+Quoted outputs are from commit `7b76522`, unless a line names another commit. The commits after it
 change only this ticket.
 
 - **Baseline:** `just check` at `ef815f0`, before any edit: "All checks passed and the worktree is
   unchanged."
 - **Commits**, from `0d397e7`: `d63e28f` and `72e329b` (the pocket and its model), `327542d` and
   `579c955` (Python and its model), `f950599` (`test-doc-default`), `5017887` (handbook), `6cd04b8`
-  (gaps in the tests, found by planting faults), `2335c84` (findings of the first review).
+  (gaps in the tests, found by planting faults), `2335c84` and `7b76522` (findings of
+  the first and the second review).
 
 ### Allowed by the maintainer on 2027-01-01, by question dialog
 
@@ -290,15 +291,14 @@ change only this ticket.
 The maintainer asked for a rebuild after the first complete build. The second changed two things
 inside. Asked whether that was enough, the maintainer chose to start from an empty file. The third
 build is the one here. It keeps the specifications, the public interface and the tests of the first
-build; `6cd04b8` and `2335c84` add tests. The first two are not pushed. The lines of the third are
-those of `6cd04b8`; `__clear__` came later and adds six.
+build; `6cd04b8` and `2335c84` add tests. The first two are not pushed.
 
 | | First | Second | Third |
 | --- | --- | --- | --- |
 | Stored, beside the key and the records | a position or none, and `parked` | the last number, and `parked` | the last number, or none while parked |
 | A payload panics at the end of a hold | a `Drop` guard places the pocket | the place is set before the records change | as in the second |
 | A refusal reaches Python as | a tag, which a table in Python turns into a class | a class defined in Rust | a class defined in Python, looked up by name |
-| Lines of code, without tests and comments | 760 | 722 | 699 |
+| Lines of code, without tests and comments | 760 | 722 | 705, six of them for `__clear__`, which the others lack |
 
 ### Differences from this ticket
 
@@ -327,13 +327,20 @@ those of `6cd04b8`; `__clear__` came later and adds six.
   classes of `_exceptions.py` themselves. It does not use `import_exception!` of PyO3, which panics if
   the import fails. Here a failed lookup raises its own error, and the pocket is unchanged. Outcomes,
   reasons, marks, places and fates still cross as tags.
+- **One Rust test for the bridge.** It runs the Python tests of the package on the module of its own
+  build, and the 114 lines of Rust tests that called the private native object are gone. The coverage
+  floor then counts what the public `Pocket` runs, `__traverse__` and `__clear__` included. The cost:
+  a failure shows as one Rust test, with the report of `pytest` in its output. `just test` and
+  `just coverage` now run the Python tests too, which takes about 0.6 s each. `record-queue-py` keeps
+  its own way. The smoke test stays out, because it asks for the installed package.
 - **Refusals.** `Refusal` is one flat enum. The reasons of the record queue that are about which held
   set is open map to `NotHeld`, and no caller meets them: a pocket passes only its own open held set.
 
 ### Limits
 
-- A `record_key` or a `rank` of the wrong type raises `TypeError` with a text about "argument
-  'record'", because the two cross to Rust with the payload as one tuple.
+- A `TypeError` for a `record_key` or a `rank` in `create` or `publish` does not name the argument. Its
+  text is the usual one, such as "'int' object is not an instance of 'str'", but its note says "while
+  processing 'record'", because the two cross to Rust with the payload as one tuple.
 - Python code that runs in the middle of a call finds the pocket in use, and a call or a property of the
   same pocket then raises PyO3's `RuntimeError`. This was seen with the finalizer of an acked payload
   that reads the pocket during `end_hold`: "Already mutably borrowed". The `end_hold` itself was
@@ -372,8 +379,8 @@ move is arithmetic, and has no test.
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 97.71% |
-| `just test`, in it | 0 | "84 tests run: 84 passed, 0 skipped" |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.37%, and 96.83% for the bridge |
+| `just test`, in it | 0 | "81 tests run: 81 passed, 0 skipped"; one of them runs 131 Python tests |
 | `just test-doc-default`, in it | 0 | 29 doc examples of `pocket`; no `testing` feature is on |
 | `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
 | `just effects`, in it | 0 | passed |
@@ -391,6 +398,10 @@ move is arithmetic, and has no test.
   panics, each of the 17 field names of the answers changed, a `__clear__` that does nothing, a number
   checked before a broken record key, and `place` and `rank_memory` taken by their `.value`: all
   caught.
+- For the one Rust test, at `7b76522`: a Python test that fails, one that does not load, no test
+  selected, `version` missing from the module, a `__clear__` that does nothing, a failed lookup that
+  panics, and a huge limit read with the wrong sign. It failed each time, and showed the report of
+  `pytest`.
 - One fault cannot be seen: ignoring `rank_memory`. `EveryKey` is both the only kind and the default.
 - `testing` turned on in each of four manifests, for the function in `test-doc-default`: exit 1 each
   time, with the name of the package and the library.
