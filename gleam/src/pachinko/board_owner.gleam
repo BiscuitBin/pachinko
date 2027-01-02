@@ -16,6 +16,8 @@
 //// that fails leaves the board as it is.
 
 import gleam/erlang/process.{type Pid}
+import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type StartResult}
 import gleam/otp/static_supervisor as supervisor
@@ -113,7 +115,10 @@ fn start_board_supervisor(
 ) -> StartResult(supervisor.Supervisor) {
   let board =
     supervision.worker(fn() { start_board(service) })
-    |> supervision.timeout(ms: service.settings.stop_within_ms)
+    |> supervision.timeout(ms: int.min(
+      service.settings.stop_within_ms,
+      effects.longest_wait_ms,
+    ))
   supervisor.new(supervisor.RestForOne)
   |> supervisor.restart_tolerance(
     intensity: 3,
@@ -295,22 +300,18 @@ pub fn stop(service: Service) -> StopReport {
   let gate = monitor(running.gate)
   let ticker = monitor(running.ticker)
   case running.supervisor {
-    Some(pid) -> {
-      stop_supervisor(pid)
-      StopReport(
-        board: wait_for_end(board),
-        gate: wait_for_end(gate),
-        ticker: wait_for_end(ticker),
-      )
-    }
-    // It gave up, and its children ended before it.
+    Some(pid) -> stop_supervisor(pid)
+    // It has ended. Its children have too, unless something killed it.
     None ->
-      StopReport(
-        board: EndedByItself,
-        gate: EndedByItself,
-        ticker: EndedByItself,
-      )
+      [running.board, running.gate, running.ticker]
+      |> option.values
+      |> list.each(process.kill)
   }
+  StopReport(
+    board: wait_for_end(board),
+    gate: wait_for_end(gate),
+    ticker: wait_for_end(ticker),
+  )
 }
 
 fn wait_for_end(monitor: Option(process.Monitor)) -> Ending {

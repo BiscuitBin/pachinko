@@ -13,6 +13,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/otp/supervision
 import gleam/string
+import pachinko
 import pachinko/board.{
   type Command, type TickReport, Ack, Batch, Created, Failed,
   LeaseIdSourceFailed, LeaseNotActive, LeaseView, Marked, Nack,
@@ -36,7 +37,7 @@ import pachinko/pocket.{BatchRecord, Unsettled}
 import pachinko/record_name.{type RecordName, RecordName}
 import pachinko/support/bench.{type Bench, Applied, Crash}
 import pachinko/warden.{
-  NoLeaseId, RestartLimitReached, Restarting, Starting, Stopping,
+  NoLeaseId, RestartLimitReached, Restarting, Running, Starting, Stopping,
 }
 
 const name = RecordName(pocket_key: "p", record_key: "r")
@@ -274,6 +275,138 @@ pub fn a_timeout_after_the_answer_changes_nothing_test() -> Nil {
   assert work_of(next_request(gate)) == marker(2)
 }
 
+/// The alarm goes off first, but the gate hears of that when it is done with the
+/// request. The caller is stopped in between, so both wait in its inbox.
+pub fn a_withdrawal_after_the_answer_changes_nothing_test() -> Nil {
+  let gate = start_gate()
+  let caller = ask_gate(gate, marker(1))
+  let request = next_request(gate)
+  let _true = suspend_process(caller.pid)
+  caller.alarm.ring()
+  let answer = finish(request)
+  // The gate has passed the answer on before it takes this.
+  let _second = ask_gate(gate, marker(2))
+  let second = next_request(gate)
+  let _true = resume_process(caller.pid)
+  assert ending_of(caller) == gate.Answered(answer)
+  let _third = ask_gate(gate, marker(3))
+  assert process.receive(gate.board.withdrawals, within: 0) == Error(Nil)
+  finish(second)
+  assert work_of(next_request(gate)) == marker(3)
+}
+
+@external(erlang, "erlang", "suspend_process")
+fn suspend_process(pid: Pid) -> Bool
+
+@external(erlang, "erlang", "resume_process")
+fn resume_process(pid: Pid) -> Bool
+
+/// The order that the caller's conclusion rests on: when the gate ends, a request
+/// without a notice was not sent.
+pub fn the_notice_goes_out_before_the_request_test() -> Nil {
+  let gate = start_gate()
+  let caller_pid = process.new_subject()
+  let receivers =
+    receivers_of(gate.gate.pid, fn() {
+      let caller = ask_gate(gate, marker(1))
+      let _request = next_request(gate)
+      process.send(caller_pid, caller.pid)
+    })
+  let assert Ok(caller) = process.receive(caller_pid, within: 0)
+  // The gate asks the clock too.
+  assert list.filter(receivers, fn(pid) {
+      pid == caller || pid == process.self()
+    })
+    == [caller, process.self()]
+}
+
+/// O18: the board can see the withdrawal before the caller has its timeout.
+pub fn the_withdrawal_goes_out_before_the_timeout_test() -> Nil {
+  let gate = start_gate()
+  let caller = ask_gate(gate, marker(1))
+  let _request = next_request(gate)
+  let receivers =
+    receivers_of(gate.gate.pid, fn() {
+      caller.alarm.ring()
+      assert ending_of(caller) == TimedOut(sent: True)
+    })
+  assert receivers == [process.self(), caller.pid]
+}
+
+/// The processes that the process sends to while the function runs, in order.
+@external(erlang, "pachinko_owner_test_ffi", "receivers_of")
+fn receivers_of(sender: Pid, run: fn() -> Nil) -> List(Pid)
+
+/// An alarm that goes off later would come to a process that has gone on.
+pub fn the_alarm_is_switched_off_when_the_wait_ends_test() -> Nil {
+  let gate = start_gate()
+  let stops = process.new_subject()
+  let fake =
+    bench.fake_effects(gate.clock, sweeps: gate.alarms, timeouts: gate.alarms)
+  let effects =
+    Effects(..fake, set_alarm: fn(subject, delay_ms) {
+      let _stop = fake.set_alarm(subject, delay_ms)
+      fn() { process.send(stops, Nil) }
+    })
+  let ask = fn() {
+    process.spawn_unlinked(fn() {
+      gate.ask(
+        gate: gate.gate,
+        work: board_process.Apply(marker(1)),
+        deadline_ms: bench.deadline_ms,
+        effects:,
+      )
+    })
+    bench.next_alarm(gate.alarms)
+  }
+  let _alarm = ask()
+  finish(next_request(gate))
+  assert process.receive(stops, within: 1000) == Ok(Nil)
+  // One that has gone off is not switched off.
+  ask().ring()
+  assert process.receive(gate.board.withdrawals, within: 1000) != Error(Nil)
+  finish(next_request(gate))
+  assert process.receive(stops, within: 10) == Error(Nil)
+  let _alarm = ask()
+  let _request = next_request(gate)
+  process.unlink(gate.gate.pid)
+  process.kill(gate.gate.pid)
+  assert process.receive(stops, within: 1000) == Ok(Nil)
+}
+
+/// O40. One request is in the hands of the gate when it fails, and one in its inbox.
+pub fn a_gate_that_fails_logs_no_payload_test() -> Nil {
+  let clock = bench.start_clock(bench.start_ms)
+  let arrivals = process.new_subject()
+  let now_ms = fn() {
+    let go_on = process.new_subject()
+    process.send(arrivals, go_on)
+    process.receive_forever(go_on)
+    // nolint: avoid_panic -- the crash under test
+    panic as "a crash on purpose"
+  }
+  let board =
+    Inbox(
+      requests: process.new_subject(),
+      ticks: process.new_subject(),
+      withdrawals: process.new_subject(),
+    )
+  let assert Ok(started) = gate.start(board:, now_ms:)
+  process.unlink(started.pid)
+  let gate =
+    GateBench(gate: started.data, board:, clock:, alarms: process.new_subject())
+  let logs =
+    capture_logs(fn() {
+      let first = ask_gate(gate, publish(name, rank: 1))
+      let assert Ok(go_on) = process.receive(arrivals, within: 1000)
+      let second = ask_gate(gate, publish(name, rank: 2))
+      process.send(go_on, Nil)
+      assert ending_of(first) == GateEnded(sent: False)
+      assert ending_of(second) == GateEnded(sent: False)
+    })
+  assert list.filter(logs, fn(log) { holds_payload(log.1) }) == []
+}
+
 /// O28: the gate looks at the deadline itself when the turn of a request comes.
 pub fn a_request_past_its_deadline_is_not_sent_test() -> Nil {
   let gate = start_gate()
@@ -369,6 +502,12 @@ type BoardBench {
 
 /// Starts a board that holds one pocket with one record.
 fn start_board() -> BoardBench {
+  start_board_with(save_last_lease_id: fn(_id) { Nil })
+}
+
+fn start_board_with(
+  save_last_lease_id save_last_lease_id: fn(Int) -> Nil,
+) -> BoardBench {
   let clock = bench.start_clock(bench.start_ms)
   let arrivals = process.new_subject()
   let applied = process.new_subject()
@@ -389,7 +528,7 @@ fn start_board() -> BoardBench {
         ),
         apply: bench.held_apply(holds: holds_low_markers, arrivals:, applied:),
         last_lease_id: 0,
-        save_last_lease_id: fn(_id) { Nil },
+        save_last_lease_id:,
         on_no_lease_id: fn(_cause) { Nil },
       ),
     )
@@ -517,6 +656,59 @@ pub fn a_withdrawn_pull_is_left_out_test() -> Nil {
   let assert Some(board_process.Applied(Batch(..))) =
     ask_board(board, Pull(consumer: "d", limit: 1))
   Nil
+}
+
+/// O18. The gate failed during a tick, so two pulls are in the inbox of the board,
+/// each from another gate. The withdrawal is for the second one.
+pub fn a_withdrawal_waits_for_its_own_pull_test() -> Nil {
+  let board = start_board()
+  let assert Some(board_process.Applied(Published(_))) =
+    ask_board(board, publish(RecordName("q", "r"), rank: 1))
+  let release = hold_board(board)
+  let caller = process.self()
+  let first =
+    give_board(
+      bench: board,
+      command: Pull(consumer: "c", limit: 1),
+      ticket: reference.new(),
+      caller:,
+    )
+  let ticket = reference.new()
+  let second =
+    give_board(
+      bench: board,
+      command: Pull(consumer: "d", limit: 1),
+      ticket:,
+      caller:,
+    )
+  process.send(board.board.withdrawals, ticket)
+  release()
+  let assert Some(board_process.Applied(Batch(..))) = answer_from(first)
+  assert answer_from(second) == None
+}
+
+/// O15: nobody sees a lease id before it is kept for the next board.
+pub fn no_lease_id_goes_out_before_it_is_kept_test() -> Nil {
+  let saves = process.new_subject()
+  let board =
+    start_board_with(save_last_lease_id: fn(id) {
+      let go_on = process.new_subject()
+      process.send(saves, #(id, go_on))
+      process.receive_forever(go_on)
+    })
+  let done =
+    give_board(
+      bench: board,
+      command: Pull(consumer: "c", limit: 1),
+      ticket: reference.new(),
+      caller: process.self(),
+    )
+  let assert Ok(#(id, go_on)) = process.receive(saves, within: 1000)
+  assert process.receive(done, within: 10) == Error(Nil)
+  process.send(go_on, Nil)
+  let assert Some(board_process.Applied(Batch(lease_id:, ..))) =
+    answer_from(done)
+  assert lease_id.to_int(lease_id) == id
 }
 
 /// O17: the client has gone, and with it the process of its request.
@@ -719,9 +911,9 @@ pub fn the_ticker_pauses_when_the_board_is_done_test() -> Nil {
 
 // ------------------------------------------------------ failure, restart ---
 
-/// O5 and O7.
-pub fn a_board_that_fails_starts_again_empty_test() -> Nil {
-  // The ticker is the last to start, and this one waits for the test.
+/// The ticker is the last to start. From the second on, each waits until the test
+/// answers the subject that comes here.
+fn start_with_held_ticker() -> #(Bench, Subject(Subject(Nil))) {
   let starts = process.new_subject()
   let bench =
     bench.start_with(holds: holds_low_markers, change: fn(settings) {
@@ -740,6 +932,12 @@ pub fn a_board_that_fails_starts_again_empty_test() -> Nil {
       Settings(..settings, effects: Effects(..settings.effects, set_alarm:))
     })
   let assert Ok(_first_start) = process.receive(starts, within: 1000)
+  #(bench, starts)
+}
+
+/// O5 and O7.
+pub fn a_board_that_fails_starts_again_empty_test() -> Nil {
+  let #(bench, starts) = start_with_held_ticker()
   let assert Ok(old) = board_owner.handle(bench.service)
   assert board_owner.now_ms(bench.service) == bench.start_ms
   let _created = bench.run(bench:, command: publish(name, rank: 1))
@@ -882,6 +1080,44 @@ pub fn the_fourth_failure_ends_the_service_test() -> Nil {
   assert board_owner.stop(bench.service)
     == StopReport(EndedByItself, EndedByItself, EndedByItself)
   bench.end(bench)
+}
+
+fn register_board(warden: warden.Warden, board: Pid) -> Nil {
+  let inbox =
+    Inbox(
+      requests: process.new_subject(),
+      ticks: process.new_subject(),
+      withdrawals: process.new_subject(),
+    )
+  warden.board_started(warden:, pid: board, inbox:)
+}
+
+fn register_gate(warden: warden.Warden, gate: Pid) -> Nil {
+  let address = gate.Address(pid: gate, messages: process.new_subject())
+  warden.gate_started(warden:, address:)
+}
+
+/// A new board is there, and the warden has not heard yet that the gate and the
+/// ticker of the old one have ended.
+pub fn a_new_board_does_not_serve_with_the_old_gate_test() -> Nil {
+  let warden = warden.new()
+  let assert Ok(_) = warden.start(warden, on_failure: fn(_failure) { Nil })
+  let idle = fn() { process.spawn_unlinked(process.sleep_forever) }
+  let #(board, gate, new_gate, ticker) = #(idle(), idle(), idle(), idle())
+  register_board(warden, board)
+  register_gate(warden, gate)
+  warden.ticker_started(warden:, pid: ticker)
+  assert warden.readiness(warden) == Ok(Nil)
+  register_board(warden, idle())
+  assert warden.readiness(warden) == Error(Restarting)
+  register_gate(warden, new_gate)
+  assert warden.readiness(warden) == Error(Restarting)
+  // The late news is about the old one.
+  kill_and_wait(board)
+  kill_and_wait(ticker)
+  warden.ticker_started(warden:, pid: idle())
+  let assert Ok(gate.Address(pid:, ..)) = warden.gate(warden)
+  assert pid == new_gate
 }
 
 /// The warden waits for nobody: here the board's supervisor ends before the board,
@@ -1162,6 +1398,83 @@ pub fn a_stop_lets_the_board_finish_its_command_test() -> Nil {
   bench.end(bench)
 }
 
+/// O4: the report tells the truth also if the stop comes while the parts start.
+pub fn a_stop_waits_for_parts_that_are_starting_test() -> Nil {
+  let warden = warden.new()
+  let assert Ok(_) = warden.start(warden, on_failure: fn(_failure) { Nil })
+  let idle = fn() { process.spawn_unlinked(process.sleep_forever) }
+  let #(supervisor, board, gate, ticker) = #(idle(), idle(), idle(), idle())
+  let answers = process.new_subject()
+  process.spawn(fn() { process.send(answers, warden.begin_stop(warden)) })
+  let _stopping =
+    wait_until(fn() {
+      case warden.readiness(warden) {
+        Error(Stopping) -> Ok(Nil)
+        _ -> Error(Nil)
+      }
+    })
+  register_board(warden, board)
+  register_gate(warden, gate)
+  warden.ticker_started(warden:, pid: ticker)
+  assert process.receive(answers, within: 10) == Error(Nil)
+  warden.supervisor_started(warden:, pid: supervisor)
+  assert process.receive(answers, within: 1000)
+    == Ok(Running(
+      supervisor: Some(supervisor),
+      board: Some(board),
+      gate: Some(gate),
+      ticker: Some(ticker),
+    ))
+}
+
+/// The same when they start again. The ticker starts last, and waits for the test.
+pub fn a_stop_during_a_restart_stops_the_new_parts_test() -> Nil {
+  let #(bench, starts) = start_with_held_ticker()
+  process.kill(pid_of(bench, Board))
+  let assert Ok(go_on) = process.receive(starts, within: 1000)
+  let reports = process.new_subject()
+  process.spawn(fn() { process.send(reports, board_owner.stop(bench.service)) })
+  assert process.receive(reports, within: 10) == Error(Nil)
+  process.send(go_on, Nil)
+  assert process.receive(reports, within: 1000)
+    == Ok(StopReport(EndedByItself, EndedByItself, EndedByItself))
+  // The warden and the sibling.
+  assert list.length(children(bench.root)) == 2
+  assert process.receive(bench.failures, within: 0) == Error(Nil)
+  bench.end(bench)
+}
+
+/// Something killed the supervisor of the board, and the board is in a command.
+pub fn a_stop_ends_a_board_that_lost_its_supervisor_test() -> Nil {
+  let bench = start()
+  let _active = bench.send(bench:, command: marker(1))
+  let arrival = bench.next_arrival(bench)
+  let assert [_warden, _sibling, supervisor] = children(bench.root)
+  kill_and_wait(supervisor)
+  assert process.receive(bench.failures, within: 1000)
+    == Ok(RestartLimitReached)
+  assert board_owner.stop(bench.service).board == board_owner.Killed
+  assert !process.is_alive(arrival.board)
+  bench.end(bench)
+}
+
+/// The flag takes more than a supervisor does.
+pub fn a_stop_takes_any_time_limit_test() -> Nil {
+  let bench =
+    bench.start_with(holds: holds_low_markers, change: fn(settings) {
+      Settings(..settings, stop_within_ms: 9_223_372_036_854_775_807)
+    })
+  let _active = bench.send(bench:, command: marker(1))
+  let arrival = bench.next_arrival(bench)
+  let reports = process.new_subject()
+  process.spawn(fn() { process.send(reports, board_owner.stop(bench.service)) })
+  assert process.receive(reports, within: 10) == Error(Nil)
+  bench.let_go(arrival)
+  assert process.receive(reports, within: 1000)
+    == Ok(StopReport(EndedByItself, EndedByItself, EndedByItself))
+  bench.end(bench)
+}
+
 pub fn a_stop_kills_a_board_that_does_not_finish_test() -> Nil {
   let bench =
     bench.start_with(holds: holds_low_markers, change: fn(settings) {
@@ -1199,6 +1512,18 @@ pub fn a_stop_logs_no_error_and_reports_no_failure_test() -> Nil {
   assert logs == []
   assert process.receive(first.failures, within: 0) == Error(Nil)
   assert process.receive(second.failures, within: 0) == Error(Nil)
+}
+
+/// The program itself has a board.
+pub fn the_program_starts_the_board_test() -> Nil {
+  let assert Ok(root) =
+    pachinko.start_supervisor(host: "127.0.0.1", port: 0, on_start: fn(_) {
+      Nil
+    })
+  let assert [_warden, _listener, board_supervisor] = children(root.pid)
+  assert list.length(children(board_supervisor)) == 3
+  process.unlink(root.pid)
+  stop_supervisor(root.pid)
 }
 
 /// The settings that the command line gives.
@@ -1320,6 +1645,20 @@ pub fn the_effects_of_the_system_work_test() -> Nil {
       let stop = effects.set_alarm(alarm, 20)
       stop()
       assert process.receive(alarm, within: 40) == Error(Nil)
+      // One that has gone off takes its message back.
+      let waiting = message_queue_length(process.self())
+      let stop = effects.set_alarm(alarm, 0)
+      let _rang =
+        wait_until(fn() {
+          case message_queue_length(process.self()) == waiting {
+            True -> Error(Nil)
+            False -> Ok(Nil)
+          }
+        })
+      stop()
+      assert process.receive(alarm, within: 0) == Error(Nil)
+      // The flags take more than a timer of Erlang does.
+      effects.set_alarm(alarm, 9_223_372_036_854_775_807)()
       let assert Ok(again) = effects.start(system)
       assert again.seed != effects.seed
     }
