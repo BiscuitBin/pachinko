@@ -32,10 +32,9 @@
 --   None (decision 0041).
 --
 -- Vocabulary
---   This module defines the words it shares with
---   docs/specs/pachinko.allium, which refers here and adds what
---   pockets, leases and time bring. Decided by the maintainer on
---   2026-12-30.
+--   This module defines its own words. docs/specs/pachinko.allium
+--   defines the board's, and refers to no other module. Decided by the
+--   maintainer on 2027-01-01.
 --   Record queue: one pocket's records, in order, with at most one open
 --     held set. "Queue" alone means a record queue here and in
 --     record-queue-py.

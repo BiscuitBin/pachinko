@@ -27,9 +27,9 @@
 --   in a stated order and reports them.
 --
 -- Excludes
---   - How one pocket stores records, held sets and past ranks internally:
---     this module states only what the board sees and needs from a pocket
---     (PocketWork).
+--   - How one pocket stores records, held sets and remembered ranks
+--     internally: this module states only what the board sees and needs
+--     from a pocket (PocketWork).
 --   - How fast pocket ordering is: decision 0023.
 --   - New pockets first: decision 0038 rules how it behaves, for after
 --     the MVP. Only the flag's name and the priority model are open. For
@@ -83,9 +83,9 @@
 --     decision 0030; grammar on 2026-12-10) and on 2027-01-01 (states).
 --   Pocket queue: the order of the queued pockets, smallest position
 --     first. Not the record queue, which orders the records of one
---     pocket. Never primary queue or secondary queue: say the pocket
---     queue and the pocket's record queue. Decided by the maintainer on
---     2027-01-01.
+--     pocket. Decided by the maintainer on 2027-01-01. Never primary queue
+--     or secondary queue: say the pocket queue and the pocket's record
+--     queue.
 --   Record queue: one pocket's records, in position order.
 --   Record: the one slot a record key has in a pocket, carrying its
 --     latest rank and payload. Never message.
@@ -102,16 +102,19 @@
 --     itself is never called a version.
 --   Rank: the publisher-supplied order between the versions of one key in
 --     one pocket; higher wins. Ranks of different keys or different
---     pockets are never compared. A signed 64-bit integer;
---     valid_rank(rank) is a black box: whether rank is between
---     -9223372036854775808 and 9223372036854775807 inclusive (-2^63 to
---     2^63 - 1). A rank's form on the wire is outside this module and may
---     differ from this bound. Decided by the maintainer on 2026-12-05.
+--     pockets are never compared. Decided by the maintainer on 2027-01-01.
+--     A signed 64-bit integer; valid_rank(rank) is a black box: whether
+--     rank is between -9223372036854775808 and 9223372036854775807
+--     inclusive (-2^63 to 2^63 - 1). A rank's form on the wire is outside
+--     this module and may differ from this bound. Decided by the
+--     maintainer on 2026-12-05.
 --   Remembered rank: the highest rank accepted for a key in a pocket,
 --     which still judges a publish after the key has left that pocket. It
 --     applies to a pocket key and a record key together, so one record
 --     key in two pockets has two. A key leaves its pocket when a lease's
 --     end removes its record. Decided by the maintainer on 2027-01-01.
+--   Deliverable: a record that can be handed out once its pocket can be
+--     claimed (a parked pocket can have deliverable records).
 --   Queued, held (of a record): a queued record waits in its pocket to be
 --     pulled; a held record has been handed out under an active lease and
 --     stays held until that lease ends.
@@ -250,9 +253,14 @@ value BatchRecord {
 }
 
 -- One record held under an active lease, as the board sees it. payload
--- carries the held version's bytes and optional trace context whole;
--- nacked_at is set when and only when mark = Mark.nacked. Consuming
--- exposes key, rank, payload and mark. Chosen by the team.
+-- carries the held version's bytes and optional trace context whole.
+-- held_records in a PocketWork answer is the board's picture of the
+-- pocket after the call, in the same outcome; code may read it and need
+-- not get it back from the call. nacked_at is the time that the board
+-- itself gave with the first nack (set when and only when
+-- mark = Mark.nacked), and equals the note that comes back with the shed
+-- version. Consuming exposes key, rank, payload and mark. Chosen by the
+-- team.
 value HeldRecord {
     key: String
     rank: Integer
@@ -338,52 +346,53 @@ contract PocketWork {
         -- (b) rank < highest -> refusal = null, outcome =
         --     PublishOutcome.stale, shed holds the incoming version whole
         --     (trace context included) with reason = ShedReason.stale and
-        --     note = null, revived = false, used = 0; pocket state,
-        --     position and held view unchanged.
+        --     note = null, revived = false, used = 0; pocket unchanged.
         -- (c) no highest or rank > highest -> refusal = null, outcome is
-        --     never PublishOutcome.created: if record_key has no live
-        --     version in pocket then outcome = PublishOutcome.new_key and
-        --     shed = null; else outcome = PublishOutcome.superseded and
-        --     shed is null (if only a held version stood, so the new
-        --     version waits behind it) or the displaced unheld or waiting
-        --     version whole (trace context included) with reason =
-        --     ShedReason.superseded and note = null. An unheld supersede
-        --     keeps its place in the order; a waiting supersede keeps the
-        --     first waiting version's arrival place. A publish without a
-        --     trace context never inherits one from a replaced or held
-        --     version.
-        -- revived is true if and only if pocket was idle or parked before
-        -- the call (becoming queued at next_number + used - 1); an in-line
-        -- pocket keeps its position and held view. Exact used: in line,
-        -- new_key or superseded with shed = null uses 1, superseded with
-        -- shed != null uses 0; revival adds 1 (new_key uses 2, superseded
-        -- with shed != null uses 1; superseded with shed = null cannot
-        -- revive an idle or parked pocket).
+        --     never PublishOutcome.created: if record_key has no record in
+        --     pocket, queued or held, whatever its mark, then outcome =
+        --     PublishOutcome.new_key and shed = null; else outcome =
+        --     PublishOutcome.superseded and shed is null (if only a held
+        --     version stood, so the new version is deferred behind it) or
+        --     the displaced unheld or deferred version whole (trace
+        --     context included) with reason = ShedReason.superseded and
+        --     note = null. An unheld supersede keeps its place in the
+        --     order; a deferred supersede keeps the first deferred
+        --     version's arrival place. A publish without a trace context
+        --     never inherits one from a replaced or held version.
+        -- In case (c), revived is true if and only if pocket was idle or
+        -- parked before the call (becoming queued at next_number + used -
+        -- 1); an in-line pocket keeps its position and held view. Cases
+        -- (a) and (b) never revive a pocket. Exact used in case (c): in
+        -- line, new_key or superseded with shed = null uses 1, superseded
+        -- with shed != null uses 0; revival adds 1 (new_key uses 2,
+        -- superseded with shed != null uses 1; superseded with shed = null
+        -- cannot revive an idle or parked pocket).
 
     @invariant PullResult
         -- Here eligible is the number of keys in pocket with a queued
         -- record and no held one.
         -- On a queued pocket with limit >= 1: opens a hold (state becomes
-        -- held, keeping pocket.position), returns non-empty records (the
-        -- first min(limit, eligible) queued records in record-position
-        -- order smallest first, each with its whole payload, trace context
-        -- included, and mark = Mark.unsettled) and the full held_records
-        -- in held-position order smallest first (mark = Mark.unsettled,
-        -- nacked_at = null).
+        -- held, keeping pocket.position) and returns non-empty records
+        -- (the first min(limit, eligible) queued records in
+        -- record-position order smallest first, each with its whole
+        -- payload, trace context included, and mark = Mark.unsettled).
         -- On a held pocket: keeps the hold and pocket.position. With
-        -- limit < 1, returns empty records and unchanged held_records.
-        -- With limit >= 1, returns the first min(limit, eligible) unheld
-        -- queued keys (at most one visit per key per hold) in
-        -- record-position order smallest first (mark = Mark.unsettled),
-        -- and the full held_records in held-position order smallest first,
-        -- preserving existing marks and nacked_at and setting
-        -- mark = Mark.unsettled and nacked_at = null on newly added ones.
+        -- limit < 1, returns empty records. With limit >= 1, returns the
+        -- first min(limit, eligible) unheld queued keys (at most one visit
+        -- per key per hold) in record-position order smallest first
+        -- (mark = Mark.unsettled).
+        -- In every case, held_records is the full held list in
+        -- held-position order smallest first: each pull adds to
+        -- held_records exactly the versions in records (same key, rank,
+        -- whole payload and mark = Mark.unsettled, with nacked_at = null)
+        -- and leaves all earlier held records, their marks and their
+        -- nacked_at unchanged.
 
     @invariant AckAndNackResult
         -- On a held pocket: returns refusal = Refusal.record_not_held if
         -- record_key is absent from held_records, or refusal =
         -- Refusal.mark_conflict if record_key already carries the opposite
-        -- mark (nacked on ack, acked on nack), leaving held_records
+        -- mark (nacked on ack, acked on nack), leaving the pocket
         -- unchanged. Otherwise returns refusal = null and held_records in
         -- the same held-position order with record_key marked acked
         -- (nacked_at = null) or nacked (nacked_at = note on the first
@@ -393,28 +402,28 @@ contract PocketWork {
     @invariant EndHoldResult
         -- On a held pocket (Place.move with non-null position; Place.keep
         -- or Place.park with position = null): reconciles each held record
-        -- by its mark and whether a newer version waited behind it, alike
-        -- for keep, move and park:
-        -- - unsettled, no waiting version: stays deliverable and keeps its
-        --   place in the order; nothing shed.
-        -- - unsettled, with waiting version: the held version is shed with
-        --   reason = ShedReason.superseded and note = null; the newest
-        --   waiting version becomes deliverable and keeps its place in the
-        --   order (the held version's place).
-        -- - acked, no waiting version: consumed and leaves the pocket;
+        -- by its mark and whether a newer version was deferred behind it,
+        -- alike for keep, move and park:
+        -- - unsettled, no deferred version: stays deliverable and keeps
+        --   its place in the order; nothing shed.
+        -- - unsettled, with deferred version: the held version is shed
+        --   with reason = ShedReason.superseded and note = null; the
+        --   newest deferred version becomes deliverable and keeps its
+        --   place in the order (the held version's place).
+        -- - acked, no deferred version: consumed and leaves the pocket;
         --   nothing shed.
-        -- - acked, with waiting version: the held version is consumed
-        --   (nothing shed); the newest waiting version becomes deliverable
-        --   and takes the place of its arrival (the first waiting
-        --   version's arrival if superseded while waiting).
-        -- - nacked, no waiting version: shed with reason =
+        -- - acked, with deferred version: the held version is consumed
+        --   (nothing shed); the newest deferred version becomes
+        --   deliverable and takes the place of its arrival (the first
+        --   deferred version's arrival if superseded while deferred).
+        -- - nacked, no deferred version: shed with reason =
         --   ShedReason.nacked and note = its stored nacked_at; leaves the
         --   pocket.
-        -- - nacked, with waiting version: the held version is shed with
+        -- - nacked, with deferred version: the held version is shed with
         --   reason = ShedReason.nacked and note = its stored nacked_at;
-        --   the newest waiting version becomes deliverable and takes the
-        --   place of its arrival (the first waiting version's arrival if
-        --   superseded while waiting).
+        --   the newest deferred version becomes deliverable and takes the
+        --   place of its arrival (the first deferred version's arrival if
+        --   superseded while deferred).
         -- shed lists every shed version once, with its whole payload
         -- (trace context included), in held-position order smallest first.
         -- fate: Place.move with deliverable records left ->
@@ -439,9 +448,10 @@ contract PocketWork {
         -- before end_hold.
 
     @invariant PerPocketNamesAndRanks
-        -- Every live, held, waiting, past-rank or shed key, rank and whole
-        -- payload of a pocket p comes from an accepted create or publish
-        -- on that same p. Because the board checks valid_rank and
+        -- Every queued, held, deferred or shed version's key, rank and
+        -- whole payload, and every remembered key and rank (which carries
+        -- no payload), of a pocket p comes from an accepted create or
+        -- publish on that same p. Because the board checks valid_rank and
         -- valid_record_name before every create and publish, every key and
         -- rank in p in any state stays valid for p.key and in range.
 
@@ -450,44 +460,45 @@ contract PocketWork {
         -- used) in fixed role order — create: pocket offered, record
         -- offered + 1; reviving new_key: record offered, pocket offered +
         -- 1; reviving superseded: pocket offered; in-line new_key or first
-        -- waiting version behind a held record: offered; end_hold with
+        -- deferred version behind a held record: offered; end_hold with
         -- Place.move and fate = PocketFate.queued: pocket offered.
         -- Retained and promoted places spend nothing, and the unspent
         -- suffix stays free. Together with BoardPromises.NumbersRise,
         -- every record position is unique across all pockets and below
-        -- board.next_position, and every waiting arrival position is
+        -- board.next_position, and every deferred arrival position is
         -- unoccupied by any record in any pocket, strictly above its held
         -- record's position, unique across all pockets and below
-        -- board.next_position (so promoting a waiting version at hold end
+        -- board.next_position (so promoting a deferred version at hold end
         -- keeps record positions unique; decided by the maintainer on
         -- 2026-11-24).
 
     @invariant MonotonicKeyRanks
         -- Distinct versions of a key handed out by a pocket strictly rise
-        -- in rank (an unsettled record with no waiting version hands out
+        -- in rank (an unsettled record with no deferred version hands out
         -- the same version when pulled again). No record is ever removed
         -- for capacity, and no key's highest accepted rank is ever dropped
         -- for capacity or age for as long as the pocket exists.
 
     @invariant NoSilentDropOnNormalReturn
-        -- On a normal return from any operation, every accepted version
-        -- leaves either acked or reported once in shed; nothing leaves
-        -- silently. The drop-panic case when dropping an acked payload is
-        -- outside normal return (see Lease end).
+        -- Each version that leaves during an operation that returns
+        -- normally leaves either consumed after an ack or reported once in
+        -- shed; nothing leaves silently. The drop-panic case when dropping
+        -- an acked payload is outside normal return (see Lease end).
 }
 
 -- What the board promises every pocket it calls. Chosen by the team.
 contract BoardPromises {
     @invariant NumbersRise
-        -- Every number offered to a pocket (next_number on create or
-        -- publish, and position on end_hold with Place.move) comes from
-        -- board.next_position, starting at 0 and advancing by the exact
-        -- count used on each call. Before a publish or a release,
-        -- board.next_position <= 2^63 - 3. Ticks, refusals and end_hold
-        -- with Place.keep or Place.park spend 0; end_hold with Place.move
-        -- spends 1 if and only if fate is PocketFate.queued. Every offered
-        -- number is above every number any pocket or record has used, and
-        -- only the unspent suffix is offered again.
+        -- These promises hold while board.next_position is at most
+        -- 2^63 - 3 before a publish or a release: every number offered to
+        -- a pocket (next_number on create or publish, and position on
+        -- end_hold with Place.move) comes from board.next_position,
+        -- starting at 0 and advancing by the exact count used on each
+        -- call, end_hold with Place.move spends 1 if and only if fate is
+        -- PocketFate.queued, every offered number is above every number
+        -- any pocket or record has used, and only the unspent suffix is
+        -- offered again. Ticks, refusals and end_hold with Place.keep or
+        -- Place.park always spend 0.
 }
 
 ------------------------------------------------------------
@@ -532,9 +543,9 @@ external entity Consumer {
 -- What the board sees of one pocket: its key, its state, its place in
 -- line while queued or held, and the records held under its active lease.
 -- position is the truth about a pocket's place in line; any index is
--- worked out from it. The pocket's own records and past ranks stay behind
--- PocketWork. States and position-as-truth decided by the maintainer on
--- 2027-01-01; board-side projection chosen by the team.
+-- worked out from it. The pocket's own records and remembered ranks stay
+-- behind PocketWork. States and position-as-truth decided by the
+-- maintainer on 2027-01-01; board-side projection chosen by the team.
 entity Pocket {
     key: String
     state: queued | held | idle | parked
@@ -563,8 +574,7 @@ entity Pocket {
     }
 
     invariant HeldOnlyHasHeldRecords {
-        (is_held implies held_records.count > 0)
-        and (held_records.count > 0 implies is_held)
+        if is_held: held_records.count > 0 else: held_records.count = 0
     }
 
     invariant OneHeldEntryPerKey {
@@ -893,7 +903,8 @@ rule RefuseStartInvalidConfig {
 -- of calling the pocket in its full pre-state (unexposed pocket state
 -- included). It mutates nothing while rule guards are checked, and
 -- commits atomically with the board's updates in the selected rule. Code
--- makes the call once and uses what it returns. Chosen by the team.
+-- makes the call once and uses what it returns. Allium gives
+-- PocketWork.op(...) no meaning of its own. Chosen by the team.
 --
 -- The pocket queue stores nothing of its own here. Only queued pockets
 -- are in it: a held pocket keeps its position and is not in the order
@@ -924,13 +935,13 @@ rule RefuseStartInvalidConfig {
 -- Publish --------------------------------------------------
 -- Six rules share the trigger with disjoint guards: three accepting rules
 -- and three refusing rules. Against the highest rank previously accepted
--- for that key in that pocket (if any, whether the key is live, held or
--- has left the pocket), an equal rank is refused as equal_rank whatever
--- its payload, a lower rank is accepted as stale and shed at once, and a
--- higher rank (or a key never seen in that pocket) is accepted. Decided
--- by the maintainer on 2026-11-13, closing open question 9, on
--- 2026-11-16, closing open question 1, and on 2027-01-01 for a key that
--- has left its pocket.
+-- for that key in that pocket (if any, whether the key has a record,
+-- queued or held, or has left the pocket), an equal rank is refused as
+-- equal_rank whatever its payload, a lower rank is accepted as stale and
+-- shed at once, and a higher rank (or a key never seen in that pocket) is
+-- accepted. Decided by the maintainer on 2026-11-13, closing open
+-- question 9, on 2026-11-16, closing open question 1, and on 2027-01-01
+-- for a key that has left its pocket.
 --
 -- Refusals are checked in order: RefusePublishRankOutOfRange refuses a
 -- rank outside the signed 64-bit range (not valid_rank(rank)) as
@@ -1141,11 +1152,11 @@ rule PullClaimsFrontPocket {
     -- active lease fails it even with a pocket queued, and is answered
     -- by PullClaimsNothing.
     requires: limit >= 1
-    let waiting = Pockets where is_queued
-    requires: waiting.count > 0
-    let pocket = min_by(waiting, p => p.position)
+    let queued_pockets = Pockets where is_queued
+    requires: queued_pockets.count > 0
+    let pocket = min_by(queued_pockets, p => p.position)
     let capped = min(limit, config.max_pull_batch)
-    -- pocket is queued (waiting) and capped >= 1 (limit >= 1 and
+    -- pocket is queued (queued_pockets) and capped >= 1 (limit >= 1 and
     -- PullBatchPositive), so PocketWork.pull opens a hold with a
     -- non-empty batch.
     let answer = PocketWork.pull(pocket, capped)
@@ -1184,8 +1195,8 @@ rule PullFindsNoPocket {
     when: Pull(board, consumer, limit)
     requires: not exists Lease{consumer: consumer, status: active}
     requires: limit >= 1
-    let waiting = Pockets where is_queued
-    requires: waiting.count = 0
+    let queued_pockets = Pockets where is_queued
+    requires: queued_pockets.count = 0
     ensures: NoPocketAvailable(consumer: consumer)
 }
 
@@ -1641,10 +1652,12 @@ rule LeaseExpiryKeepsPlace {
 -- lapses, the numbers used and the shed entries. The invariants hold after
 -- the whole of it. PocketWork.NoSilentDropOnNormalReturn covers normal
 -- return only: if dropping the payload of an acked version panics inside
--- a pocket, the shed versions can be lost. The board must not lose one
--- this way, because EveryDropIsVisible allows no silent loss. Payloads of
--- plain bytes would run no code of a caller when they are dropped. How the
--- board does it is not settled yet.
+-- a pocket, the shed versions and the fate can be lost. The hold has
+-- still ended, and the pocket's state and position are as the rule puts
+-- them. The board must not lose a shed version this way, because
+-- EveryDropIsVisible allows no silent loss. Payloads of plain bytes would
+-- run no code of a caller when they are dropped. How the board does it is
+-- not settled yet.
 --
 -- The board keeps each shed version: a nacked one as a DeadLetter, with
 -- the consumer of the lease and the time of the nack, which is the note
@@ -1791,7 +1804,7 @@ invariant PocketKeyValid {
         valid_pocket_key(p.key)
 }
 
--- Unheld records, waiting versions and past-rank keys stay behind
+-- Unheld records, deferred versions and remembered keys stay behind
 -- PocketWork; PocketWork.PerPocketNamesAndRanks and the board's
 -- pre-validation keep every key and rank in every state valid for its
 -- pocket and in range.
@@ -1862,7 +1875,7 @@ invariant UniquePocketPosition {
 -- The invariants on numbers follow from next_position, which every number
 -- comes from: the positions of the pockets, the positions of the records
 -- and the arrivals of the versions deferred behind held ones. Record
--- positions and waiting arrival positions stay behind PocketWork;
+-- positions and deferred arrival positions stay behind PocketWork;
 -- BoardPromises.NumbersRise and PocketWork.ContiguousPrefixAllocation
 -- keep them unique across pockets, below next_position, unoccupied, and
 -- strictly above their held record's position.
@@ -1948,10 +1961,10 @@ surface Publishing {
         -- Nacked, it becomes a DeadLetter when its lease ends. Neither,
         -- and it loses a supersede or arrives with a valid record name
         -- (valid_record_name) and a rank in range (valid_rank) lower than
-        -- the stored one or, when its key has no record, the remembered
-        -- one, it becomes a Discard: at once when no consumer
-        -- holds it, and when the lease ends when a consumer does. So a
-        -- Discard is a version no consumer acked or nacked, and
+        -- the highest rank accepted for that key in that pocket, it
+        -- becomes a Discard: at once when no consumer holds it, and when
+        -- the lease ends when a consumer does. So a Discard is a version
+        -- no consumer acked or nacked, and
         -- one publish of a key ends in at most one of the two shed queues.
         -- Each Discard and DeadLetter keeps the version's whole
         -- payload, its trace context included, for as long as the entry
@@ -2201,10 +2214,11 @@ surface PocketBoundary {
 -- from the T31 review. The maintainer closed questions 9 and 10 on
 -- 2026-11-13. Question 9, a key published again under the lease that
 -- acked or nacked it: the record stays held until the lease ends, so
--- the publish is judged against it (see the Publish comment). Question
--- 10, a supersede shedding the version a consumer still holds: the held
--- version is not shed, and the held set is reconciled when the lease
--- ends (see PocketWork.PublishResult and the Lease end comment).
+-- the publish is judged against its latest rank (see the Publish
+-- comment). Question 10, a supersede shedding the version a consumer
+-- still holds: the held version is not shed, and the held set is
+-- reconciled when the lease ends (see PocketWork.PublishResult and the
+-- Lease end comment).
 -- The maintainer closed question 11, a stale publish touching its
 -- pocket, on 2026-11-16: it does not (see the Publish comment). On
 -- 2026-11-16 the maintainer also closed question 1, equal rank with a
