@@ -1,39 +1,43 @@
-//// The program: starts the top-level supervisor and keeps running.
+//// The program. scripts/run_gleam_serve.sh starts it.
 
-import gleam/erlang/process
+import argv
 import gleam/io
-import gleam/otp/actor.{type StartResult}
-import gleam/otp/static_supervisor.{type Supervisor} as supervisor
-import pachinko/http
-import pachinko/listener.{type ListenError}
+import pachinko/config
+import pachinko/effects
+import pachinko/log
+import pachinko/serve.{HelpWanted, Host, NotStarted, Stopped}
 
-/// Serves on the default address of docs/reference/configuration.md. This
-/// process is linked to the supervisor, so the program ends with it.
 pub fn main() -> Nil {
-  let assert Ok(_supervisor) =
-    start_supervisor(host: "127.0.0.1", port: 8080, on_start: fn(started) {
-      case started {
-        Ok(_port) -> Nil
-        Error(error) -> io.println_error("pachinko: " <> error.cause)
-      }
-    })
-  process.sleep_forever()
+  log.hold()
+  end_with_launcher()
+  let host =
+    Host(
+      system: effects.system(),
+      on_stop_signal: on_sigterm,
+      on_listening: fn(level, address) {
+        log.open(level)
+        io.println("listening on " <> address)
+      },
+      change: fn(settings) { settings },
+    )
+  case serve.run(arguments: argv.load().arguments, host:) {
+    HelpWanted -> {
+      io.print(config.usage())
+      end_program(0)
+    }
+    NotStarted(message:) -> {
+      io.println_error(message)
+      end_program(config.failure_exit_status)
+    }
+    Stopped(status:) -> end_program(status)
+  }
 }
 
-/// Starts the service. Only this starts a listener: the OTP application has no
-/// start module, so a test or lint run takes no port by itself. For `on_start`,
-/// see `listener.supervised`.
-pub fn start_supervisor(
-  host host: String,
-  port port: Int,
-  on_start on_start: fn(Result(Int, ListenError)) -> Nil,
-) -> StartResult(Supervisor) {
-  supervisor.new(supervisor.OneForOne)
-  |> supervisor.add(listener.supervised(
-    host:,
-    port:,
-    on_start:,
-    handle: http.route,
-  ))
-  |> supervisor.start
-}
+@external(erlang, "pachinko_serve_ffi", "on_sigterm")
+fn on_sigterm(run: fn() -> Nil) -> Nil
+
+@external(erlang, "pachinko_serve_ffi", "end_with_launcher")
+fn end_with_launcher() -> Nil
+
+@external(erlang, "pachinko_serve_ffi", "end_program")
+fn end_program(status: Int) -> Nil
