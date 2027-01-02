@@ -202,26 +202,24 @@ test-doc:
 test-doc-default:
     #!/bin/sh
     set -eu
-    for package in libpachinko pachinko libpachinko-py; do
-        tree=$(cargo tree --edges features --package "$package" --invert libpachinko --locked --offline)
-        case $tree in
-            *'libpachinko v'*) ;;
-            *) printf '%s\n' "$package: cargo tree does not list libpachinko" >&2; exit 1 ;;
-        esac
-        case $tree in
-            *'libpachinko feature "testing"'*) printf '%s\n' "$package: its doctest build enables libpachinko's testing feature" >&2; exit 1 ;;
-        esac
-    done
-    for package in record-queue record-queue-py; do
-        rq_tree=$(cargo tree --edges features --package "$package" --invert record-queue --locked --offline)
-        case $rq_tree in
-            *'record-queue v'*) ;;
-            *) printf '%s\n' "$package: cargo tree does not list record-queue" >&2; exit 1 ;;
-        esac
-        case $rq_tree in
-            *'record-queue feature "testing"'*) printf '%s\n' "$package: its default build enables record-queue's testing feature" >&2; exit 1 ;;
-        esac
-    done
+    # The first argument is a library, and the others are packages that use it.
+    testing_is_off() {
+        library=$1
+        shift
+        for package; do
+            tree=$(cargo tree --edges features --package "$package" --invert "$library" --locked --offline)
+            case $tree in
+                *"$library v"*) ;;
+                *) printf '%s\n' "$package: cargo tree does not list $library" >&2; exit 1 ;;
+            esac
+            case $tree in
+                *"$library feature \"testing\""*) printf '%s\n' "$package: its default build enables $library's testing feature" >&2; exit 1 ;;
+            esac
+        done
+    }
+    testing_is_off libpachinko libpachinko pachinko libpachinko-py
+    testing_is_off record-queue record-queue record-queue-py pocket libpachinko-py
+    testing_is_off pocket pocket libpachinko-py
     cargo test --doc --package libpachinko --locked
     cargo test --doc --package pachinko --locked
     cargo test --doc --package record-queue --locked
