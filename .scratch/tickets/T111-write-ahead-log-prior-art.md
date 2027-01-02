@@ -150,7 +150,7 @@ they are ruled on and applied, the status stays `todo`, and `T112` to `T116` are
 - **Outcome:** `.scratch/research/write-ahead-log/prior-art.md`. Prior art does not choose between A, B
   and C. RabbitMQ's quorum queues are closest to A, and Redis and Taquba are closest to B. None of
   the seven is a C. Each of the seven had an answer that left before its save, in some mode or
-  release; the one path without any is RabbitMQ's quorum queue.
+  release. In the paths of RabbitMQ's quorum queues that were checked, none was found.
 - **How it was checked:** two agents collected the claims. One reader checked the 84 claims on code
   at the cited place (15 upheld, 69 narrowed, none dropped). Another checked the claims from
   documentation. Nothing was installed, built or run.
@@ -160,9 +160,18 @@ Where this ticket's text was not followed:
 
 | Asked | Done | Decided by |
 | --- | --- | --- |
+| Start from `main` after the merge (§11) | Started at `a12026b` while its pull request was open, which merged during the work. `main` was merged in at `905fa92` | The maintainer asked to start at once |
 | `just initialize` at pickup | Not run: a `network` recipe, and the worktree was already set up | The team |
 | `just check-links-online` | Not run: a `network` recipe, and it needs the maintainer's leave | The team |
 | One review checkpoint | Two rounds, because round 1 found two high points. Round 2 read only the changed passages | The team |
+
+- **Verification:**
+
+| Command | Commit | Exit | Result |
+| --- | --- | --- | --- |
+| `just check` (baseline) | `a12026b` | 0 | "All checks passed and the worktree is unchanged." |
+| `just check` | `ea156c7` | 0 | "All checks passed and the worktree is unchanged." Later commits change only wording in the report and these notes |
+| `git diff --name-only origin/main...HEAD` | `ea156c7` | 0 | The report and this ticket |
 
 - **Review record:** two rounds of §14 on the report. Written by Antigravity CLI with Gemini 4
   Neon. Triage by a Claude Opus 5.6 session that did not review, and that wrote a few passages.
