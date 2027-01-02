@@ -103,8 +103,11 @@ branch; no Google runs; do not decide for the maintainer.
    exist), and `README.md`. Name the ticket that makes each change.
    End with four explicit questions for the maintainer: **(1) which form**, **(2) which limit for
    waiting time**, **(3) which storage engine, and why** (added: a tested package, or a log of our
-   own, each with its evidence; name every engine that was looked at, and say so if SlateDB was
-   the only one; say which form was tried on which engine), and **(4) what stays open**.
+   own, each with its evidence; say which form was tried on which engine), and **(4) what stays
+   open**. For (3) start from `.scratch/research/storage-durability/options-and-gcp-costs.md`, which
+   compares seven engines and finds two that fit, SlateDB and a log of our own. Say what has
+   changed since: versions, the choice of Kameo, and the weak point of our own log format (`T112`,
+   "Known limits").
 
 ### Added on 2027-01-02
 
