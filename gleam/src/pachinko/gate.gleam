@@ -84,11 +84,9 @@ pub fn ask(
     |> process.select_map(notices, Noticed)
     |> process.select_map(alarm, fn(_nil) { AlarmRang })
     |> process.select_specific_monitor(monitor, fn(_down) { GateDown })
-    |> wait(sent: False, withdraw: fn() {
+    |> wait(sent: False, stop_alarm:, withdraw: fn() {
       process.send(gate.messages, Withdraw(ticket))
     })
-  stop_alarm()
-  let _rang_late = process.receive(alarm, within: 0)
   process.demonitor_process(monitor)
   ending
 }
@@ -96,16 +94,24 @@ pub fn ask(
 fn wait(
   events: process.Selector(Event),
   sent sent: Bool,
+  stop_alarm stop_alarm: fn() -> Nil,
   withdraw withdraw: fn() -> Nil,
 ) -> Ending {
   case process.selector_receive_forever(events) {
-    Noticed(Sent) -> wait(events, sent: True, withdraw:)
-    Noticed(Ended(ending)) -> ending
+    Noticed(Sent) -> wait(events, sent: True, stop_alarm:, withdraw:)
+    Noticed(Ended(ending)) -> {
+      stop_alarm()
+      ending
+    }
     AlarmRang -> {
       withdraw()
-      wait(events, sent:, withdraw:)
+      // It rings only once.
+      wait(events, sent:, stop_alarm: fn() { Nil }, withdraw:)
     }
-    GateDown -> GateEnded(sent:)
+    GateDown -> {
+      stop_alarm()
+      GateEnded(sent:)
+    }
   }
 }
 
