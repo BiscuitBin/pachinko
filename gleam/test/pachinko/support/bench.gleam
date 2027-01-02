@@ -73,6 +73,7 @@ pub fn start_with(
       effects: fake_effects(clock:, sweeps:, timeouts:),
       on_failure: process.send(failures, _),
       apply: held_apply(holds:, arrivals:, applied:),
+      on_tick: fn(_report) { Nil },
       restart_window_s: 60,
     )
     |> change

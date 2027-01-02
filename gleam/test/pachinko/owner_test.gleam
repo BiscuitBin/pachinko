@@ -553,6 +553,7 @@ fn start_board_with(
         last_lease_id: 0,
         save_last_lease_id:,
         on_no_lease_id: fn(_cause) { Nil },
+        on_tick: fn(_report) { Nil },
       ),
     )
   let board = BoardBench(board: started.data, clock:, arrivals:, applied:)
@@ -794,6 +795,7 @@ pub fn a_board_with_a_broken_bound_does_not_start_test() -> Nil {
         last_lease_id: 0,
         save_last_lease_id: fn(_id) { Nil },
         on_no_lease_id: fn(_cause) { Nil },
+        on_tick: fn(_report) { Nil },
       ),
     )
   Nil

@@ -45,6 +45,8 @@ pub type Settings {
     on_failure: fn(Failure) -> Nil,
     /// `board.apply`, or what a test puts around it.
     apply: board_process.Apply,
+    /// Runs in the process of the board after each tick, when its change holds.
+    on_tick: fn(board.TickReport) -> Nil,
     /// How long a failure of the board counts towards giving up.
     restart_window_s: Int,
   )
@@ -80,6 +82,7 @@ pub fn settings(
     apply: fn(board: Board, command: Command, now_ms: Int, seed: Int) {
       board.apply(board:, command:, now_ms:, seed:)
     },
+    on_tick: fn(_report) { Nil },
     restart_window_s: 60,
   )
 }
@@ -132,16 +135,15 @@ fn start_board_supervisor(
 fn start_board(service: Service) -> StartResult(Nil) {
   let Service(settings:, warden:) = service
   use started <- result.map(
-    board_process.start(
-      board_process.Setup(
-        config: settings.board,
-        effects: settings.effects,
-        apply: settings.apply,
-        last_lease_id: warden.last_lease_id(warden),
-        save_last_lease_id: warden.save_last_lease_id(warden:, last_lease_id: _),
-        on_no_lease_id: warden.no_lease_id(warden:, cause: _),
-      ),
-    ),
+    board_process.start(board_process.Setup(
+      config: settings.board,
+      effects: settings.effects,
+      apply: settings.apply,
+      last_lease_id: warden.last_lease_id(warden),
+      save_last_lease_id: warden.save_last_lease_id(warden:, last_lease_id: _),
+      on_no_lease_id: warden.no_lease_id(warden:, cause: _),
+      on_tick: settings.on_tick,
+    )),
   )
   warden.board_started(warden:, pid: started.pid, inbox: started.data)
   actor.Started(pid: started.pid, data: Nil)

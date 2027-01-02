@@ -19,7 +19,9 @@ start_link(Name, Host, Port, Handle, LogCrash, OnActivity) ->
 
 listen(Name, Address, Port, Environment) ->
     Transport = #{
-        socket_opts => [{ip, Address}, {port, Port}],
+        %% A client that stops reading its reply is cut after 30 seconds. ranch would do
+        %% so by itself, and without it such a connection would stay for ever.
+        socket_opts => [{ip, Address}, {port, Port}, {send_timeout, 30000}, {send_timeout_close, true}],
         logger => ?MODULE,
         connection_type => supervisor,
         %% Connection supervisors stop one after another.
@@ -115,10 +117,12 @@ sockets(Connection) ->
 %% busy     a process handles a request, or a part of the reply has not been sent
 %% closing  the reply has been sent, and cowboy waits for the client to close. It has
 %%          set the socket option `linger`
+%% waiting  something is in the inbox: a request, a reply, or only the news that the
+%%          client has gone. So nobody can say that a reply was cut
 %% idle     anything else
 state(Connection) ->
-    case process_info(Connection, links) of
-        {links, Links} ->
+    case process_info(Connection, [links, message_queue_len]) of
+        [{links, Links}, {message_queue_len, Waiting}] ->
             {Sockets, Processes} = lists:partition(fun is_port/1, Links),
             %% One is the supervisor of the connections.
             IsBusy = length(Processes) > 1 orelse lists:any(fun is_sending/1, Sockets),
@@ -126,6 +130,7 @@ state(Connection) ->
             case {IsBusy, IsClosing} of
                 {true, _} -> busy;
                 {false, true} -> closing;
+                {false, false} when Waiting > 0 -> waiting;
                 {false, false} -> idle
             end;
         undefined ->

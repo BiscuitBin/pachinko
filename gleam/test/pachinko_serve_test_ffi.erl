@@ -9,7 +9,7 @@
 -export([start/2, start_unbuilt/1, start_without_erlang/1, start_held/2, is_held/1, release/1]).
 -export([start_with_file/3, vm_command/1, start_with_reader/1, close_reader/1]).
 -export([ output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1]).
--export([next_listener_is_shut/2, receive_text/2, capture_warnings/1]).
+-export([next_listener_is_shut/2, receive_text/2, capture_warnings/1, hold_connection/1, wait_for_inbox/1]).
 
 -define(launcher, "scripts/run_gleam_serve.sh").
 -define(program, ["gleam", "build", "erlang-shipment"]).
@@ -232,6 +232,31 @@ wait({program, Keeper, _, Folder}, Within) ->
 receive_text(Socket, Bytes) ->
     {ok, Text} = gen_tcp:recv(Socket, Bytes, 30000),
     Text.
+
+%% The process at the other end of this socket, which runs in this VM too.
+hold_connection(Socket) ->
+    {ok, Ours} = inet:sockname(Socket),
+    %% Idle: linked to the socket and to its supervisor, and nothing in the inbox.
+    IsIdle = fun(Pid) ->
+        case process_info(Pid, [links, message_queue_len]) of
+            [{links, [_, _] = Links}, {message_queue_len, 0}] ->
+                lists:any(fun(Link) -> is_port(Link) andalso inet:peername(Link) =:= {ok, Ours} end, Links);
+            _ ->
+                false
+        end
+    end,
+    Find = fun() ->
+        [Pid || Name <- maps:keys(ranch:info()), Pid <- ranch:procs(Name, connections), IsIdle(Pid)]
+    end,
+    Connection = wait_for(Find, 3000),
+    true = erlang:suspend_process(Connection),
+    Connection.
+
+wait_for_inbox(Connection) ->
+    wait_for(
+        fun() -> [true || {message_queue_len, N} <- [process_info(Connection, message_queue_len)], N > 0] end, 3000
+    ),
+    nil.
 
 can_connect(Port) ->
     case gen_tcp:connect({127, 0, 0, 1}, Port, [], 30000) of

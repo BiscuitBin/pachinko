@@ -116,7 +116,7 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
     board_owner.settings(config:, effects:, on_failure: fn(_failure) {
       process.send(events, ServiceFailed)
     })
-    |> log_ticks
+    |> fn(settings) { Settings(..settings, on_tick: log_tick) }
     |> host.change
     |> board_owner.new
   let on_listener_start = fn(started) {
@@ -149,6 +149,7 @@ fn start(config: Config, host: Host) -> Result(State, Outcome) {
       },
       on_activity: fn(activity) {
         process.send(events, RequestChanged(activity))
+        log_begin(activity)
       },
     )
   let listening = process.receive(listener_starts, within: 0)
@@ -256,21 +257,22 @@ fn answer(
   answer
 }
 
+/// A client can leave before its request has an answer, and then no other line
+/// names the request.
+fn log_begin(activity: Activity) -> Nil {
+  case activity {
+    RequestBegan(method:, path:, ..) ->
+      log.debug(fn() { describe(method, path) <> ": begins" })
+    RequestEnded(..) -> Nil
+  }
+}
+
 fn describe(method: String, path: String) -> String {
   log.quote(method) <> " " <> log.quote(path)
 }
 
-fn log_ticks(settings: Settings) -> Settings {
-  let apply = fn(board, command, now_ms, seed) {
-    let applied: #(board.Board, board.Answer) =
-      settings.apply(board, command, now_ms, seed)
-    case applied.1 {
-      board.Ticked(report:) -> log.trace(fn() { describe_tick(report) })
-      _ -> Nil
-    }
-    applied
-  }
-  Settings(..settings, apply:)
+fn log_tick(report: board.TickReport) -> Nil {
+  log.trace(fn() { describe_tick(report) })
 }
 
 fn describe_tick(report: board.TickReport) -> String {
