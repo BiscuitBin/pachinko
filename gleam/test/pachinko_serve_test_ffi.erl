@@ -37,13 +37,13 @@ start_unbuilt(Arguments) ->
     start(Folder, filename:join(Folder, "cwd"), filename:join(Folder, ?launcher), Arguments, []).
 
 %% With CDPATH, `cd` prints where it went, if the launcher is called by its relative
-%% name.
+%% name. `env` keeps that name, and the `exec` of a shell would make it absolute.
 start_without_erlang(Arguments) ->
     Folder = built_tree(),
     Tools = filename:join(Folder, "tools"),
     ok = filelib:ensure_path(Tools),
     [symlink(os:find_executable(Tool), filename:join(Tools, Tool)) || Tool <- ["dirname", "env", "ps", "sed", "sh", "tr"]],
-    start(Folder, Folder, ?launcher, Arguments, [{<<"PATH">>, list_to_binary(Tools)}, {<<"CDPATH">>, <<".">>}]).
+    start(Folder, Folder, "env", [?launcher | Arguments], [{<<"PATH">>, list_to_binary(Tools)}, {<<"CDPATH">>, <<".">>}]).
 
 %% The launcher stops where it calls this tool, until `release`. Its temporary folder
 %% is the folder that it runs in.
@@ -236,6 +236,9 @@ receive_text(Socket, Bytes) ->
 can_connect(Port) ->
     case gen_tcp:connect({127, 0, 0, 1}, Port, [], 30000) of
         {ok, Socket} -> gen_tcp:close(Socket), true;
+        %% The listener closes just now. That does not show that the next one is refused, so
+        %% who waits for that has to ask again.
+        {error, econnreset} -> true;
         {error, econnrefused} -> false
     end.
 
