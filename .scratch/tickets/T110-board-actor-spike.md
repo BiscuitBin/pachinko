@@ -179,10 +179,71 @@ Build one stand-in three times without `axum` or `libpachinko`: tiny state plus 
 
 ## Done when
 
-- [ ] Trials 1 to 3 have results for each candidate (without and with additions), and every
+- [x] Trials 1 to 3 have results for each candidate (without and with additions), and every
       broken run was caught.
-- [ ] The report holds trial 4's four cells plus workers-equal-cores, trial 5's table, and the
+- [x] The report holds trial 4's four cells plus workers-equal-cores, trial 5's table, and the
       proposed decision 0019 text.
 - [ ] The maintainer's choice is recorded. Decision 0019 is unchanged.
 - [ ] The ticket branch changes only the report and this ticket, `just check` passes, and
       `git status --short` is empty.
+
+## Hand-back notes
+
+**Not done yet.** All trials have run and the report is written. The choices wait for the
+maintainer, so the status stays `todo` and trial 1 keeps its `[OPEN]` mark.
+
+| Waits for the maintainer | Where it stands |
+| --- | --- |
+| The candidate | Report, sections 1 and 2. Team proposal, not chosen: plain Tokio, a close call with Kameo |
+| The board's own thread | Report, section 6. Team proposal, not chosen: keep it |
+| The full inbox | Report, sections 4 and 9. Team proposal, not chosen: a short wait, then a clear refusal. It touches the ruling of 2026-11-24 on refusing a publish |
+
+- **Outcome:** `.scratch/research/board-actor-spike/README.md`. Each candidate passes trials 1 to 3
+  with our additions, and each of the 24 faults was caught on each of them.
+- **Verification on `f0de0e8`** (spike branch). Each line is the candidate's own program, which the
+  recipes `just trial N` and `just broken N` start for all three:
+
+  | Command | Runs | Result |
+  | --- | --- | --- |
+  | `<candidate> trial N` and `broken N`, for N = 1, 1f, 1g, 2, 3 | 30 | 30 with exit 0 |
+  | `plain-tokio-candidate broken 1g`, again | 20 | 20 with exit 0 |
+  | `<candidate> trial N` with the clean version (`just clean-one`) | 15 | 15 with exit 0 |
+  | `<candidate> trial4`, five rounds for each cell | 3 | 3 with exit 0 |
+
+  Trial 4 ran from a frozen copy. Its driver and the candidates' `actor.rs` are those of `242e65a`
+  and `f0de0e8`; only the clean versions beside them, which it does not use, changed afterwards.
+
+  At `55f997a` it was 29 of 30: the fault `SingleTimerAsRefused` escaped once on plain Tokio,
+  because it picked at random when two events were ready. It was repaired after that.
+- **Baseline** on `40a13dc`: `just check`, exit 0, "All checks passed and the worktree is unchanged."
+- **Final check** on `1e12a68`: `just check`, exit 0, "All checks passed and the worktree is
+  unchanged." After it came this note and three small corrections to the report; the check ran again
+  on the last commit.
+- **Found on the way:** `ractor-supervisor` 0.2.0 does not compile with `ractor` 0.16.7, so the
+  spike has a supervisor of its own, as the ticket allows. In Kameo 0.22.2,
+  for a message type other than `()`, `try_enqueue` panics in the caller when the mailbox is full or
+  closed, and `enqueue` when it is closed or its time limit ends.
+- **The code** is on the local branch `spike/t110-board-actor`, last commit `1020f33`, not pushed.
+
+Where this ticket's text was not followed:
+
+| Asked | Done | Decided by |
+| --- | --- | --- |
+| Trial 1 runs the rule that the maintainer chose | No rule was chosen yet, so all four rules and kept places were run as team proposals | The team |
+| Nothing more | Extra runs: clients that give up early, the race at the end of the wait, a workload under each rule, a lease id from before a restart, a middle load and calls from inside the service in trial 4 | The team |
+| Start after `T109` has merged, with its choice filled in | The work began on the branch of `T109`, which merged during it. The choice is still open | The team |
+| `cargo deny` with advisories | Not run: it needs the network | |
+
+- **Review record:** two rounds of §14 over both branches. The report was written by Antigravity
+  CLI with Gemini 4 Neon. Triage by a Claude Opus 5.6 session that had designed the trials and
+  written section 1, so no finding was rejected, and each "valid in part" rests on another
+  reviewer's words.
+  - Round 1, `ai_tmp/review/T110-1/verdicts.md`: conformance by Codex CLI with gpt-6.2-sol, 11
+    findings; breakage by Claude Code with Claude Opus 5.6, 12; a reading as the later builder by a
+    second Gemini 4 Neon, 9. 27 valid, 5 valid in part. The high ones changed the proposal for the
+    full inbox: waiting for two thirds of the deadline fails when clients give up early, which two
+    reviewers ran independently. They also restored a ruling that the proposed text had dropped, and
+    made the outcome of an accepted call after a panic "unknown".
+  - Round 2, `ai_tmp/review/T110-1-2/verdicts.md`: conformance by Codex CLI, 6 findings; breakage by
+    Claude Code, 5. All valid and applied. Two were high: a limit on requests in flight refuses
+    publishes too, and `503` `not_ready` of `/readyz` is a ruling, not a proposal.
