@@ -438,14 +438,38 @@ pub fn a_pull_answers_each_outcome_test() -> Nil {
   assert pull(9_223_372_036_854_775_807) == expected(record("b"))
 }
 
-/// `--max-pull-batch` is 10 here.
+/// `--max-pull-batch` is 10 here. The lease shows all that the consumer holds.
 pub fn a_pull_over_the_largest_batch_is_cut_down_test() -> Nil {
   use server <- with_server
-  list.each(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "l"], fn(key) {
+  list.each(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"], fn(key) {
     put(server:, name: "p/" <> key, body: version(rank: 1))
   })
-  let body = post(server:, path: "/consumers/c/pull", body: limit(11)).2
-  assert list.length(string.split(body, on: "record_key")) - 1 == 10
+  let pull = fn() { post(server:, path: "/consumers/c/pull", body: limit(11)) }
+  assert count_records(pull()) == 10
+  assert count_records(pull()) == 1
+  assert count_records(get(server, "/consumers/c/lease")) == 11
+}
+
+fn count_records(reply: Reply) -> Int {
+  list.length(string.split(reply.2, on: "record_key")) - 1
+}
+
+/// Each row has a trace context of its own.
+pub fn a_batch_keeps_what_each_row_carries_test() -> Nil {
+  use server <- with_server
+  let _created =
+    post(
+      server:,
+      path: "/records",
+      body: rows([
+        row_with(key: "a", rank: "1", payload: "YQ==", trace: "one"),
+        row_with(key: "b", rank: "-2", payload: "Yg==", trace: "two"),
+      ]),
+    )
+  assert string.ends_with(
+    pull(server, "c").2,
+    "\"records\":[{\"record_key\":\"a\",\"rank\":1,\"payload\":\"YQ==\",\"trace_context\":{\"traceparent\":\"one\"}},{\"record_key\":\"b\",\"rank\":-2,\"payload\":\"Yg==\",\"trace_context\":{\"traceparent\":\"two\"}}]}",
+  )
 }
 
 pub fn a_trace_context_comes_back_as_it_was_sent_test() -> Nil {
@@ -844,18 +868,43 @@ pub fn a_body_over_the_limit_is_not_read_to_its_end_test() -> Nil {
   assert rest(socket) == ""
 }
 
+/// The client is asked for its body, which shows that somebody reads it. What a
+/// broken chunk does before and after that is in `listener_test`.
 pub fn a_broken_chunk_answers_400_test() -> Nil {
   use server <- with_server
-  let headers = json_type <> "transfer-encoding: chunked\r\n"
+  let headers =
+    json_type <> "expect: 100-continue\r\ntransfer-encoding: chunked\r\n"
   let socket = connect(server.port)
-  send(
-    socket,
-    head(method: "PUT", path: "/records/p/k", headers:) <> "no size\r\n",
-  )
+  send(socket, head(method: "PUT", path: "/records/p/k", headers:))
+  assert receive_reply(socket) == #(100, [], "")
+  send(socket, "no size\r\n")
   let reply = receive_reply(socket)
   assert error(reply) == "400 bad_request"
   assert list.key_find(reply.1, "connection") == Ok("close")
   assert rest(socket) == ""
+}
+
+/// The publish waits at the board when its trailer breaks. It applies, and no reply
+/// says anything else.
+pub fn a_broken_trailer_does_not_deny_a_publish_test() -> Nil {
+  use server <- with_server
+  let body = version(rank: 1)
+  let headers = json_type <> "transfer-encoding: chunked\r\n"
+  let size = int.to_base16(string.code_unit_size(body))
+  let socket = connect(server.port)
+  send(
+    socket,
+    head(method: "PUT", path: "/records/held/k", headers:)
+      <> size
+      <> "\r\n"
+      <> body
+      <> "\r\n0\r\nx: 1\r\n",
+  )
+  let arrival = bench.next_arrival(server.bench)
+  send(socket, string.repeat("x", times: 5000))
+  assert rest(socket) == ""
+  bench.let_go(arrival)
+  assert string.contains(pull(server, "c").2, "\"pocket_key\":\"held\"")
 }
 
 /// The client is asked for its body only when somebody reads it.
@@ -1099,6 +1148,7 @@ pub fn a_service_that_stops_finishes_what_it_has_test() -> Nil {
   assert get(server, "/readyz") == not_ready("stopping")
   bench.let_go(arrival)
   assert receive_reply(waiting) == ok("{\"outcome\":\"created\"}")
+  close(waiting)
   let body = version(rank: 1)
   let publish =
     request(method: "PUT", path: "/records/p/k", headers: json_type, body:)
@@ -1108,6 +1158,7 @@ pub fn a_service_that_stops_finishes_what_it_has_test() -> Nil {
   let _report = board_owner.stop(server.bench.service)
   send(open, publish)
   assert receive_reply(open) == closing(not_ready("stopping"))
+  close(open)
   assert_not_ready(server, "stopping")
 }
 
@@ -1201,6 +1252,7 @@ pub fn a_request_that_times_out_in_the_line_is_not_applied_test() -> Nil {
 
   bench.let_go(arrival)
   assert receive_reply(holder) == ok("{\"outcome\":\"created\"}")
+  list.each([holder, publish, pull, lease], close)
   assert get(server, "/consumers/c/lease") == no_lease
   assert put(server:, name: "q/k", body: version(rank: 1))
     == ok("{\"outcome\":\"created\"}")
@@ -1230,6 +1282,8 @@ pub fn a_request_that_times_out_at_the_board_still_applies_test() -> Nil {
   alarm.ring()
   timed_out(receive_reply(pull))
   bench.let_go(arrival)
+  close(publish)
+  close(pull)
   assert string.contains(
     get(server, "/consumers/lost/lease").2,
     "\"pocket_key\":\"held\"",
@@ -1286,6 +1340,7 @@ pub fn a_pull_whose_client_has_gone_takes_no_lease_test() -> Nil {
   wait_for_connections(server, count: 1)
   bench.let_go(arrival)
   assert receive_reply(holder) == ok("{\"outcome\":\"created\"}")
+  close(holder)
   assert get(server, "/consumers/gone/lease") == no_lease
   // `p` is still the first in line.
   assert string.contains(pull(server, "c").2, "\"pocket_key\":\"p\"")
@@ -1349,6 +1404,8 @@ pub fn a_board_that_fails_answers_503_until_the_next_one_runs_test() -> Nil {
   // The new board is empty, and the old connections are still good.
   send(waiting, put_request("q/k"))
   assert receive_reply(waiting) == ok("{\"outcome\":\"created\"}")
+  close(active)
+  close(waiting)
   assert get(server, "/consumers/c/lease") == no_lease
 }
 
@@ -1389,6 +1446,9 @@ pub fn an_unknown_refusal_answers_503_and_is_logged_test() -> Nil {
       assert pull(server, "c") == failed
     })
   let assert [#("error", first), #("error", second)] = logs
-  assert string.starts_with(first, "a request failed: panic in pachinko/http,")
-  assert string.starts_with(second, "a request failed: panic in pachinko/http,")
+  // The line number ends the text, so nothing of the request follows it.
+  let place = "a request failed: panic in pachinko/http, line "
+  let assert Ok(_line) = int.parse(string.remove_prefix(first, place))
+  let assert Ok(_line) = int.parse(string.remove_prefix(second, place))
+  Nil
 }

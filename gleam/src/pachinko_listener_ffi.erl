@@ -8,8 +8,11 @@
 -export([start_link/6, port/1, suspend/1, terminate/4, execute/2, has_body/1, read_body/3]).
 -export([error/2, warning/2]).
 
-%% What an idle connection has to close. It needs the linger_timeout below.
+%% What a connection that is not idle has at least to close.
 -define(closing_ms, 500).
+
+%% 49 days, the longest time that Erlang's timers take everywhere.
+-define(longest_wait_ms, 16#ffffffff).
 
 %% Starts the listener as a child of the calling supervisor. Started with
 %% cowboy:start_clear it would be a child of ranch, and outlive our supervisor.
@@ -25,16 +28,19 @@ listen(Name, Address, Port, Environment) ->
         socket_opts => [{ip, Address}, {port, Port}],
         logger => ?MODULE,
         connection_type => supervisor,
-        %% Connection supervisors stop one after another. With one of them, and a
-        %% short linger for each connection, a shutdown keeps to its time.
+        %% Connection supervisors stop one after another.
         num_conns_sups => 1,
+        %% docs/explanation/security-model.md leaves a cap to what stands in front.
+        max_connections => infinity,
         %% terminate/4 sets another.
         shutdown => ?closing_ms
     },
     Protocol = #{
         connection_type => supervisor,
         protocols => [http],
-        linger_timeout => 200,
+        %% How long a connection that closes after an early reply goes on reading. A
+        %% client that still sends its body would lose the reply by a reset.
+        linger_timeout => 2000,
         %% While a request runs, --request-timeout-ms is its only bound. These two
         %% would cut off a request that waits long for the board.
         idle_timeout => infinity,
@@ -44,7 +50,7 @@ listen(Name, Address, Port, Environment) ->
         env => Environment
     },
     #{start := {Module, Function, Arguments}} =
-        ranch:child_spec(Name, ranch_tcp, Transport, cowboy_clear, Protocol),
+        ranch:child_spec(Name, pachinko_transport_ffi, Transport, cowboy_clear, Protocol),
     case apply(Module, Function, Arguments) of
         {ok, Pid} -> {ok, Pid};
         {error, Error} -> {error, {listen_error, cause(Error)}}
@@ -74,7 +80,8 @@ terminate(Name, Pid, Supervisor, WithinMs) ->
         Transport = ranch:get_transport_options(Name),
         ok = ranch:set_transport_options(Name, Transport#{shutdown => max(?closing_ms, WithinMs)}),
         %% The answer comes after the change has been made.
-        ranch:procs(Name, connections)
+        Connections = ranch:procs(Name, connections),
+        [exit(Connection, kill) || Connection <- Connections, is_idle(Connection)]
     end),
     while_listening(fun() ->
         case lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)) of
@@ -82,6 +89,24 @@ terminate(Name, Pid, Supervisor, WithinMs) ->
             false -> ok
         end
     end).
+
+%% cowboy would wait linger_timeout for the client to close too. An idle connection
+%% has no process that handles a request, and sends nothing. cowboy sets the socket
+%% option `linger` on a connection that it closes, which is not idle either.
+is_idle(Connection) ->
+    case process_info(Connection, links) of
+        {links, Links} ->
+            {Sockets, Processes} = lists:partition(fun is_port/1, Links),
+            length(Processes) =:= 1 andalso lists:all(fun is_quiet/1, Sockets);
+        undefined ->
+            false
+    end.
+
+is_quiet(Socket) ->
+    case inet:getopts(Socket, [linger]) of
+        {ok, [{linger, {false, _}}]} -> erlang:port_info(Socket, queue_size) =:= {queue_size, 0};
+        _ -> false
+    end.
 
 %% ranch and OTP raise these if the listener, or its supervisor, has just failed.
 while_listening(Run) ->
@@ -133,21 +158,24 @@ has_body(Request) -> cowboy_req:has_body(Request).
 %% reads it.
 read_body(Request, MaxBytes, WithinMs) ->
     case cowboy_req:body_length(Request) of
+        %% cowboy would wait for the end of a length that is written as `00`.
+        0 -> {ok, <<>>};
         Length when is_integer(Length), Length > MaxBytes -> {error, too_large};
-        _ -> read_at_most(Request, MaxBytes, WithinMs)
+        _ -> read_on(Request, MaxBytes, WithinMs, <<>>)
     end.
 
-read_at_most(Request, MaxBytes, WithinMs) ->
+read_on(Request, MaxBytes, WithinMs, Before) ->
+    Period = max(0, min(WithinMs, ?longest_wait_ms)),
     %% cowboy answers at the end of the body, or when it has `length` bytes, or
     %% when the period is over.
-    Options = #{
-        length => MaxBytes + 1,
-        %% 49 days, the longest time that an Erlang timer takes everywhere.
-        period => max(0, min(WithinMs, 16#ffffffff)),
-        timeout => infinity
-    },
+    Options = #{length => MaxBytes + 1, period => Period, timeout => infinity},
     case cowboy_req:read_body(Request, Options) of
-        {_, Body, _} when byte_size(Body) > MaxBytes -> {error, too_large};
-        {ok, Body, _} -> {ok, Body};
-        {more, _, _} -> {error, too_slow}
+        {_, Data, _} when byte_size(Data) > MaxBytes ->
+            {error, too_large};
+        {ok, Data, _} ->
+            {ok, <<Before/binary, Data/binary>>};
+        {more, Data, _} when WithinMs > Period ->
+            read_on(Request, MaxBytes - byte_size(Data), WithinMs - Period, <<Before/binary, Data/binary>>);
+        {more, _, _} ->
+            {error, too_slow}
     end.

@@ -624,6 +624,39 @@ pub fn a_board_that_hangs_is_killed_test() -> Nil {
   assert took_ms >= 1000 && took_ms < 1900
 }
 
+/// The grace is a minute, and the client does not close its side.
+pub fn an_idle_connection_closes_at_once_test() -> Nil {
+  let running =
+    start_here(flags: ["--shutdown-grace-ms", "60000"], change: unchanged)
+  let idle = connect(running.port)
+  assert get(idle, "/readyz").0 == 204
+  let began = monotonic_time(millisecond())
+  running.signal()
+  assert end_of(running) == Stopped(status: 0)
+  // cowboy itself would wait for the client for 2 seconds.
+  assert monotonic_time(millisecond()) - began < 1500
+  assert rest(idle) == ""
+}
+
+/// This reply comes before the end of the request. If the connection closed while the
+/// client still sends, the client would lose the reply.
+pub fn an_early_reply_reaches_a_client_that_still_sends_test() -> Nil {
+  let running = start_here(flags: [], change: unchanged)
+  let socket = connect(running.port)
+  send(
+    socket,
+    "PUT /records/p/k HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: 20000000\r\n\r\n",
+  )
+  // By now the reply has been sent. If not, the test is easier, and still right.
+  process.sleep(200)
+  running.signal()
+  process.sleep(200)
+  list.repeat(string.repeat("x", times: 100_000), times: 10)
+  |> list.each(send(socket, _))
+  assert receive_reply(socket).0 == 413
+  assert end_of(running) == Stopped(status: 0)
+}
+
 /// The reply is larger than what the system keeps for a connection, so it is sent
 /// while the client reads it. The handler has ended by then.
 pub fn a_reply_on_its_way_is_sent_to_its_end_test() -> Nil {

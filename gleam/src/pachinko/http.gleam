@@ -197,7 +197,7 @@ fn run(
 ) -> Answer {
   case board_owner.run(handle:, command:, deadline_ms:) {
     // The service stops (ruling O32).
-    board_owner.Answered(board.Failed(..)) -> HangUp
+    board_owner.Answered(board.Failed(board.LeaseIdSourceFailed(..))) -> HangUp
     board_owner.Answered(answer) -> to_answer(answer:, command:)
     other -> unanswered(other)
   }
