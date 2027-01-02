@@ -164,6 +164,13 @@ repos:
         pass_filenames: false
         files: ^gleam/(gleam|manifest)\.toml$
 
+      - id: gleam-spec-coverage
+        name: Gleam tests for each name of the specification
+        entry: just gleam-spec-coverage
+        language: system
+        pass_filenames: false
+        files: ^(docs/specs/pachinko\.allium|gleam/SPEC_COVERAGE\.md|gleam/(test|blackbox)/.*|scripts/check_(gleam_spec_coverage|specs)\.py)$
+
   - repo: builtin
     hooks:
       - id: check-added-large-files

@@ -113,7 +113,7 @@ def check_agents_paths(root: Path, errors: list[str]) -> None:
 
 def is_recipe_doc(rel: Path) -> bool:
     posix = rel.as_posix()
-    if posix in {"AGENTS.md", "README.md", "CONTRIBUTING.md"}:
+    if posix in {"AGENTS.md", "README.md", "CONTRIBUTING.md", "gleam/README.md"}:
         return True
     p = rel.parts
     return rel.suffix == ".md" and (

@@ -8,7 +8,7 @@ requires: []
 
 # Quality gates
 
-`just check` runs all 29 read-only gates in order. It hashes every unignored file before
+`just check` runs all 31 read-only gates in order. It hashes every unignored file before
 starting and after each recipe; a recipe that writes files is a defect. Success prints
 `All checks passed and the worktree is unchanged.`
 
@@ -47,7 +47,9 @@ first error.
 | 26 | `gleam-build` | The Gleam code compiles without a warning | Fix the code |
 | 27 | `gleam-lint` | `glinter` reports nothing in `gleam/src` and `gleam/test`, and read every file | Fix the code |
 | 28 | `gleam-test` | The Gleam tests pass | Fix the code or the test |
-| 29 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
+| 29 | `gleam-blackbox` | The started Gleam service answers over HTTP as the specification and the [HTTP API](http-api.md) say | Fix the code or the test |
+| 30 | `gleam-spec-coverage` | Each rule, guarantee and invariant of `pachinko.allium` has a test in `gleam/SPEC_COVERAGE.md`, and each test named there runs | Cite the test, or write it |
+| 31 | `check-clean` | The run changed nothing in the worktree | Fix the recipe that wrote |
 
 ## Gate principles
 
@@ -64,7 +66,7 @@ first error.
 ## Lockfile exceptions and gate setup
 
 Gleam has no locked mode: it rewrites a stale `manifest.toml` and fetches a missing
-package, and exits 0. So gates 26 to 28 run gate 25 first, and fail if the file changed.
+package, and exits 0. So gates 26 to 29 run gate 25 first, and fail if the file changed.
 
 There is no floor for the coverage of the Gleam code. `just gleam-coverage` reports the
 lines that its tests run, outside the gate
@@ -77,7 +79,7 @@ run offline.
 Gates 7 and 9 need per-worktree binaries in `.tools/bin`; a missing tool fails the gate
 rather than skipping.
 
-Gates 4, 5, 15 to 18, 21, 22, 24 and 25 also run in gate 3 so each names its own failure. Gate 3
+Gates 4, 5, 15 to 18, 21, 22, 24, 25 and 30 also run in gate 3 so each names its own failure. Gate 3
 also runs `dependency-policy` (decision 0007, crate direction, and mirrored lint parity),
 `check-pins` (workflow, hook, pixi and nextest pins), `no-allow-attributes` (all `allow`
 forms in `crates/`), `no-expect-unsafe-code` (no `expect(unsafe_code)` bypass in
@@ -107,12 +109,12 @@ or gate 8 fails. Gate 13 proves each of its rules once against
 
 | Job | Runs | Blocks a merge |
 | --- | --- | --- |
-| `rust` | Gates 1, 2, 6 to 9, 12 to 14, 19, 20, 29, and `test` instead of `test-doc` | via `check` |
+| `rust` | Gates 1, 2, 6 to 9, 12 to 14, 19, 20, 31, and `test` instead of `test-doc` | via `check` |
 | `coverage` | Gate 11, `lcov.info` upload, and `check-clean` | via `check` |
-| `lint` | Gate 3, which covers gates 4, 5, 15, 16, 18, 21, 22, 24 and 25; gate 17, for the script unit tests; and `check-clean` | via `check` |
+| `lint` | Gate 3, which covers gates 4, 5, 15, 16, 18, 21, 22, 24, 25 and 30; gate 17, for the script unit tests; and `check-clean` | via `check` |
 | `image` | Builds and runs the Docker image | via `check` |
-| `python` | Gates 1, 23 and 29 | via `check` |
-| `gleam` | Gates 26 to 29 | via `check` |
+| `python` | Gates 1, 23 and 31 | via `check` |
+| `gleam` | Gates 26 to 29 and 31 | via `check` |
 | `check` | Requires `rust`, `coverage`, `lint`, `image`, `python`, and `gleam` | yes, sole required check |
 | `semver` | `just semver` on pull requests | no |
 | `audit` | `just audit` on pull requests and weekly | no |

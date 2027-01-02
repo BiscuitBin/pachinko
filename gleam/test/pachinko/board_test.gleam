@@ -609,6 +609,55 @@ pub fn every_drop_is_visible_test() -> Nil {
   assert records == ["a1", "b2", "d2", "f2"]
 }
 
+/// A dead letter names the consumer of the lease, and keeps the whole payload.
+pub fn a_dead_letter_keeps_its_consumer_and_trace_test() -> Nil {
+  let traced =
+    Payload(bytes: <<"a1">>, trace_context: Some(TraceContext("00-1", None)))
+  let board =
+    start(standard)
+    |> after(
+      1000,
+      Publish(Row(name: RecordName("p", "a"), rank: 1, payload: traced)),
+    )
+    |> after(1000, Pull("two", 1))
+    |> settle(1010, Nack, "two", "a")
+    |> release(1020, "two")
+  assert dead_letters(board)
+    == [
+      shed_queue.DeadLetter(
+        pocket_key: "p",
+        record_key: "a",
+        rank: 1,
+        payload: traced,
+        nacked_by: "two",
+        nacked_at: 1010,
+        expires_at: 1720,
+      ),
+    ]
+}
+
+/// The held version has a trace context, and the one behind it has none.
+pub fn a_newer_version_inherits_no_trace_from_a_held_one_test() -> Nil {
+  let traced =
+    Payload(bytes: <<"a1">>, trace_context: Some(TraceContext("00-1", None)))
+  let board =
+    start(standard)
+    |> after(
+      1000,
+      Publish(Row(name: RecordName("p", "a"), rank: 1, payload: traced)),
+    )
+    |> after(1000, Pull("one", 1))
+    |> publish(1000, [#("p", "a", 2)])
+  let assert Some(view) = board.lease_view(board:, consumer: "one")
+  assert view.held_records
+    == [BatchRecord(key: "a", rank: 1, payload: traced, mark: Unsettled)]
+  let board = board |> release(1000, "one")
+  let assert [Discard(payload:, ..)] = discards(board)
+  assert payload == traced
+  let assert Batch(records:, ..) = board |> answer(1000, Pull("two", 1))
+  assert records == [handed_out(#("a", 2, Unsettled))]
+}
+
 pub fn oldest_slot_newest_payload_test() -> Nil {
   let traced =
     Payload(bytes: <<"old">>, trace_context: Some(TraceContext("00-1", None)))
@@ -1058,6 +1107,21 @@ pub fn lease_lapses_at_its_expiry_and_not_before_test() -> Nil {
   let Snapshot(leases:, consumers:, lease_expiries:, ..) =
     board.snapshot(lapsed)
   assert #(leases, consumers, lease_expiries) == #(dict.new(), dict.new(), [])
+}
+
+/// A tick that comes late ends the lease at its own time, and not at the time at
+/// which the lease was due.
+pub fn a_late_tick_ends_a_lease_at_its_own_time_test() -> Nil {
+  let board =
+    leased(standard)
+    |> settle(1000, Nack, "one", "a")
+    |> publish(1000, [#("p", "b", 2)])
+    |> tick(1500)
+  assert latest(board) == Some(1500)
+  assert discards(board)
+    == [discard(key: "b", rank: 1, reason: ShedSuperseded, at: 1500)]
+  assert dead_letters(board)
+    == [dead_letter(key: "a", rank: 1, nacked_at: 1000, ended_at: 1500)]
 }
 
 pub fn lease_expiry_keeps_place_test() -> Nil {

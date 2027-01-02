@@ -801,11 +801,29 @@ gleam-serve *args:
 gleam-test: _gleam-export
     just _in-gleam gleam test
 
+# Drives the started service over HTTP (Oracle rulings O44 and O45). `gleam-build` also
+# compiles the test launcher. Arguments name test groups.
+[group('gate')]
+[doc('Run the black-box tests against the started Gleam service')]
+gleam-blackbox *groups: gleam-build _gleam-export
+    python -B gleam/blackbox/run.py "$@"
+
+[group('gate')]
+[doc('Verify that gleam/SPEC_COVERAGE.md cites a test for each name of the spec')]
+gleam-spec-coverage: _env
+    python -B scripts/check_gleam_spec_coverage.py
+
 # A report with no floor, so outside the gate (Oracle ruling O10, decision 0044).
 [group('report')]
 [doc('Report the lines that the Gleam tests run, into gleam/build/coverage')]
 gleam-coverage: gleam-build _gleam-export
     python -B scripts/gleam_coverage.py
+
+# The figures depend on the machine, so they are no gate (decision 0017).
+[group('report')]
+[doc('Measure the publishes and the acks per second of the Gleam service')]
+gleam-load: _gleam-export
+    python -B scripts/gleam_load.py
 
 # --------------------------------------------------------------- aggregate ---
 
