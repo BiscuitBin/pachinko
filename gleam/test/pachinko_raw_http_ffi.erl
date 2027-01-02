@@ -2,7 +2,7 @@
 -module(pachinko_raw_http_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([connect/1, send/2, receive_reply/1, rest/1, close/1, reset/1, connections/1]).
+-export([connect/1, send/2, receive_reply/1, rest/1, close/1, reset/1, connections/1, listener_name/1]).
 
 connect(Port) ->
     {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}, {nodelay, true}], 5000),
@@ -57,5 +57,16 @@ reset(Socket) ->
 
 %% How many connections the listener on this port has open.
 connections(Port) ->
-    [Count] = [Active || #{port := P, active_connections := Active} <- maps:values(ranch:info()), P =:= Port],
+    {_Name, #{active_connections := Count}} = listener(Port),
     Count.
+
+%% The name under which ranch knows the listener on this port.
+listener_name(Port) ->
+    {Name, _Info} = listener(Port),
+    Name.
+
+listener(Port) ->
+    %% Answers when ranch has cleared up after listeners that have ended.
+    _ = sys:get_state(ranch_server),
+    [Listener] = [{Name, Info} || {Name, #{port := P} = Info} <- maps:to_list(ranch:info()), P =:= Port],
+    Listener.

@@ -2,9 +2,8 @@
 //// Oracle. What a request gets from the service is tested in `http_test`.
 
 import gleam/bit_array
-import gleam/dynamic.{type Dynamic}
-import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Pid, type Subject}
+import gleam/erlang/reference.{type Reference}
 import gleam/http/response
 import gleam/int
 import gleam/list
@@ -209,15 +208,15 @@ pub fn a_body_may_have_all_the_time_there_is_test() -> Nil {
 
 // -------------------------------------------------------------- lifetime ---
 
-/// ranch clears up after a listener that ends, and may do so after the next one has
-/// started. The next one must not lose its settings by that.
-pub fn a_listener_that_ends_starts_again_test() -> Nil {
-  use _port, root, starts <- with_listener(handle: echo_request)
+/// ranch clears up by name after a listener that has ended, and may do so after the
+/// next one has started. So each start takes a name of its own.
+pub fn a_listener_that_ends_starts_again_under_another_name_test() -> Nil {
+  use old_port, root, starts <- with_listener(handle: echo_request)
+  let old_name = listener_name(old_port)
   let assert [old] = children(root)
   stop(old)
   let assert Ok(Ok(port)) = process.receive(starts, within: 5000)
-  // Answers when ranch has cleared up.
-  let _state = state_of(atom.create("ranch_server"))
+  assert listener_name(port) != old_name
   assert exchange(port, get <> "\r\n").0 == 200
 }
 
@@ -273,5 +272,5 @@ fn receive_reply(socket: Socket) -> Reply
 @external(erlang, "pachinko_raw_http_ffi", "rest")
 fn rest(socket: Socket) -> String
 
-@external(erlang, "sys", "get_state")
-fn state_of(name: Atom) -> Dynamic
+@external(erlang, "pachinko_raw_http_ffi", "listener_name")
+fn listener_name(port: Int) -> Reference
