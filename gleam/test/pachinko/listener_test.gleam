@@ -118,6 +118,8 @@ pub fn a_request_that_cannot_be_parsed_gets_an_empty_answer_test() -> Nil {
     #("GET / HTTP/1.1\r\n\r\n", 400),
     #("nonsense\r\n\r\n", 400),
     #("GET /a\"b HTTP/1.1\r\nhost: localhost\r\n\r\n", 400),
+    // O63.
+    #("GET /a#b HTTP/1.1\r\nhost: localhost\r\n\r\n", 400),
     #(get <> "content-length: 1\r\ncontent-length: 2\r\n\r\n", 400),
     #(get <> "content-length: -5\r\n\r\n", 400),
     #(get <> "content-length: 1\r\ntransfer-encoding: chunked\r\n\r\n", 400),
