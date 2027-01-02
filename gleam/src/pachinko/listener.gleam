@@ -89,8 +89,8 @@ pub fn refuse_connections(listening: Listening) -> Nil {
 }
 
 /// Ends the listener, which is a child of this supervisor, for good. Idle
-/// connections close at once. Those that send a reply have this time to finish, and
-/// at least half a second. Returns whether that was enough.
+/// connections close at once. Those that send a reply have this time to finish.
+/// Returns whether that was enough.
 pub fn close(
   listening listening: Listening,
   supervisor supervisor: Pid,

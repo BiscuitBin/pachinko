@@ -4,7 +4,7 @@
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
 -behaviour(gen_event).
--export([arguments/0, on_sigterm/1, end_with_launcher/0, end_program/1, hold_log/0, open_log/2, log/2, log_lazily/2]).
+-export([arguments/0, on_stop_signal/1, end_program/1, hold_log/0, open_log/2, log/2, log_lazily/2]).
 -export([init/1, handle_event/2, handle_call/2]).
 
 %% argv fails for an argument that is no UTF-8 text.
@@ -15,17 +15,29 @@ arguments() ->
         error:badarg -> {error, nil}
     end.
 
-%% Runs the function at each SIGTERM, in place of what Erlang does by itself, which
-%% is to stop at once. Then tells the launcher, which has kept a signal that came
-%% before.
-on_sigterm(Run) ->
+%% Runs the function at each signal to stop. Erlang by itself would stop at once.
+%%
+%% The launcher passes a signal on through our standard input, and keeps that open as
+%% long as it lives. A SIGTERM can also come straight to this process, when somebody
+%% stops a whole group of processes.
+on_stop_signal(Run) ->
     Old = {erl_signal_handler, []},
     ok = gen_event:swap_handler(erl_signal_server, Old, {?MODULE, Run}),
-    case init:get_argument(launcher) of
-        {ok, [[Launcher]]} -> os:cmd("kill -USR1 " ++ Launcher);
+    case init:get_argument(stopped_by_stdin) of
+        {ok, _} -> spawn(fun() -> listen_to_launcher(open_port({fd, 0, 0}, [in, eof]), Run) end);
         error -> none
     end,
     nil.
+
+listen_to_launcher(Input, Run) ->
+    receive
+        {Input, {data, _}} ->
+            Run(),
+            listen_to_launcher(Input, Run);
+        %% Only a SIGKILL ends the launcher before us.
+        {Input, eof} ->
+            end_program(1)
+    end.
 
 init({Run, _OldState}) -> {ok, Run}.
 
@@ -38,21 +50,6 @@ handle_event(Signal, Run) ->
     {ok, Run}.
 
 handle_call(_Request, Run) -> {ok, ok, Run}.
-
-%% The launcher holds the other end of our standard input and never writes to it. So
-%% the input ends when the launcher does, for which a SIGKILL is the only cause.
-end_with_launcher() ->
-    case init:get_argument(launcher) of
-        {ok, _} -> spawn(fun wait_for_launcher/0);
-        error -> none
-    end,
-    nil.
-
-wait_for_launcher() ->
-    Input = open_port({fd, 0, 0}, [in, eof]),
-    receive
-        {Input, eof} -> end_program(1)
-    end.
 
 %% Ends the VM after all output is written, but waits at most 5 seconds for one who
 %% does not read it.
@@ -78,9 +75,9 @@ open_log(Level, IsTrace) ->
             burst_limit_enable => false
         },
         formatter => {logger_formatter, Format},
-        filters => filters(Level, IsTrace),
         filter_default => log
     }),
+    [ok = logger:add_primary_filter(Name, Filter) || {Name, Filter} <- filters(Level, IsTrace)],
     ok = logger:set_primary_config(level, Level),
     nil.
 

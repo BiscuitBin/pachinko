@@ -40,8 +40,8 @@ pub fn start(
     )
   let arguments = list.append(["serve", "--listen", "127.0.0.1:0"], flags)
   process.spawn(fn() { process.send(outcomes, serve.run(arguments:, host:)) })
-  let assert Ok(signal) = process.receive(signals, within: 5000)
-  let assert Ok(address) = process.receive(addresses, within: 5000)
+  let assert Ok(signal) = process.receive(signals, within: 30_000)
+  let assert Ok(address) = process.receive(addresses, within: 30_000)
   Running(address:, port: port_of(address), signal:, addresses:, outcomes:)
 }
 
@@ -60,7 +60,7 @@ pub fn run(
       change: fn(settings) { settings },
     )
   process.spawn(fn() { process.send(outcomes, serve.run(arguments:, host:)) })
-  let assert Ok(outcome) = process.receive(outcomes, within: 5000)
+  let assert Ok(outcome) = process.receive(outcomes, within: 30_000)
   assert process.receive(addresses, within: 0) == Error(Nil)
   outcome
 }

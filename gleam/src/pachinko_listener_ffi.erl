@@ -8,9 +8,6 @@
 -export([start_link/6, port/1, suspend/1, terminate/4, execute/2, has_body/1, read_body/3]).
 -export([error/2, warning/2]).
 
-%% What a connection that is not idle has at least to close.
--define(closing_ms, 500).
-
 %% Starts the listener as a child of the calling supervisor. Started with
 %% cowboy:start_clear it would be a child of ranch, and outlive our supervisor.
 start_link(Name, Host, Port, Handle, LogCrash, OnActivity) ->
@@ -27,8 +24,9 @@ listen(Name, Address, Port, Environment) ->
         connection_type => supervisor,
         %% Connection supervisors stop one after another.
         num_conns_sups => 1,
-        %% terminate/4 sets another.
-        shutdown => ?closing_ms,
+        %% What a connection has to close when the listener stops. An idle one would
+        %% otherwise take the whole linger below.
+        shutdown => 500,
         %% docs/explanation/security-model.md leaves a cap to what stands in front.
         max_connections => infinity
     },
@@ -70,53 +68,87 @@ warning(Format, Arguments) -> logger:warning(Format, Arguments).
 port(Name) -> ranch:get_port(Name).
 
 suspend(Name) ->
-    while_listening(fun() -> ranch:suspend_listener(Name) end).
+    while_listening(fun() -> ranch:suspend_listener(Name) end, ok),
+    nil.
 
-%% Returns whether all connections closed before their time was over.
+%% Returns whether each reply was sent before the time was over.
 terminate(Name, Pid, Supervisor, WithinMs) ->
-    ClosingMs = max(?closing_ms, WithinMs),
-    while_listening(fun() ->
-        Transport = ranch:get_transport_options(Name),
-        ok = ranch:set_transport_options(Name, Transport#{shutdown => ClosingMs}),
-        %% The answer comes after the change has been made.
-        Connections = ranch:procs(Name, connections),
-        [exit(Connection, kill) || Connection <- Connections, is_idle(Connection)]
-    end),
-    Began = erlang:monotonic_time(millisecond),
-    while_listening(fun() ->
-        case lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)) of
-            {Id, Pid, _, _} -> supervisor:terminate_child(Supervisor, Id);
-            false -> ok
-        end
-    end),
-    erlang:monotonic_time(millisecond) - Began < ClosingMs.
+    DeadlineMs = erlang:monotonic_time(millisecond) + WithinMs,
+    WasEnough = while_listening(fun() -> close_connections(Name, DeadlineMs) end, true),
+    while_listening(
+        fun() ->
+            {Id, Pid, _, _} = lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)),
+            supervisor:terminate_child(Supervisor, Id)
+        end,
+        ok
+    ),
+    WasEnough.
 
-%% cowboy would wait linger_timeout for the client to close too. An idle connection
-%% has no process that handles a request, and sends nothing. cowboy sets the socket
-%% option `linger` on a connection that it closes, which is not idle either.
-is_idle(Connection) ->
+%% cowboy would end a connection without the end of a large reply, and wait for the
+%% client of an idle one.
+close_connections(Name, DeadlineMs) ->
+    Connections = [{Connection, state(Connection)} || Connection <- ranch:procs(Name, connections)],
+    IsOver = erlang:monotonic_time(millisecond) >= DeadlineMs,
+    [cut(Connection) || {Connection, State} <- Connections, IsOver orelse State =:= idle],
+    case [State || {_, State} <- Connections, State =/= idle] of
+        [] ->
+            true;
+        States when IsOver ->
+            not lists:member(busy, States);
+        _ ->
+            timer:sleep(10),
+            close_connections(Name, DeadlineMs)
+    end.
+
+%% Without the socket option, Erlang would go on sending what it still holds, and the
+%% end of the program would wait for that.
+cut(Connection) ->
+    [inet:setopts(Socket, [{linger, {true, 0}}]) || Socket <- sockets(Connection), is_sending(Socket)],
+    exit(Connection, kill).
+
+sockets(Connection) ->
+    case process_info(Connection, links) of
+        {links, Links} -> lists:filter(fun is_port/1, Links);
+        undefined -> []
+    end.
+
+%% busy     a process handles a request, or a part of the reply has not been sent
+%% closing  the reply has been sent, and cowboy waits for the client to close. It has
+%%          set the socket option `linger`
+%% idle     anything else
+state(Connection) ->
     case process_info(Connection, links) of
         {links, Links} ->
             {Sockets, Processes} = lists:partition(fun is_port/1, Links),
-            length(Processes) =:= 1 andalso lists:all(fun is_quiet/1, Sockets);
+            %% One is the supervisor of the connections.
+            IsBusy = length(Processes) > 1 orelse lists:any(fun is_sending/1, Sockets),
+            IsClosing = lists:any(fun is_closing/1, Sockets),
+            case {IsBusy, IsClosing} of
+                {true, _} -> busy;
+                {false, true} -> closing;
+                {false, false} -> idle
+            end;
         undefined ->
-            false
+            idle
     end.
 
-is_quiet(Socket) ->
-    case inet:getopts(Socket, [linger]) of
-        {ok, [{linger, {false, _}}]} -> erlang:port_info(Socket, queue_size) =:= {queue_size, 0};
-        _ -> false
+is_sending(Socket) ->
+    case erlang:port_info(Socket, queue_size) of
+        {queue_size, Size} -> Size > 0;
+        undefined -> false
     end.
+
+is_closing(Socket) ->
+    inet:getopts(Socket, [linger]) =:= {ok, [{linger, {true, 0}}]}.
 
 %% ranch and OTP raise these if the listener, or its supervisor, has just failed.
-while_listening(Run) ->
+while_listening(Run, Otherwise) ->
     try
-        _ = Run(),
-        nil
+        Run()
     catch
-        error:badarg -> nil;
-        exit:_ -> nil
+        error:badarg -> Otherwise;
+        error:{badmatch, false} -> Otherwise;
+        exit:_ -> Otherwise
     end.
 
 %% cowboy calls this in a process of its own for each request, and ends that

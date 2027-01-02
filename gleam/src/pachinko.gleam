@@ -8,11 +8,10 @@ import pachinko/serve.{HelpWanted, Host, NotStarted, Stopped}
 
 pub fn main() -> Nil {
   log.hold()
-  end_with_launcher()
   let host =
     Host(
       system: effects.system(),
-      on_stop_signal: on_sigterm,
+      on_stop_signal:,
       on_listening: fn(level, address) {
         log.open(level)
         io.println("listening on " <> address)
@@ -39,11 +38,8 @@ pub fn main() -> Nil {
 @external(erlang, "pachinko_serve_ffi", "arguments")
 fn load_arguments() -> Result(List(String), Nil)
 
-@external(erlang, "pachinko_serve_ffi", "on_sigterm")
-fn on_sigterm(run: fn() -> Nil) -> Nil
-
-@external(erlang, "pachinko_serve_ffi", "end_with_launcher")
-fn end_with_launcher() -> Nil
+@external(erlang, "pachinko_serve_ffi", "on_stop_signal")
+fn on_stop_signal(run: fn() -> Nil) -> Nil
 
 @external(erlang, "pachinko_serve_ffi", "end_program")
 fn end_program(status: Int) -> Nil

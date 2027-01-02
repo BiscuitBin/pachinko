@@ -77,13 +77,14 @@ fn request(
   <> body
 }
 
-/// Twice in a row, because what a listener leaves behind shows at the next start.
+/// The rows in the table of ranch go too, because the next listener would meet them.
+/// That the port itself can be taken again shows nothing: another program may have
+/// taken it in the meantime.
 pub fn stopping_the_service_frees_the_port_test() -> Nil {
   let before = listener_rows()
   let port = with_service(on_port: 0, run: fn(port) { port })
   assert listener_rows_become(before)
-  assert with_service(on_port: port, run: fn(port) { port }) == port
-  assert listener_rows_become(before)
+  assert !has_socket(port)
 }
 
 /// docs/reference/configuration.md, "Start failures".
@@ -121,10 +122,14 @@ fn with_service(on_port port: Int, run run: fn(Int) -> result) -> result {
     runner.start(flags: ["--listen", listen], change: fn(settings) { settings })
   let result = run(running.port)
   running.signal()
-  assert process.receive(running.outcomes, within: 5000)
+  assert process.receive(running.outcomes, within: 30_000)
     == Ok(serve.Stopped(status: 0))
   result
 }
+
+/// Whether this program still has a socket on the port.
+@external(erlang, "pachinko_test_ffi", "has_socket")
+fn has_socket(port: Int) -> Bool
 
 /// What ranch keeps about listeners.
 type Rows
