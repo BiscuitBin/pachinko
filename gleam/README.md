@@ -9,7 +9,8 @@ service and apart from it. How it behaves is decided by
 
 ## Start it
 
-Once for each worktree, `just initialize` fetches the tools. Then:
+Once for each worktree, `just initialize` fetches the tools;
+[Setup](../CONTRIBUTING.md#setup) says what it needs. Then:
 
 ```sh
 just gleam-serve --listen 127.0.0.1:4000
@@ -18,9 +19,13 @@ just gleam-serve --listen 127.0.0.1:4000
 It prints `listening on 127.0.0.1:4000`, and logs to standard error. Without `--listen` it
 takes `127.0.0.1:8080`. Ctrl-C stops it. Everything that it held is then gone.
 
+**If another program starts it,** that program must read both outputs or redirect them. The
+service waits when one of them is full and nobody reads it (O71).
+
 ## Try it
 
-In a second terminal. A payload is base64: `aGVsbG8=` is `hello`.
+In a second terminal. A payload is base64: `aGVsbG8=` is `hello`. The answers do not end
+with a line break; `curl -w '\n'` adds one.
 
 ```sh
 url=http://127.0.0.1:4000
@@ -106,9 +111,13 @@ and invariant.
 | --- | --- |
 | Storage. A stop or a failure of the board loses every record, lease and remembered rank | Left for later, see below |
 | Lease ids that rise across two runs of the program | Needs storage ([decision 0025](../docs/decisions/0025-caller-contract.md)) |
-| Freeing memory before a discard or a dead letter decays. Memory has no bound | O9. The limit and the order are not decided |
+| Freeing memory before a discard or a dead letter decays. Memory has no bound | O9. The specification fixes the order: discards first, oldest `shed_at` first, and then dead letters, oldest `nacked_at` first. What sets it off, and which of two equal times goes first, is not decided |
 | A route that lists discards and dead letters, and new pockets first | [Decision 0038](../docs/decisions/0038-shed-listing-and-new-pocket-first.md) |
 | Authentication, TLS, rate limits, and limits on connections | Belongs in front of the service ([security model](../docs/explanation/security-model.md)) |
+| Noticing that a client has gone after it sent another request on the same connection. Its waiting pull may then still take a lease, which ends after `--lease-ttl-ms` | A known limit of `cowboy`. A client that only leaves is noticed (O17) |
+| A client that closes only its sending half and still waits for the answer | It counts as gone, and its waiting pull is left out |
+| A log without a reader. When standard error is closed, the service goes on, and logs nothing more | O70 |
+| Other systems than macOS and Linux | The program was tried on macOS and, in CI, on Linux |
 | The three open questions at the end of the specification | For the maintainer |
 
 Some things are tested only inside the program, because nothing shows them from outside: a

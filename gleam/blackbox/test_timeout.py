@@ -2,8 +2,10 @@
 without a test launcher. What needs a board that stands still is in `test_restart.py`."""
 
 import contextlib
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 import wire
 from api import dump, row, version
@@ -39,19 +41,30 @@ class SlowBodies(ServedCase):
         self.assert_outcome(self.api.put(self.pocket, "k", 1), "created")
 
     def test_a_body_that_trickles_in(self) -> None:
-        """Each piece comes in time, the whole does not."""
-        body = dump(version(1))
+        """One limit for the whole body: pieces that each come in time do not help. They
+        keep coming here, so a limit for each piece would never end it."""
+        body = dump(version(1)).ljust(200)
+        answered = threading.Event()
         with wire.Connection(self.service.address) as connection:
-            connection.send(
-                wire.head("PUT", "/records/p/k", [JSON, ("content-length", str(len(body)))])
-            )
+            length = ("content-length", str(len(body)))
+            connection.send(wire.head("PUT", "/records/p/k", [JSON, length]))
+
+            def trickle() -> None:
+                for byte in body:
+                    if answered.wait(0.05):
+                        return
+                    connection.send(bytes([byte]))
+
             started = time.monotonic()
-            for byte in body[:-1]:
-                connection.send(bytes([byte]))
-                time.sleep(0.05)
-                if time.monotonic() - started > 3 * REQUEST_TIMEOUT_MS / 1000:
-                    break
-            self.assert_refused(connection.read_reply(), 408, "request_timeout")
+            with ThreadPoolExecutor(1) as pool:
+                pool.submit(trickle)
+                try:
+                    reply = connection.read_reply()
+                finally:
+                    answered.set()
+            waited_ms = (time.monotonic() - started) * 1000
+        self.assert_refused(reply, 408, "request_timeout")
+        self.assertLess(waited_ms, REQUEST_TIMEOUT_MS + 2000)
 
     def test_an_open_connection_without_a_request_gets_no_timeout_reply(self) -> None:
         """The limit is for a request. An idle connection may be closed, but gets no

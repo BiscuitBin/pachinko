@@ -143,11 +143,11 @@ class Service:
 
     def __init__(self, program: Program) -> None:
         self.program = program
-        address = program.address()
-        if address is None:
-            raise AssertionError(f"ended with {program.wait()} at start\n{program.log()}")
-        self.address = address
         try:
+            address = program.address()
+            if address is None:
+                raise AssertionError(f"ended with {program.wait()} at start\n{program.log()}")
+            self.address = address
             self.wait_until_ready()
         except BaseException:
             program.kill()

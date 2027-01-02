@@ -146,17 +146,19 @@ class Routes(ServedCase):
         )
 
     def test_pull_is_capped_and_get_lease_is_not(self) -> None:
-        self.api.publish(*(row(self.pocket, f"k{number}", number) for number in range(5)))
+        self.api.publish(*(row(self.pocket, f"k{number}", number) for number in range(8)))
         first = self.batch(self.api.pull(self.consumer, 1000))
         self.assertEqual([r["record_key"] for r in first["records"]], ["k0", "k1", "k2"])
         second = self.batch(self.api.pull(self.consumer, MAX_RANK))
         self.assertEqual(second["lease_id"], first["lease_id"])
-        self.assertEqual([r["record_key"] for r in second["records"]], ["k3", "k4"])
+        self.assertEqual([r["record_key"] for r in second["records"]], ["k3", "k4", "k5"])
+        third = self.batch(self.api.pull(self.consumer))
+        self.assertEqual([r["record_key"] for r in third["records"]], ["k6", "k7"])
         self.assertEqual(self.batch(self.api.pull(self.consumer))["records"], [])
         lease = self.held(self.api.lease(self.consumer))
         self.assertEqual(
             [(r["record_key"], r["mark"]) for r in lease["records"]],
-            [(f"k{number}", "unsettled") for number in range(5)],
+            [(f"k{number}", "unsettled") for number in range(8)],
         )
 
     def test_pull_hands_out_no_more_than_the_limit(self) -> None:

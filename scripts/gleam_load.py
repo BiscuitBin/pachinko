@@ -92,7 +92,7 @@ def pull_ack_release(api: Api, worker: str, until: float) -> Work:
             raise Unexpected(reply)
         for record in batch["records"]:
             reply = api.ack(lease, worker, batch["pocket_key"], record["record_key"])
-            if reply.status != 200:
+            if reply.status != 200 or reply.json().keys() != {"expires_at"}:
                 raise Unexpected(reply)
         reply = api.release(lease, worker)
         if reply.status != 200 or reply.json()["lease_id"] != lease:

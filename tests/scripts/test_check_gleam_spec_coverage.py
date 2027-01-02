@@ -120,6 +120,13 @@ class CheckGleamSpecCoverageTest(unittest.TestCase):
                 self.with_row("Open", tests)
                 self.assert_error("Open", "cites no test")
 
+    def test_a_row_without_backticks_around_its_name(self) -> None:
+        good = table(dict.fromkeys(NAMES, GOOD))
+        for row in (f"| Closed | {GOOD} | |", f"|`Closed`| {GOOD} | |", "| `Closed` |"):
+            with self.subTest(row):
+                self.write("gleam/SPEC_COVERAGE.md", f"{good}{row}\n")
+                self.assert_error("Closed", "is not a row like")
+
     def test_a_cited_test_must_be_one_that_runs(self) -> None:
         for cited in (
             "box_test.closes_test",

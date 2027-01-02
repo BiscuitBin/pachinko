@@ -145,6 +145,14 @@ class Order(ServedCase):
         origin = {"rank": 1, "payload": "", "trace_context": trace}
         cases: list[tuple[str, str, Json, int, str]] = [
             ("2 before 6", good, shape, 400, "bad_request"),
+            ("2, the range of the rank, before 6", good, big | {"rank": 2**63}, 400, "bad_request"),
+            (
+                "2, the shape of a trace, before 6",
+                good,
+                big | {"trace_context": {}},
+                400,
+                "bad_request",
+            ),
             ("2 before 8", good, {"rank": 1, "payload": "", "more": 1}, 400, "bad_request"),
             ("4 before 6", "/records/a/x%2Fy", big, 400, "bad_request"),
             ("4 before 6, no slash", "/records/k", big, 400, "bad_request"),

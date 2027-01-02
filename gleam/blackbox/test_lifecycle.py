@@ -14,6 +14,7 @@ from program import poll
 
 LEASE_TTL_MS = 1000
 LAPSE_S = 10.0  # how long a test waits for a lapse before it gives up
+LATE_MS = 2000  # for a busy machine, on top of the time at which a lease must lapse
 SHORT_LEASES = ("--lease-ttl-ms", str(LEASE_TTL_MS), "--sweep-ms", "20")
 
 
@@ -136,6 +137,21 @@ class Life(ServedCase):
         self.release(batch, "owner")
         self.assertEqual(keys(self.pull("another")), [("b", 1)])
 
+    def test_a_pocket_remembers_the_rank_of_every_key_that_left(self) -> None:
+        """However many there are (NeverRefusedForCapacity)."""
+        count = 300
+        rows = [row(self.pocket, f"k{number}", 5) for number in range(count)]
+        self.assertEqual(self.api.publish(*rows).status, 200)
+        for _ in range(count // 100):
+            batch = self.pull()
+            for key, _ in keys(batch):
+                self.expiry(self.api.ack(batch["lease_id"], self.consumer, self.pocket, key))
+        self.assertEqual(self.release(batch), "idle")
+        self.assert_json(self.api.publish(*rows), {"outcomes": ["equal_rank"] * count})
+        lower = [row(self.pocket, f"k{number}", 4) for number in range(count)]
+        self.assert_json(self.api.publish(*lower), {"outcomes": ["stale"] * count})
+        self.assert_outcome(self.api.pull(self.consumer), "no_pocket")
+
     def test_lease_ids_rise(self) -> None:
         self.api.put(self.pocket, "k", 1)
         ids = []
@@ -155,10 +171,12 @@ class LapseCase(FreshCase):
         return self.batch(self.api.pull(consumer, limit))
 
     def wait_for_lapse(self, expires_at: int, consumer: str = "c") -> None:
-        """Wait until the lease is gone, which must not be before it expires."""
+        """Wait until the lease is gone: not before it expires, and then at once."""
         gone = poll(lambda: self.api.lease(consumer).status == 204, LAPSE_S)
         self.assertTrue(gone, "the lease did not lapse")
-        self.assertGreaterEqual(time.time() * 1000, expires_at - CLOCK_SLACK_MS)
+        now_ms = time.time() * 1000
+        self.assertGreaterEqual(now_ms, expires_at - CLOCK_SLACK_MS)
+        self.assertLess(now_ms, expires_at + LATE_MS)
 
     def lapse(self, consumer: str = "c") -> Json:
         """Pull, and let the lease lapse without a word."""
@@ -216,8 +234,34 @@ class Lapses(LapseCase):
         lease = self.pull()["lease_id"]
         self.wait_for_lapse(self.expiry(self.api.ack(lease, "c", "p", "k")))
         self.assert_outcome(self.api.pull("c"), "no_pocket")
+        self.assert_refused(self.api.put("p", "k", 1), 409, "equal_rank")  # Remembered.
         self.assert_outcome(self.api.put("p", "k", 2), "new_key")
         self.assertEqual(keys(self.pull()), [("k", 2)])
+
+    def test_a_trace_context_stays_with_its_version(self) -> None:
+        """Behind a held version, and when it goes out again after a lapse."""
+        trace = {"traceparent": "of the second"}
+        self.api.put("p", "k", 1)
+        lease = self.pull()["lease_id"]
+        self.api.put("p", "k", 2, b"", trace)
+        self.assertEqual(self.api.release(lease, "c").status, 200)
+        expected = {"record_key": "k", "rank": 2, "payload": "", "trace_context": trace}
+        self.assertEqual(self.lapse()["records"], [expected])
+        self.assertEqual(self.pull()["records"], [expected])
+
+
+class SlowTicks(LapseCase):
+    """A tick every three seconds, so that two leases fall due before the same one."""
+
+    flags = ("--lease-ttl-ms", "300", "--sweep-ms", "3000")
+
+    def test_one_tick_lapses_every_lease_that_is_due(self) -> None:
+        for pocket, consumer in (("first", "c"), ("second", "d")):
+            self.api.put(pocket, "k", 1)
+            self.pull(consumer)
+        gone = poll(lambda: self.api.lease("c").status == 204, LAPSE_S)
+        self.assertTrue(gone, "the lease did not lapse")
+        self.assert_empty(self.api.lease("d"), 204)
 
 
 class LeaseExtensions(LapseCase):

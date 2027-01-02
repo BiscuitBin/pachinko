@@ -22,6 +22,7 @@ TABLE = Path("gleam/SPEC_COVERAGE.md")
 GLEAM_TESTS = Path("gleam/test")
 RUNNER = Path("gleam/blackbox/run.py")
 
+HEAD_RE = re.compile(r"^\| (Name|---) \|")
 ROW_RE = re.compile(r"^\| `([^`]+)` \|([^|]*)\|")
 CITED_RE = re.compile(r"`([^`]+)`")
 CELL_RE = re.compile(r" `[^`]+`(, `[^`]+`)* ")
@@ -83,6 +84,11 @@ def check(root: Path) -> list[str]:
             (f"no black-box test through {RUNNER} --list", in_blackbox),
         )
         if not found
+    ]
+    errors += [
+        f"{TABLE}:{number}: {line} is not a row like | `Name` | `a_test`, `another` | |"
+        for number, line in enumerate(lines, 1)
+        if line.lstrip().startswith("|") and not ROW_RE.match(line) and not HEAD_RE.match(line)
     ]
     seen: set[str] = set()
     for number, name, cell in rows:

@@ -11,7 +11,7 @@ import unittest
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from api import Api, b64
+from api import Api, b64, row
 from case import ServedCase
 from history import Publish, Pull, Release, Settle, faults
 from wire import Reply
@@ -152,6 +152,37 @@ class Consumers(ServedCase):
         """Only a consumer with the same id can have ended the lease meanwhile."""
         self.assertEqual(pull.consumer, SHARED_ID, reply)
         self.assert_refused(reply, 409, "lease_not_active")
+
+
+class Batches(ServedCase):
+    """`POST /records` is one command: no other request runs between its rows."""
+
+    def test_no_pull_sees_a_part_of_a_batch(self) -> None:
+        rows, batches = 50, 30
+        seen: dict[str, set[int]] = {}
+        published = threading.Event()
+
+        def consume() -> None:
+            api = Api(self.service.address, keep_alive=True)
+            while not published.is_set() or len(seen) < batches:
+                body = self.json(api.pull("c"))
+                if body["outcome"] == "batch":
+                    seen.setdefault(body["pocket_key"], set()).add(len(body["records"]))
+                    self.assertEqual(api.release(body["lease_id"], "c").status, 200)
+                elif published.is_set():
+                    break  # A released pocket goes to the back, so all were seen.
+            api.close()
+
+        with ThreadPoolExecutor(1) as pool:
+            consuming = pool.submit(consume)
+            try:
+                for number in range(batches):
+                    batch = [row(f"pocket-{number}", f"k{n}", 1) for n in range(rows)]
+                    self.assertEqual(self.api.publish(*batch).status, 200)
+            finally:
+                published.set()
+            consuming.result(60)
+        self.assertEqual(seen, {f"pocket-{number}": {rows} for number in range(batches)})
 
 
 if __name__ == "__main__":
