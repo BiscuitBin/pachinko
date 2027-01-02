@@ -42,6 +42,8 @@ import os
 import sys
 
 sys.dont_write_bytecode = True
+# These options could leave tests out.
+os.environ.pop('PYTEST_ADDOPTS', None)
 os.environ['HYPOTHESIS_STORAGE_DIRECTORY'] = '../../target/hypothesis'
 sys.path.insert(0, 'python')
 sys.modules['libpachinko._native'] = native
@@ -51,7 +53,9 @@ import pytest
 result = pytest.main(['-q', '-p', 'no:cacheprovider', '--ignore=tests/test_smoke.py'])
 # Nothing else writes out the report, because this Python is never shut down.
 sys.stdout.flush()
-assert result == pytest.ExitCode.OK, result
+# Not an `assert`, which Python can be told to skip.
+if result != pytest.ExitCode.OK:
+    raise RuntimeError(result)
 ";
             py.run(code, Some(&names), None)
                 .expect("every Python test passes");

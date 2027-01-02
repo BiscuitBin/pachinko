@@ -46,18 +46,28 @@ def create(**changes: Any) -> lp.PocketCreated[Any]:
     return lp.Pocket.create(**arguments | changes)
 
 
-# Each of these has one wrong type, and a wrong value wherever there is room for one.
+# Each row of the next two tests has one wrong type, and a wrong value wherever there is room.
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(key=b"p", record_key=BROKEN, rank=TOO_BIG, next_number=TOO_BIG),
+        dict(key=BROKEN, record_key=1, rank=TOO_BIG, next_number=TOO_BIG),
+        dict(key=BROKEN, record_key=BROKEN, rank="1", next_number=TOO_BIG),
+        dict(key=BROKEN, record_key=BROKEN, rank=Index(), next_number=TOO_BIG),
+        dict(key=BROKEN, record_key=BROKEN, rank=TOO_BIG, next_number=1.0),
+        dict(key=BROKEN, record_key=BROKEN, rank=TOO_BIG, next_number=Index()),
+        dict(key=BROKEN, rank_memory="every_key"),
+        dict(key=BROKEN, rank_memory=SimpleNamespace(value="every_key")),
+    ],
+)
+def test_a_create_refuses_a_wrong_type_before_anything_else(changes: dict[str, Any]) -> None:
+    with pytest.raises(TypeError):
+        create(**changes)
+
+
 @pytest.mark.parametrize(
     "call",
     [
-        lambda p: create(key=b"p", record_key=BROKEN, rank=TOO_BIG, next_number=TOO_BIG),
-        lambda p: create(key=BROKEN, record_key=1, rank=TOO_BIG, next_number=TOO_BIG),
-        lambda p: create(key=BROKEN, record_key=BROKEN, rank="1", next_number=TOO_BIG),
-        lambda p: create(key=BROKEN, record_key=BROKEN, rank=Index(), next_number=TOO_BIG),
-        lambda p: create(key=BROKEN, record_key=BROKEN, rank=TOO_BIG, next_number=1.0),
-        lambda p: create(key=BROKEN, record_key=BROKEN, rank=TOO_BIG, next_number=Index()),
-        lambda p: create(key=BROKEN, rank_memory="every_key"),
-        lambda p: create(key=BROKEN, rank_memory=SimpleNamespace(value="every_key")),
         lambda p: p.publish(1, rank=TOO_BIG, next_number=TOO_BIG, payload="v"),
         lambda p: p.publish(BROKEN, rank=Index(), next_number=TOO_BIG, payload="v"),
         lambda p: p.publish(BROKEN, rank=TOO_BIG, next_number=Index(), payload="v"),
@@ -77,7 +87,7 @@ def create(**changes: Any) -> lp.PocketCreated[Any]:
     ],
 )
 @pytest.mark.parametrize("state", ["is_queued", "is_held", "parked"])
-def test_a_wrong_type_is_refused_before_anything_else(
+def test_a_call_refuses_a_wrong_type_before_anything_else(
     call: Callable[[Any], object], state: str
 ) -> None:
     pocket = create().pocket

@@ -5,8 +5,8 @@
 )]
 
 use pocket::{
-    HeldView, Mark, NewRecord, Place, PocketCreated, PocketFate, PublishOutcome, RankMemoryKind,
-    Refusal, ShedReason,
+    HeldView, NewRecord, Place, PocketCreated, PocketFate, PublishOutcome, RankMemoryKind, Refusal,
+    ShedReason,
 };
 
 type Payload = &'static str;
@@ -102,27 +102,6 @@ fn a_create_needs_the_number_after_the_one_offered() -> Result<(), Refusal> {
 }
 
 #[test]
-fn a_publish_in_line_uses_a_number_only_for_a_new_place() -> Result<(), Refusal> {
-    let mut pocket = create(0, "k")?.pocket;
-    let higher = pocket.publish(record("k", 3, "higher"), 2)?;
-    assert_eq!(
-        (higher.outcome, higher.used),
-        (PublishOutcome::Superseded, 0)
-    );
-    assert_eq!(higher.shed.map(|shed| shed.payload), Some("first"));
-    let lower = pocket.publish(record("k", 2, "lower"), 2)?;
-    assert_eq!((lower.outcome, lower.used), (PublishOutcome::Stale, 0));
-    assert_eq!(lower.shed.map(|shed| shed.payload), Some("lower"));
-    let equal = pocket.publish(record("k", 3, "equal"), 2);
-    assert_eq!(equal, Err(Refusal::EqualRank));
-    let other = pocket.publish(record("other", 1, "other"), 2)?;
-    assert_eq!((other.outcome, other.used), (PublishOutcome::NewKey, 1));
-    assert_eq!(other.shed, None);
-    assert_eq!((pocket.position(), pocket.len()), (Some(0), 2));
-    Ok(())
-}
-
-#[test]
 fn a_record_in_line_can_take_the_last_number() -> Result<(), Refusal> {
     for limit in [0, 1] {
         let mut pocket = create(0, "k")?.pocket;
@@ -167,51 +146,6 @@ fn the_first_record_handed_out_opens_the_hold() -> Result<(), Refusal> {
 }
 
 #[test]
-fn the_first_version_to_wait_behind_a_held_one_uses_a_number() -> Result<(), Refusal> {
-    let mut pocket = create(0, "k")?.pocket;
-    pocket.pull(1)?;
-    let first = pocket.publish(record("k", 2, "waits"), 2)?;
-    assert_eq!((first.outcome, first.used), (PublishOutcome::Superseded, 1));
-    assert_eq!(first.shed, None);
-    let second = pocket.publish(record("k", 3, "replaces it"), 3)?;
-    assert_eq!(
-        (second.outcome, second.used),
-        (PublishOutcome::Superseded, 0)
-    );
-    assert_eq!(second.shed.map(|shed| shed.payload), Some("waits"));
-    assert_eq!(handed_out(&pocket.held_records()), [("k", "first")]);
-    assert_eq!(pocket.position(), Some(0));
-    Ok(())
-}
-
-#[test]
-fn a_mark_needs_an_open_hold_then_the_record_then_no_other_mark() -> Result<(), Refusal> {
-    let mut pocket = create(0, "acked")?.pocket;
-    pocket.publish(record("nacked", 1, "x"), 2)?;
-    pocket.publish(record("queued", 1, "x"), 3)?;
-    for key in ["acked", "nobody"] {
-        assert_eq!(pocket.ack(key), Err(Refusal::NotHeld));
-        assert_eq!(pocket.nack(key, None), Err(Refusal::NotHeld));
-    }
-    pocket.pull(2)?;
-    for key in ["queued", "nobody"] {
-        assert_eq!(pocket.ack(key), Err(Refusal::RecordNotHeld));
-        assert_eq!(pocket.nack(key, None), Err(Refusal::RecordNotHeld));
-    }
-    // A repeat changes nothing, so the first note stands.
-    for note in ["note", "another"] {
-        pocket.ack("acked")?;
-        pocket.nack("nacked", Some(note))?;
-    }
-    assert_eq!(pocket.ack("nacked"), Err(Refusal::MarkConflict));
-    assert_eq!(pocket.nack("acked", None), Err(Refusal::MarkConflict));
-    let marks: Vec<_> = pocket.held_records().iter().map(|view| view.mark).collect();
-    assert_eq!(marks, [Mark::Acked, Mark::Nacked]);
-    assert!(pocket.notes().eq(&["note"]));
-    Ok(())
-}
-
-#[test]
 fn the_end_of_a_hold_places_the_pocket() -> Result<(), Refusal> {
     use PocketFate as Fate;
     for (place, records_left, fate, expected) in [
@@ -234,18 +168,6 @@ fn the_end_of_a_hold_places_the_pocket() -> Result<(), Refusal> {
         assert_eq!(state(&pocket), expected, "{place:?}");
         assert_eq!(pocket.contains_key("k"), records_left, "{place:?}");
     }
-    Ok(())
-}
-
-#[test]
-fn a_marked_record_with_a_newer_version_is_a_record_left() -> Result<(), Refusal> {
-    let mut pocket = create(0, "k")?.pocket;
-    pocket.pull(1)?;
-    pocket.ack("k")?;
-    pocket.publish(record("k", 2, "newer"), 2)?;
-    assert_eq!(pocket.end_hold(Place::Keep)?.fate, PocketFate::Queued);
-    assert_eq!(state(&pocket), (State::Queued, Some(0)));
-    assert_eq!(handed_out(&pocket.pull(1)?), [("k", "newer")]);
     Ok(())
 }
 

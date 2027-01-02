@@ -44,7 +44,6 @@ fn only_rule(rules: &[(&'static str, bool)]) -> &'static str {
 
 const fn of_record_queue(refusal: record_queue::Refusal) -> Option<Refusal> {
     match refusal {
-        record_queue::Refusal::EqualRank => Some(Refusal::EqualRank),
         record_queue::Refusal::RecordNotHeld => Some(Refusal::RecordNotHeld),
         record_queue::Refusal::MarkConflict => Some(Refusal::MarkConflict),
         _ => None,

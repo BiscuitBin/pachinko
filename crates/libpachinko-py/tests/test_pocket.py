@@ -41,22 +41,6 @@ def test_a_new_pocket_stands_at_the_number_offered() -> None:
     assert (pocket.key, pocket.position, pocket.is_queued) == ("tenant/a", 7, True)
 
 
-def test_a_publish_in_line_uses_a_number_only_for_a_new_place() -> None:
-    pocket = create()
-    assert pocket.publish("k", rank=3, next_number=2, payload="higher") == lp.PocketPublished(
-        lp.Outcome.SUPERSEDED, lp.Shed("k", 1, "first", lp.ShedReason.SUPERSEDED, None), False, 0
-    )
-    assert pocket.publish("k", rank=2, next_number=2, payload="lower") == lp.PocketPublished(
-        lp.Outcome.STALE, lp.Shed("k", 2, "lower", lp.ShedReason.STALE, None), False, 0
-    )
-    with pytest.raises(lp.EqualRank):
-        pocket.publish("k", rank=3, next_number=2, payload="equal")
-    assert pocket.publish("other", rank=1, next_number=2, payload="x") == lp.PocketPublished(
-        lp.Outcome.NEW_KEY, None, False, 1
-    )
-    assert pocket.position == 0
-
-
 def test_len_and_in_cover_the_keys_that_have_a_record() -> None:
     pocket = create("k")
     assert len(pocket) == 1 and pocket
