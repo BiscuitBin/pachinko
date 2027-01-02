@@ -2,12 +2,14 @@
 //// the gate sent, or a tick. A tick that is there goes first.
 
 import gleam/bool
+import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/erlang/reference.{type Reference}
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type Next, type StartResult}
-import pachinko/board.{type Board, type Command, type Defect, type LeaseView}
+import pachinko/board.{type Board, type Command, type LeaseView}
 import pachinko/effects.{type Effects}
+import pachinko/lease_id
 
 /// `pachinko/board.apply`. A test can wait or fail in its own before it calls
 /// that.
@@ -23,8 +25,8 @@ pub type Setup {
     last_lease_id: Int,
     /// Keeps the id for a board after this one, before it returns.
     save_last_lease_id: fn(Int) -> Nil,
-    /// Told before the one who sent the command.
-    on_defect: fn(Defect) -> Nil,
+    /// Runs before the one who sent the pull gets its answer.
+    on_no_lease_id: fn(lease_id.SourceFailure) -> Nil,
   )
 }
 
@@ -83,7 +85,8 @@ pub fn start(setup: Setup) -> StartResult(Inbox) {
         last_lease_id: setup.last_lease_id,
       )
     {
-      Error(_bounds) -> Error("the configuration of the board breaks a bound")
+      Error(_error) ->
+        Error("no board starts with these limits and this last lease id")
       Ok(board) -> {
         process.trap_exits(True)
         let inbox =
@@ -99,7 +102,10 @@ pub fn start(setup: Setup) -> StartResult(Inbox) {
       }
     }
   })
-  |> actor.on_message(fn(state, message) { handle(state:, message:, parent:) })
+  |> actor.on_message(fn(state, message) {
+    use <- contain
+    handle(state:, message:, parent:)
+  })
   |> actor.start
 }
 
@@ -122,10 +128,24 @@ fn handle(
     Ticked(done:) -> state |> tick(done) |> actor.continue
     // Too late: the request is done.
     Withdrawn -> actor.continue(state)
-    LinkedEnded(pid:) if pid == parent -> actor.stop()
-    LinkedEnded(..) -> actor.stop_abnormal("a linked process ended")
+    LinkedEnded(pid:) if pid == parent -> exit(atom.create("shutdown"))
+    // The supervisor is the only one that this process is linked to.
+    LinkedEnded(..) -> actor.continue(state)
   }
 }
+
+/// Keeps what a command holds out of the reason that the process ends with.
+@external(erlang, "pachinko_owner_ffi", "contain")
+fn contain(run: fn() -> a) -> a
+
+/// Ends this process, with the reason that a supervisor expects of a child that it
+/// has asked to stop. The stop of an actor has another.
+@external(erlang, "erlang", "exit")
+fn exit(reason: Atom) -> a
+
+/// Ends this process as a failure, for which the supervisor starts another.
+@external(erlang, "pachinko_owner_ffi", "fail")
+fn fail(cause: String) -> a
 
 fn take_waiting_tick(state: State) -> State {
   case process.receive(state.inbox.ticks, within: 0) {
@@ -183,10 +203,17 @@ fn apply(state: State, command: Command) -> #(State, board.Answer) {
   let now_ms = setup.effects.now_ms()
   let #(next, answer) = setup.apply(board, command, now_ms, setup.effects.seed)
   case answer {
-    board.Failed(defect:) -> {
-      setup.on_defect(defect)
+    // A new board would have none either, so this one goes on (ruling O32).
+    board.Failed(defect: board.LeaseIdSourceFailed(cause:)) -> {
+      setup.on_no_lease_id(cause)
       #(state, answer)
     }
+    // The board is damaged, and only a new one helps (ruling O57). The pocket key
+    // stays out of the log, because a client chose it.
+    board.Failed(defect: board.PocketRefused(..)) ->
+      fail("a pocket refused a call that the board may make")
+    board.Failed(defect: board.PocketMissing(..)) ->
+      fail("a lease names a pocket that is not there")
     _ -> #(commit_transition(state, next), answer)
   }
 }

@@ -4,7 +4,7 @@
 -export([capture_logs/1, log/2, children/1]).
 
 %% Runs the function, and returns the errors that were logged in the meantime. Each
-%% report of OTP is there as `report`.
+%% report of OTP is there too, as a text that begins with `report`.
 capture_logs(Run) ->
     Self = self(),
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => Self, level => error}),
@@ -17,8 +17,9 @@ capture_logs(Run) ->
 
 log(#{level := Level, msg := {Format, Arguments}}, #{config := Pid}) when is_list(Arguments) ->
     Pid ! {?MODULE, {atom_to_binary(Level), unicode:characters_to_binary(io_lib:format(Format, Arguments))}};
-log(#{level := Level}, #{config := Pid}) ->
-    Pid ! {?MODULE, {atom_to_binary(Level), <<"report">>}}.
+log(#{level := Level, msg := Report}, #{config := Pid}) ->
+    Text = io_lib:format("report ~0p", [Report]),
+    Pid ! {?MODULE, {atom_to_binary(Level), unicode:characters_to_binary(Text)}}.
 
 collect() ->
     receive

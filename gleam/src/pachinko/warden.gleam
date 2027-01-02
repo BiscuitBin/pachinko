@@ -11,9 +11,9 @@ import gleam/erlang/process.{type Monitor, type Name, type Pid, type Subject}
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type Next, type StartResult}
 import gleam/result
-import pachinko/board
 import pachinko/board_process
 import pachinko/gate
+import pachinko/lease_id
 
 /// Why no request is taken. `GET /readyz` shows it (rulings O3 and O7).
 pub type NotReady {
@@ -29,9 +29,9 @@ pub type NotReady {
 pub type Failure {
   /// The board failed too often in too short a time (ruling O6).
   RestartLimitReached
-  /// The board cannot do what its specification says, such as make a lease id. A
-  /// restart would not help (ruling O32).
-  BoardDefect(defect: board.Defect)
+  /// A pull got no lease, because no id can be made. A restart would not help
+  /// (ruling O32).
+  NoLeaseId(cause: lease_id.SourceFailure)
 }
 
 /// The warden's name. Nothing else here has one: a name outlives its process,
@@ -60,7 +60,7 @@ pub opaque type Message {
   BoardStarted(pid: Pid, inbox: board_process.Inbox, reply: Subject(Nil))
   GateStarted(address: gate.Address, reply: Subject(Nil))
   TickerStarted(pid: Pid, reply: Subject(Nil))
-  DefectFound(defect: board.Defect, reply: Subject(Nil))
+  LeaseIdsEnded(cause: lease_id.SourceFailure, reply: Subject(Nil))
   BeginDrain(reply: Subject(Nil))
   BeginStop(reply: Subject(Running))
   ProcessEnded(down: process.Down)
@@ -218,8 +218,11 @@ pub fn ticker_started(warden warden: Warden, pid pid: Pid) -> Nil {
   tell(warden, TickerStarted(pid:, reply: _))
 }
 
-pub fn defect_found(warden warden: Warden, defect defect: board.Defect) -> Nil {
-  tell(warden, DefectFound(defect:, reply: _))
+pub fn no_lease_id(
+  warden warden: Warden,
+  cause cause: lease_id.SourceFailure,
+) -> Nil {
+  tell(warden, LeaseIdsEnded(cause:, reply: _))
 }
 
 fn tell(warden: Warden, message: fn(Subject(answer)) -> Message) -> answer {
@@ -245,30 +248,25 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
       State(..state, supervisor: Some(watch(pid, Nil)))
       |> answer(reply:, with: Nil)
     // A part that starts takes the place of one that has ended.
-    BoardStarted(pid:, inbox:, reply:) -> {
-      let state = await_end(state, state.board)
+    BoardStarted(pid:, inbox:, reply:) ->
       State(..state, board: Some(watch(pid, inbox)))
       |> answer(reply:, with: Nil)
-    }
-    GateStarted(address:, reply:) -> {
-      let state = await_end(state, state.gate)
+    GateStarted(address:, reply:) ->
       State(..state, gate: Some(watch(address.pid, address)))
       |> answer(reply:, with: Nil)
-    }
     TickerStarted(pid:, reply:) -> {
-      let state = await_end(state, state.ticker)
-      State(
-        ..state,
-        ticker: Some(watch(pid, Nil)),
-        has_served: True,
-        is_broken: False,
-      )
+      let state = State(..state, ticker: Some(watch(pid, Nil)))
+      // The gate can have failed again in the meantime.
+      case gate_if_all_run(state) {
+        Ok(_address) -> State(..state, has_served: True, is_broken: False)
+        Error(Nil) -> state
+      }
       |> answer(reply:, with: Nil)
     }
-    DefectFound(defect:, reply:) -> {
-      log_error("the board cannot go on: " <> describe_defect(defect))
+    LeaseIdsEnded(cause:, reply:) -> {
+      log_error("no lease id can be made, and the service stops")
       let state = State(..state, phase: drain(state.phase))
-      state.on_failure(BoardDefect(defect))
+      state.on_failure(NoLeaseId(cause))
       answer(state:, reply:, with: Nil)
     }
     BeginDrain(reply:) ->
@@ -298,24 +296,21 @@ fn find_readiness(state: State) -> Result(Nil, NotReady) {
 }
 
 fn find_gate(state: State) -> Result(gate.Address, NotReady) {
-  case state {
-    State(
-      phase: InService,
-      board: Some(_),
-      gate: Some(gate),
-      ticker: Some(_),
-      ..,
-    )
-    | State(
-        phase: Draining,
-        board: Some(_),
-        gate: Some(gate),
-        ticker: Some(_),
-        ..,
-      ) -> Ok(gate.address)
-    State(phase: InService, has_served: False, ..) -> Error(Starting)
-    State(phase: InService, has_served: True, ..) -> Error(Restarting)
-    State(phase: Draining, ..) | State(phase: Stopped, ..) -> Error(Stopping)
+  case state.phase, gate_if_all_run(state) {
+    InService, Ok(address) | Draining, Ok(address) -> Ok(address)
+    Draining, Error(Nil) | Stopped, _ -> Error(Stopping)
+    InService, Error(Nil) ->
+      case state.has_served {
+        True -> Error(Restarting)
+        False -> Error(Starting)
+      }
+  }
+}
+
+fn gate_if_all_run(state: State) -> Result(gate.Address, Nil) {
+  case state.board, state.gate, state.ticker {
+    Some(_), Some(gate), Some(_) -> Ok(gate.address)
+    _, _, _ -> Error(Nil)
   }
 }
 
@@ -402,15 +397,6 @@ fn await_end(state: State, part: Option(Part(address))) -> State {
       |> process.select_specific_monitor(part.monitor, note_end(state, _))
       |> process.selector_receive_forever
     None -> state
-  }
-}
-
-/// Without the pocket key, which a client chose.
-fn describe_defect(defect: board.Defect) -> String {
-  case defect {
-    board.LeaseIdSourceFailed(..) -> "no lease id can be made"
-    board.PocketRefused(..) -> "a pocket refused what the board promised it"
-    board.PocketMissing(..) -> "a lease names a pocket that is not there"
   }
 }
 

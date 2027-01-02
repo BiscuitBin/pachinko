@@ -6,6 +6,7 @@
 //// process send to it directly, so that each side of the hand-over can be held
 //// still. The others use a whole service from `support/bench`.
 
+import gleam/erlang/atom
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/erlang/reference.{type Reference}
 import gleam/list
@@ -14,8 +15,8 @@ import gleam/string
 import pachinko/board.{
   type Command, type TickReport, Ack, Batch, Created, Failed,
   LeaseIdSourceFailed, LeaseNotActive, LeaseView, Marked, Nack,
-  NoPocketAvailable, Publish, Published, Pull, Refused, Release, Renew, Row,
-  Stale, Tick, TickReport, Ticked,
+  NoPocketAvailable, PocketMissing, PocketRefused, Publish, Published, Pull,
+  Refused, Release, Renew, Row, Stale, Tick, TickReport, Ticked,
 }
 import pachinko/board_owner.{
   type Handle, Answered, BoardFailed, EndedByItself, LeaseRead, NotReady,
@@ -34,7 +35,7 @@ import pachinko/pocket.{BatchRecord, Unsettled}
 import pachinko/record_name.{type RecordName, RecordName}
 import pachinko/support/bench.{type Bench, Applied, Crash}
 import pachinko/warden.{
-  BoardDefect, RestartLimitReached, Restarting, Starting, Stopping,
+  NoLeaseId, RestartLimitReached, Restarting, Starting, Stopping,
 }
 
 const name = RecordName(pocket_key: "p", record_key: "r")
@@ -137,7 +138,7 @@ fn capture_logs(run: fn() -> Nil) -> List(#(String, String))
 
 /// Leaves out what OTP logs.
 fn own(logs: List(#(String, String))) -> List(#(String, String)) {
-  list.filter(logs, fn(log) { log.1 != "report" })
+  list.filter(logs, fn(log) { !string.starts_with(log.1, "report") })
 }
 
 // ============================================================ hand-over ===
@@ -386,7 +387,7 @@ fn start_board() -> BoardBench {
         apply: bench.held_apply(holds: holds_low_markers, arrivals:, applied:),
         last_lease_id: 0,
         save_last_lease_id: fn(_id) { Nil },
-        on_defect: fn(_defect) { Nil },
+        on_no_lease_id: fn(_cause) { Nil },
       ),
     )
   let board = BoardBench(board: started.data, clock:, arrivals:, applied:)
@@ -574,7 +575,7 @@ pub fn a_board_with_a_broken_bound_does_not_start_test() -> Nil {
         ),
         last_lease_id: 0,
         save_last_lease_id: fn(_id) { Nil },
-        on_defect: fn(_defect) { Nil },
+        on_no_lease_id: fn(_cause) { Nil },
       ),
     )
   Nil
@@ -612,6 +613,31 @@ pub fn a_timeout_in_the_line_answers_that_nothing_was_sent_test() -> Nil {
   bench.let_go(arrival)
   assert bench.run(bench:, command: Pull(consumer: "c", limit: 1))
     == Answered(NoPocketAvailable)
+  bench.end(bench)
+}
+
+/// O17 and O18: the gate has sent the pull, and the board is still busy with a tick.
+pub fn a_pull_that_nobody_waits_for_gives_no_lease_test() -> Nil {
+  let bench = bench.start(holds: fn(command) { command == Tick })
+  let _created = bench.run(bench:, command: publish(name, rank: 1))
+  let _publish = next_applied(bench.applied)
+  let leave = fn(go_away: fn(bench.Caller) -> Nil) -> Nil {
+    bench.next_alarm(bench.sweeps).ring()
+    let tick = bench.next_arrival(bench)
+    let caller = bench.send(bench:, command: Pull(consumer: "gone", limit: 1))
+    go_away(caller)
+    bench.let_go(tick)
+    let assert Applied(Tick, _report) = next_applied(bench.applied)
+    Nil
+  }
+  leave(fn(caller) {
+    caller.alarm.ring()
+    assert bench.reply_of(caller) == TimedOutPerhapsApplied
+  })
+  leave(fn(caller) { kill_and_wait(caller.pid) })
+  let _lease_id = pull(bench, "next")
+  let assert Applied(Pull(consumer: "next", ..), Batch(..)) =
+    next_applied(bench.applied)
   bench.end(bench)
 }
 
@@ -855,6 +881,38 @@ pub fn the_fourth_failure_ends_the_service_test() -> Nil {
   bench.end(bench)
 }
 
+/// The gate fails once more while the ticker starts, and the supervisor gives up. The
+/// test stands for the supervisor and its children.
+pub fn a_failure_while_the_others_start_is_not_forgotten_test() -> Nil {
+  let failures = process.new_subject()
+  let warden = warden.new()
+  let assert Ok(_) = warden.start(warden, on_failure: process.send(failures, _))
+  let idle = fn() { process.spawn_unlinked(process.sleep_forever) }
+  let #(supervisor, board, gate, ticker) = #(idle(), idle(), idle(), idle())
+  let inbox =
+    Inbox(
+      requests: process.new_subject(),
+      ticks: process.new_subject(),
+      withdrawals: process.new_subject(),
+    )
+  let address = gate.Address(pid: gate, messages: process.new_subject())
+  warden.supervisor_started(warden:, pid: supervisor)
+  warden.board_started(warden:, pid: board, inbox:)
+  warden.gate_started(warden:, address:)
+  kill_and_wait(gate)
+  assert warden.readiness(warden) == Error(Starting)
+  warden.ticker_started(warden:, pid: ticker)
+  assert warden.readiness(warden) == Error(Starting)
+  list.each([ticker, board, supervisor], shut_down)
+  assert process.receive(failures, within: 1000) == Ok(RestartLimitReached)
+  assert warden.readiness(warden) == Error(Stopping)
+}
+
+/// Ends a process as a supervisor does, and as it ends itself.
+fn shut_down(pid: Pid) -> Nil {
+  process.send_abnormal_exit(pid, atom.create("shutdown"))
+}
+
 /// O6. The supervisor counts in whole seconds of real time, so this test has to
 /// wait for a little more than two.
 pub fn a_failure_outside_the_window_does_not_count_test() -> Nil {
@@ -869,29 +927,90 @@ pub fn a_failure_outside_the_window_does_not_count_test() -> Nil {
   bench.end(bench)
 }
 
-/// O35 and O40: the log names the failure, and not what the command carried.
+/// O35 and O40: the log names the failure, and nothing that is logged, by OTP
+/// neither, holds what the command carried.
 pub fn a_failure_is_logged_without_the_payload_test() -> Nil {
-  let fail = fn(_board, command, _now_ms, _seed) {
-    let assert Tick = command
-    // nolint: avoid_panic -- the crash under test
-    panic as "no command gets here"
+  let log_of = fn(fail) {
+    let bench =
+      bench.start_with(holds: holds_low_markers, change: fn(settings) {
+        Settings(..settings, apply: fail)
+      })
+    let assert Ok(old) = board_owner.handle(bench.service)
+    let logs =
+      capture_logs(fn() {
+        let reply = bench.run(bench:, command: publish(name, rank: 1))
+        assert reply == BoardFailed
+        let _new = wait_for_restart(bench, old)
+        Nil
+      })
+    bench.end(bench)
+    // The supervisor reports the failure too.
+    assert list.length(logs) > list.length(own(logs))
+    assert list.filter(logs, fn(log) { holds_payload(log.1) }) == []
+    let assert [#("error", text)] = own(logs)
+    text
+  }
+  // An assertion keeps the value that did not match.
+  let assertion =
+    log_of(fn(_board, command, _now_ms, _seed) {
+      let assert Tick = command
+      // nolint: avoid_panic -- the crash under test
+      panic as "no command gets here"
+    })
+  assert string.starts_with(
+    assertion,
+    "the board failed: let_assert in pachinko/owner_test, line ",
+  )
+  // Erlang keeps the arguments of a call that it cannot make.
+  assert log_of(fn(_board, command, _now_ms, _seed) { absolute(command) })
+    == "the board failed: badarg in erlang:abs/1"
+}
+
+/// Fails for a command.
+@external(erlang, "erlang", "abs")
+fn absolute(command: Command) -> #(board.Board, board.Answer)
+
+/// As text, or as the list of its bytes.
+fn holds_payload(text: String) -> Bool {
+  string.contains(text, "secret") || string.contains(text, "115,101,99,114")
+}
+
+/// O57: a damaged board makes way for a new one, and the failure counts as any
+/// other. One defect comes from a command, the other from a tick.
+pub fn a_damaged_board_starts_again_test() -> Nil {
+  let damaged = fn(board, command, now_ms, seed) {
+    case command {
+      Pull(..) -> #(board, Failed(PocketMissing(pocket_key: "secret")))
+      Tick -> #(board, Failed(PocketRefused(cause: pocket.NotHeld)))
+      _ -> board.apply(board:, command:, now_ms:, seed:)
+    }
   }
   let bench =
     bench.start_with(holds: holds_low_markers, change: fn(settings) {
-      Settings(..settings, apply: fail)
+      Settings(..settings, apply: damaged)
     })
-  let assert Ok(old) = board_owner.handle(bench.service)
+  let assert Ok(first) = board_owner.handle(bench.service)
   let logs =
     capture_logs(fn() {
-      assert bench.run(bench:, command: publish(name, rank: 1)) == BoardFailed
-      let _new = wait_for_restart(bench, old)
+      let reply = bench.run(bench:, command: Pull(consumer: "c", limit: 1))
+      assert reply == BoardFailed
+      let second = wait_for_restart(bench, first)
+      let _pause_of_the_first_ticker = bench.next_alarm(bench.sweeps)
+      bench.next_alarm(bench.sweeps).ring()
+      let _third = wait_for_restart(bench, second)
       Nil
     })
-  let assert [#("error", text)] = own(logs)
-  assert string.starts_with(
-    text,
-    "the board failed: let_assert in pachinko/owner_test, line ",
-  )
+  assert own(logs)
+    == [
+      #("error", "the board failed: a lease names a pocket that is not there"),
+      #(
+        "error",
+        "the board failed: a pocket refused a call that the board may make",
+      ),
+    ]
+  assert list.filter(logs, fn(log) { holds_payload(log.1) }) == []
+  assert board_owner.readiness(bench.service) == Ok(Nil)
+  assert process.receive(bench.failures, within: 0) == Error(Nil)
   bench.end(bench)
 }
 
@@ -913,7 +1032,7 @@ pub fn without_a_lease_id_the_service_stops_test() -> Nil {
   let _created = bench.run(bench:, command: publish(name, rank: 1))
   let board = pid_of(bench, Board)
   bench.clock.set(281_474_976_710_656)
-  let defect = LeaseIdSourceFailed(lease_id.TimestampOutOfRange)
+  let cause = lease_id.TimestampOutOfRange
   let logs =
     capture_logs(fn() {
       let reply =
@@ -922,10 +1041,10 @@ pub fn without_a_lease_id_the_service_stops_test() -> Nil {
           command: Pull(consumer: "c", limit: 1),
           deadline_ms: 281_474_976_710_657,
         )
-      assert reply == Answered(Failed(defect))
+      assert reply == Answered(Failed(LeaseIdSourceFailed(cause)))
     })
-  assert logs == [#("error", "the board cannot go on: no lease id can be made")]
-  assert process.receive(bench.failures, within: 0) == Ok(BoardDefect(defect))
+  assert logs == [#("error", "no lease id can be made, and the service stops")]
+  assert process.receive(bench.failures, within: 0) == Ok(NoLeaseId(cause))
   assert board_owner.readiness(bench.service) == Error(Stopping)
   // No restart: requests that run can still finish.
   assert pid_of(bench, Board) == board
