@@ -19,9 +19,10 @@
 -- Excludes
 --   - The pocket around a record queue, and its states:
 --     crates/pocket/specs/pocket.allium.
---   - The order of the pockets, leases, consumers, clocks, expiry,
---     parking, decay, record-name validation, and the publish outcome
---     created: docs/specs/pachinko.allium.
+--   - The order of the pockets: docs/specs/pocket-queue.allium.
+--   - Leases, consumers, clocks, expiry, parking, decay, record-name
+--     validation, and the publish outcome created:
+--     docs/specs/pachinko.allium.
 --   - The Python layer (record-queue-py).
 --   - Language types, storage, wire format, performance, and bounds on
 --     the number of records or remembered keys (a bounded rank memory

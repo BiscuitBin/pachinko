@@ -62,6 +62,10 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
 - **Cross-module `related:` surfaces.** Do not name another module's surface in
   `related:`. The checker says the module does not define it even when it does; state the
   adjacency in the surface's guarantees.
+- **Calls across modules.** The checker passes a `deferred` name that is used but not
+  declared. It also passes a misspelt argument in a call to another module, a misspelt value
+  of an imported enum, and a misspelt field of an imported entity or of an answer that a
+  rule reads ahead.
 
 Upstream's checker also skips `alias/config.field` and `config.field` inside an entity's
 `invariant` block, where a misspelling passes silently. Our

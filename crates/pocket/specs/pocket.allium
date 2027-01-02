@@ -19,9 +19,10 @@
 --   - The order of the pockets: docs/specs/pocket-queue.allium.
 --   - What stays with the board, in docs/specs/pachinko.allium: the
 --     counter that numbers pockets and records, one pocket for each key,
---     positions below the next number, the check of a record name and of
---     the range of a rank, the answer "created", when a pocket parks, and
---     what is done with the versions that a pocket sheds.
+--     positions below the next number, the valid form of a pocket key and
+--     of a record name, the check of the range of a rank, the answer
+--     "created", when a pocket parks, and what is done with the versions
+--     that a pocket sheds.
 --   - New pockets first: decision 0038 rules how it behaves, for after
 --     the MVP. Only the flag's name and the priority model are open.
 --
@@ -30,10 +31,13 @@
 --
 -- Vocabulary
 --   core defines the words about records, marks and held sets.
---   Board: the layer above the pockets, and the only caller of one.
---     Decided by the maintainer on 2027-01-01.
---   Key: what names a pocket. Never name. A record has a key too, so a
---     call on a pocket calls that one record_key.
+--   Board: the layer above the pockets, and in a deployment the only
+--     caller of one. Decided by the maintainer on 2027-01-01. Other code
+--     may call a pocket directly (decision 0043). It then stands where
+--     this module says board, and keeps BoardPromises.
+--   Key: what names a pocket. Never name. A pocket takes it as opaque
+--     text and never reads its form. A record has a key too, so a call on
+--     a pocket calls that one record_key.
 --   Position: a pocket's place in line, smallest first. The board gives
 --     it. It is not the position of a record, which core keeps.
 --   Number: what the board's one counter gives out. The position of a
@@ -95,17 +99,13 @@ enum Refusal { pocket_not_claimable | not_held | number_out_of_range }
 ------------------------------------------------------------
 
 -- What a pocket relies on and cannot check by itself. Allium has no form
--- for these rules about a caller, so they are prose.
+-- for a rule about a caller, so it is prose.
 contract BoardPromises {
     @invariant NumbersRise
         -- Every next_number and every position comes from one counter, and
-        -- is above every number that a pocket or a record of the
-        -- deployment has used. A number that was offered and not used may
-        -- be offered again.
-
-    @invariant ValidPocketKey
-        -- The key given to CreatePocket is a valid pocket key, and the
-        -- board has checked it before the call.
+        -- is above every number from that counter that a pocket or a
+        -- record has used. A number that was offered and not used may be
+        -- offered again.
 }
 
 ------------------------------------------------------------
@@ -325,7 +325,8 @@ rule PublishRefusedByRecordQueue {
 -- Pull -----------------------------------------------------
 -- The first pull opens the hold, and a later one adds to it. A pull
 -- leaves the position alone. A limit below 1 hands out nothing, and opens
--- no hold.
+-- no hold: core answers NothingHeld for a queued pocket, and an empty
+-- Batch for a held one. Code answers both with an empty list.
 
 rule PullOpensHold {
     when: Pull(pocket, limit)

@@ -159,8 +159,8 @@ use "./pocket-queue.allium" as order
 ------------------------------------------------------------
 
 -- What a publish answers: the outcome that Published carries. created
--- belongs to the board. The others are the pocket's answer, by the same
--- name.
+-- belongs to the board. The others are the pocket's answer, which the
+-- accepting publish rules convert.
 enum PublishOutcome { created | new_key | superseded | stale }
 
 -- Why an action was refused: the reason that Refused carries.
@@ -195,9 +195,9 @@ enum ConfigBound {
 -- many as the pocket used, so no number is used twice and the order of
 -- allotment is the order of arrival.
 --
--- latest is the latest time. Every rule that reads the clock takes the
--- greater of now and latest, stamps from that and sets latest to it,
--- so latest never decreases (see Clock). StartDeployment sets latest
+-- latest is the latest time. Every accepting rule that reads the clock
+-- takes the greater of now and latest, stamps from that and sets latest
+-- to it, so latest never decreases (see Clock). StartDeployment sets latest
 -- to earliest_timestamp(), a floor at or before every clock reading, and
 -- next_position to 0.
 entity Board {
@@ -326,7 +326,7 @@ entity Lease {
     }
 
     invariant ExpiriesWithinLimit {
-        consecutive_expiries < config.max_consecutive_expiries
+        consecutive_expiries >= 0 and consecutive_expiries < config.max_consecutive_expiries
     }
 
     invariant GrantedBeforeExpiry {
@@ -449,12 +449,13 @@ rule RefuseStartInvalidConfig {
 -- now is the deployment's clock, read when a trigger is processed. The
 -- module names no source for it. A reading can be earlier than one
 -- before it; the board's time never is. The board holds the latest
--- time, board.latest, and every rule that reads the clock takes
--- at = max(now, board.latest), stamps from at and sets board.latest to
--- it: a reading behind the latest time is held at the latest time, and
--- no action is rejected for its time. max is a black box, the greater
--- of two times. Three things follow, decided by the maintainer on
--- 2026-11-24.
+-- time, board.latest, and every accepting rule that reads the clock
+-- takes at = max(now, board.latest), stamps from at and sets
+-- board.latest to it: a reading behind the latest time is held at the
+-- latest time, and no action is rejected for its time. A refusal may
+-- read the clock, and discards the reading. max is a black box, the
+-- greater of two times. Three things follow, decided by the maintainer
+-- on 2026-11-24.
 --
 -- The board's time never decreases. A rule's at is at or after the at
 -- of every such rule before it. So a renewal never moves expires_at
@@ -529,10 +530,11 @@ rule RefuseStartInvalidConfig {
 -- time on; on 2026-12-08 the tick's rule, its order and its report.
 
 -- Calls to a pocket ----------------------------------------
--- The board keeps the two promises that a pocket relies on
--- (BoardPromises): it checks a record name before it offers a number, and
--- every number comes from next_position. A call to a pocket is one outcome
--- with everything that the pocket does in answer to it.
+-- The board keeps the promise that a pocket relies on (BoardPromises):
+-- every number comes from next_position. A pocket does not check its key,
+-- so the board checks the record name before it calls one
+-- (PocketKeyValid). A call to a pocket is one outcome with everything that
+-- the pocket does in answer to it.
 --
 -- Answers read ahead. PocketAnswers stands for what the rules of pockets
 -- answer to a call, in the state before it: to_create for CreatePocket,
@@ -550,9 +552,14 @@ rule RefuseStartInvalidConfig {
 --
 -- next_position starts at 0. One call uses at most two numbers, for a
 -- publish that creates a pocket, or that revives one with a new key. A
--- tick uses none. A pocket refuses a call that could need a number above
--- 2^63 - 1 (number_out_of_range), and no rule here answers that. So a
--- deployment has a limit: it can use about 2^63 numbers in its life.
+-- tick uses none.
+--
+-- These rules hold while next_position is at most 2^63 - 3, so that a call
+-- that uses two numbers leaves next_position a signed 64-bit integer. Past
+-- that, this module promises nothing for a publish or a release, and no
+-- rule answers the number_out_of_range of a pocket. At a million numbers a
+-- second that is about 290,000 years away, and the count starts at 0 with
+-- each fresh start. Chosen by the team.
 
 -- Publish --------------------------------------------------
 -- Six rules share the trigger with disjoint guards: three accepting rules
@@ -577,8 +584,8 @@ rule RefuseStartInvalidConfig {
 -- record-name grammar and InvalidRecordName, decision 0030) and
 -- 2026-12-15 (guard form, decision 0030).
 --
--- Only a publish that sheds a version reads the clock: a stale one, or one
--- that supersedes a version no consumer holds.
+-- An accepted publish reads the clock only if it sheds a version: a stale
+-- one, or one that supersedes a version no consumer holds.
 --
 -- A publish that adds or raises a record revives an idle or a parked
 -- pocket. A stale or a refused one does not, so a parked pocket stays
@@ -630,6 +637,10 @@ rule PublishShedsNothing {
     let answer = PocketAnswers.to_publish(pocket, record_key, rank, board.next_position, payload)
     requires: answer.refusal = null
     requires: answer.shed = null
+    -- A stale version is always shed, so it is not stale.
+    let outcome =
+        if answer.outcome = core/PublishOutcome.new_key: PublishOutcome.new_key
+        else: PublishOutcome.superseded
     ensures: pockets/Publish(
         pocket: pocket,
         record_key: record_key,
@@ -641,7 +652,7 @@ rule PublishShedsNothing {
     ensures: Published(
         pocket_key: pocket_key,
         record_key: record_key,
-        outcome: answer.outcome
+        outcome: outcome
     )
 }
 
@@ -654,6 +665,10 @@ rule PublishShedsVersion {
     let answer = PocketAnswers.to_publish(pocket, record_key, rank, board.next_position, payload)
     requires: answer.refusal = null
     requires: answer.shed != null
+    -- A new key sheds nothing, so it is not new_key.
+    let outcome =
+        if answer.outcome = core/PublishOutcome.stale: PublishOutcome.stale
+        else: PublishOutcome.superseded
     let at = max(now, board.latest)
     ensures: pockets/Publish(
         pocket: pocket,
@@ -676,7 +691,7 @@ rule PublishShedsVersion {
     ensures: Published(
         pocket_key: pocket_key,
         record_key: record_key,
-        outcome: answer.outcome
+        outcome: outcome
     )
     ensures: board.latest = at
 }
