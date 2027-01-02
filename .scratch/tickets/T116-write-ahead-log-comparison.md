@@ -44,6 +44,23 @@ branch; no Google runs; do not decide for the maintainer.
      grouped on-thread save across 0, 5, 50, and 150 ms delays, with **no log** in its own row
      and what stopped each figure named. Sweep loads and group limits once, then repeat the
      best point of each form and delay three times; show both single runs and medians/ranges.
+   - **Short control runs (proposed by the team), repeated, in changing order** (A B C, then
+     C B A, then B A C), the first four for A, B, and C. They stand beside the main load and never
+     replace it:
+     - **No refused publishes.** Form A logs a refused publish with its whole payload, and B logs
+       nothing for it. In `T112` and `T113` A wrote about 1,866 bytes for each record and B 1,757,
+       so where writing is the limit, up to about 6% of a lead of B comes from that choice alone.
+     - **Answers sent from the board's thread in every form.** In A the board's thread sends each
+       answer; in B the log's thread does.
+     - **A set arrival rate**, the same rates for each form. In the main load a caller sends the
+       next wave only after the last answer, so the waits follow the number of callers, and a
+       stall hides behind callers that stop sending. Without this load no limit for waiting time
+       can be named.
+     - **Eight threads for the callers** and not four, at the best point of each form. If that
+       gives at least 5% more, the callers were the limit, and the first figure ranks no form.
+     - **B with one save at once**, beside the row that saves on the board's thread, at 50 and
+       150 ms. Only this pair shows what a thread of its own gives; four saves at once give more
+       for another reason.
    - Cold restart time (2 board sizes x 2 history lengths, median and range of 3 runs) plus
      snapshot cost across A, B, and C, and C's draft code and peak memory overhead.
    - Single-run summary on the final merged commit for the whole crash/leak suite (A, B, C),
@@ -113,7 +130,7 @@ every page and decision that has to change.
    taking the form's name, once each for A, B, and C), the three added rows for each form, and
    SlateDB B/C checks **once**. Sweep
    loads and group limits once, then repeat the best point of each form and delay **three
-   times**, and repeat restart/snapshot times **three times** (rerun after any merge fix).
+   times**, run the control runs, and repeat restart/snapshot times **three times** (rerun after any merge fix).
 2. Write `.scratch/research/write-ahead-log/README.md` in plain language (ISO 24495-1:2023),
    separating rulings, measured figures, team analysis, proposed decision text, and the four
    questions for the maintainer.
@@ -125,8 +142,8 @@ every page and decision that has to change.
 
 - On one merged commit of `prototype/write-ahead-log` and one machine, the whole crash suite,
   long-stall trial (A, B, C), and SlateDB B/C checks ran once; loads/limits were swept once,
-  the best point of each form and delay ran three times, and restart/snapshot times ran three
-  times through `just prototype-wal-all`.
+  the best point of each form and delay ran three times, the control runs of item 2 ran,
+  and restart/snapshot times ran three times through `just prototype-wal-all`.
 - `.scratch/research/write-ahead-log/README.md` covers all six required items without deciding.
 - Only the two listed files change on the ticket branch, one §14 review ran on the commit pair,
   `just check` passes, and `git status --short` is empty.
