@@ -1,0 +1,422 @@
+-- allium: 3
+--
+-- LibpachinkoPy — the Python interface to one pocket
+--
+-- Scope
+--   What the Python Pocket of libpachinko adds on top of pockets
+--   (crates/pocket/specs/pocket.allium): signatures, checks that a Rust
+--   caller does not need, answers as Python values, and exceptions.
+--
+-- Includes
+--   Pocket.create and the calls of a Pocket; argument types, UTF-8 keys
+--   and 64-bit ranges, with their order; the result values; container
+--   inspection; the exception hierarchy.
+--
+-- Excludes
+--   - What a pocket and its records do: pockets and core.
+--   - The board, its leases and clocks. Later versions of this package add
+--     them (decision 0043).
+--   - Seeing a parked pocket, and deleting a pocket: open questions of
+--     pockets. Nothing here answers them.
+--   - Recovery from a crash, from an interrupt such as KeyboardInterrupt,
+--     and from running out of memory.
+--   - Thread safety: nothing is promised.
+--   - PyO3 bindings, class layout, storage and performance.
+--
+-- Dependencies
+--   crates/pocket/specs/pocket.allium (imported as pockets).
+--   crates/record-queue/specs/record-queue.allium (imported as core).
+--
+-- Vocabulary
+--   Domain words follow the Vocabulary of pockets and of core. The Python
+--   caller stands where pockets says board, and keeps its BoardPromises.
+
+use "../../pocket/specs/pocket.allium" as pockets
+use "../../record-queue/specs/record-queue.allium" as core
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+-- Refusals that Python adds to those of pockets and core.
+enum PyRefusal { rank_out_of_range | number_out_of_range }
+
+-- Built-in Python exceptions.
+enum PyError { type_error | unicode_encode_error }
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+-- The results of the calls: frozen dataclasses, with the fields in this
+-- order. A list in one is a tuple.
+
+value PocketCreated {
+    pocket: pockets/Pocket
+    used: Integer
+}
+
+value PocketPublished {
+    outcome: core/PublishOutcome
+    shed: core/ShedVersion?
+    revived: Boolean
+    used: Integer
+}
+
+value HoldEnded {
+    fate: pockets/PocketFate
+    shed: List<core/ShedVersion>
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+-- A Python Pocket adds no state to a pocket, so these rules act on
+-- pockets/Pocket. They check what Python lets through, and then make the
+-- pocket's own call. Where a rule here emits no answer, the pocket's answer
+-- is the call's, its refusals included (PythonAnswers,
+-- ExceptionHierarchy). Any exception but the one in LostAnswer changes
+-- nothing.
+--
+-- The checks of a call run in the order of the rules, and the first that
+-- fails answers. A wrong argument type comes before all of them
+-- (ArgumentTypes).
+--
+-- Pure black boxes:
+-- - is_utf8_string(text): whether text is a str with a UTF-8 form. A str
+--   with a lone surrogate such as "\ud800" has none.
+-- - is_signed_64_bit(number): whether a number is at least -2^63 and at
+--   most 2^63 - 1.
+
+-- Create ---------------------------------------------------
+-- After these checks pockets refuses the last number, 2^63 - 1, because
+-- the record needs the one after it.
+
+rule PyCreatePocket {
+    when: CreatePocket(key, next_number, record_key, rank, payload, rank_memory?)
+    requires: is_utf8_string(key) and is_utf8_string(record_key)
+    requires: is_signed_64_bit(rank)
+    requires: is_signed_64_bit(next_number)
+    ensures: pockets/CreatePocket(
+        key: key,
+        next_number: next_number,
+        record_key: record_key,
+        rank: rank,
+        payload: payload,
+        rank_memory: rank_memory
+    )
+}
+
+-- The error is about key if both are broken.
+rule RefuseCreateBrokenKey {
+    when: CreatePocket(key, _, record_key, _, _, _?)
+    requires: not is_utf8_string(key) or not is_utf8_string(record_key)
+    ensures: Raised(
+        pocket_key: key,
+        record_key: record_key,
+        error: PyError.unicode_encode_error
+    )
+}
+
+rule RefuseCreateRankOutOfRange {
+    when: CreatePocket(key, _, record_key, rank, _, _?)
+    requires: is_utf8_string(key) and is_utf8_string(record_key)
+    requires: not is_signed_64_bit(rank)
+    ensures: PyRefused(
+        pocket_key: key,
+        record_key: record_key,
+        reason: PyRefusal.rank_out_of_range
+    )
+}
+
+rule RefuseCreateNumberOutOfRange {
+    when: CreatePocket(key, next_number, record_key, rank, _, _?)
+    requires: is_utf8_string(key) and is_utf8_string(record_key)
+    requires: is_signed_64_bit(rank)
+    requires: not is_signed_64_bit(next_number)
+    ensures: PyRefused(
+        pocket_key: key,
+        record_key: record_key,
+        reason: PyRefusal.number_out_of_range
+    )
+}
+
+-- Publish --------------------------------------------------
+-- After these checks pockets refuses the last number for an idle or a
+-- parked pocket, and then core refuses an equal rank.
+
+rule PyPublish {
+    when: Publish(pocket, record_key, rank, next_number, payload)
+    requires: is_utf8_string(record_key)
+    requires: is_signed_64_bit(rank)
+    requires: is_signed_64_bit(next_number)
+    ensures: pockets/Publish(
+        pocket: pocket,
+        record_key: record_key,
+        rank: rank,
+        next_number: next_number,
+        payload: payload
+    )
+}
+
+rule RefusePublishBrokenKey {
+    when: Publish(pocket, record_key, _, _, _)
+    requires: not is_utf8_string(record_key)
+    ensures: Raised(
+        pocket: pocket,
+        record_key: record_key,
+        error: PyError.unicode_encode_error
+    )
+}
+
+rule RefusePublishRankOutOfRange {
+    when: Publish(pocket, record_key, rank, _, _)
+    requires: is_utf8_string(record_key)
+    requires: not is_signed_64_bit(rank)
+    ensures: PyRefused(
+        pocket: pocket,
+        record_key: record_key,
+        reason: PyRefusal.rank_out_of_range
+    )
+}
+
+rule RefusePublishNumberOutOfRange {
+    when: Publish(pocket, record_key, rank, next_number, _)
+    requires: is_utf8_string(record_key)
+    requires: is_signed_64_bit(rank)
+    requires: not is_signed_64_bit(next_number)
+    ensures: PyRefused(
+        pocket: pocket,
+        record_key: record_key,
+        reason: PyRefusal.number_out_of_range
+    )
+}
+
+-- Ack and nack ---------------------------------------------
+-- The open hold is checked before the key, so a pocket that is not held
+-- answers not_held to a broken key too. A broken key names no record, so a
+-- held pocket answers record_not_held to it.
+
+rule PyAck {
+    when: Ack(pocket, record_key)
+    requires: not pocket.is_held or is_utf8_string(record_key)
+    ensures: pockets/Ack(pocket: pocket, record_key: record_key)
+}
+
+rule RefuseAckBrokenKey {
+    when: Ack(pocket, record_key)
+    requires: pocket.is_held
+    requires: not is_utf8_string(record_key)
+    ensures: Refused(
+        pocket: pocket,
+        record_key: record_key,
+        reason: core/Refusal.record_not_held
+    )
+}
+
+rule PyNack {
+    when: Nack(pocket, record_key, note?)
+    requires: not pocket.is_held or is_utf8_string(record_key)
+    ensures: pockets/Nack(pocket: pocket, record_key: record_key, note: note)
+}
+
+rule RefuseNackBrokenKey {
+    when: Nack(pocket, record_key, _?)
+    requires: pocket.is_held
+    requires: not is_utf8_string(record_key)
+    ensures: Refused(
+        pocket: pocket,
+        record_key: record_key,
+        reason: core/Refusal.record_not_held
+    )
+}
+
+-- Hold end -------------------------------------------------
+-- A position comes with move, and only with move. After these checks
+-- pockets refuses a pocket that is not held.
+
+rule PyEndHold {
+    when: EndHold(pocket, place, position?)
+    requires:
+        (place = pockets/Place.move and position != null and is_signed_64_bit(position))
+        or (place != pockets/Place.move and position = null)
+    ensures: pockets/EndHold(pocket: pocket, place: place, position: position)
+}
+
+rule RefuseEndHoldWrongShape {
+    when: EndHold(pocket, place, position?)
+    requires:
+        (place = pockets/Place.move and position = null)
+        or (place != pockets/Place.move and position != null)
+    ensures: Raised(pocket: pocket, error: PyError.type_error)
+}
+
+rule RefuseEndHoldNumberOutOfRange {
+    when: EndHold(pocket, place, position?)
+    requires: place = pockets/Place.move
+    requires: position != null and not is_signed_64_bit(position)
+    ensures: PyRefused(pocket: pocket, reason: PyRefusal.number_out_of_range)
+}
+
+-- Inspection -----------------------------------------------
+
+rule PyContains {
+    when: Contains(pocket, key)
+    let present = is_utf8_string(key) and pocket.record_queue.records.any(r => r.key = key)
+    ensures: ContainsAnswer(pocket: pocket, key: key, present: present)
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface PyPocketCreation {
+    contracts:
+        demands pockets/BoardPromises
+
+    exposes:
+        PocketCreated
+
+    provides:
+        CreatePocket(key, next_number, record_key, rank, payload, rank_memory?)
+
+    @guarantee PythonNames
+        -- The package exports version() -> str, the version of libpachinko;
+        -- Pocket[T], where T is the type of the payloads; and:
+        --   PocketCreated[T], PocketPublished[T], HoldEnded[T]: the values
+        --     above
+        --   core/ShedVersion     -> Shed[T](key, rank, payload, reason, note)
+        --   core/HeldView        -> HeldView[T](key, rank, payload, mark)
+        --   core/PublishOutcome  -> Outcome (NEW_KEY, SUPERSEDED, STALE)
+        --   core/ShedReason      -> ShedReason (SUPERSEDED, STALE, NACKED)
+        --   core/Mark            -> Mark (UNSETTLED, ACKED, NACKED)
+        --   core/RankMemoryKind  -> RankMemory (EVERY_KEY)
+        --   pockets/Place        -> Place (KEEP, MOVE, PARK)
+        --   pockets/PocketFate   -> PocketFate (QUEUED, IDLE, PARKED)
+        --   the exceptions in ExceptionHierarchy
+        -- Shed and HeldView are frozen dataclasses too.
+
+    @guarantee PythonSignatures
+        -- Pocket.create(key: str, *, next_number: int, record_key: str,
+        --     rank: int, payload: T, rank_memory: RankMemory | None = None)
+        --     -> PocketCreated[T]
+        -- pocket.publish(record_key: str, *, rank: int, next_number: int,
+        --     payload: T) -> PocketPublished[T]
+        -- pocket.pull(limit: int) -> list[HeldView[T]]
+        -- pocket.ack(record_key: str) -> None
+        -- pocket.nack(record_key: str, *, note: object = None) -> None
+        -- pocket.end_hold(place: Place, *, position: int | None = None)
+        --     -> HoldEnded[T]
+        -- len(pocket) -> int
+        -- key in pocket -> bool
+        -- Read-only properties: key: str; position: int | None; parked,
+        -- is_queued, is_held, is_idle: bool; remembered_key_count: int;
+        -- held_records: tuple[HeldView[T], ...].
+
+    @guarantee ArgumentTypes
+        -- An argument of the wrong type raises TypeError before any other
+        -- check of the call. An int may be a bool or of any subclass of
+        -- int, and no code of a subclass runs; an object that only has
+        -- __index__ is refused. A payload and a note can be any object,
+        -- and are never read. None for rank_memory, note or position is the
+        -- same as leaving it out.
+
+    @guarantee OneObjectPerPocket
+        -- Pocket.create answers with the only Python object for its pocket.
+        -- copy.copy, copy.deepcopy and pickling a Pocket raise TypeError,
+        -- because a copy would be a second one. Chosen by the team.
+
+    @guarantee ExceptionHierarchy
+        -- Package exception tree (no built-in parents beyond Exception):
+        --   LibpachinkoError(Exception)
+        --     Refusal(LibpachinkoError)
+        --       PyRefusal (via PyRefused):
+        --         rank_out_of_range    -> RankOutOfRange
+        --         number_out_of_range  -> NumberOutOfRange
+        --       pockets/Refusal (via pockets/Refused):
+        --         number_out_of_range  -> NumberOutOfRange. The refusal of
+        --           the last number, proposed by the team
+        --         pocket_not_claimable -> PocketNotClaimable
+        --         not_held             -> NotHeld
+        --       core/Refusal (via core/Refused or Refused):
+        --         equal_rank           -> EqualRank
+        --         record_not_held      -> RecordNotHeld
+        --         mark_conflict        -> MarkConflict
+        --         already_held, wrong_queue and held_set_ended have no
+        --         class: a pocket adds to its open hold, and always passes
+        --         its own queue and open held set, so no caller meets them.
+        -- Outside LibpachinkoError (via Raised, PyError):
+        --   type_error           -> TypeError (built-in)
+        --   unicode_encode_error -> UnicodeEncodeError (built-in)
+}
+
+surface PyPocketAccess {
+    context pocket: pockets/Pocket
+
+    contracts:
+        demands pockets/BoardPromises
+
+    exposes:
+        pocket.key
+        pocket.position
+        pocket.parked
+        pocket.is_queued
+        pocket.is_held
+        pocket.is_idle
+        pocket.record_queue.records.count
+        pocket.record_queue.remembered_ranks.count
+        for record in pocket.record_queue.held_records:
+            record.key
+            record.held_rank
+            record.held_payload
+            record.mark
+        PocketPublished
+        HoldEnded
+
+    -- No rule here checks a pull: the limit can be any integer, of any size.
+    provides:
+        Publish(pocket, record_key, rank, next_number, payload)
+        pockets/Pull(pocket, limit)
+        Ack(pocket, record_key)
+        Nack(pocket, record_key, note?)
+        EndHold(pocket, place, position?)
+        Contains(pocket, key)
+
+    @guarantee PythonAnswers
+        -- What a call returns, from what pockets and core answer:
+        --   Pocket.create -> PocketCreated, from pockets/PocketCreated
+        --   publish       -> PocketPublished, from pockets/PocketPublished
+        --   pull          -> the records of core/Held or core/Batch, as
+        --                    HeldViews; an empty list for core/NothingHeld
+        --   ack, nack     -> None, for core/Marked
+        --   end_hold      -> HoldEnded, with the fate of pockets/HoldEnded
+        --                    and the shed versions of core/Ended
+        --   key in pocket -> present, from ContainsAnswer
+        -- So a limit below 1 gives an empty list, whether the pocket is
+        -- queued or held. An idle or a parked pocket refuses any limit.
+
+    @guarantee RecordOrder
+        -- The list of pull, held_records and HoldEnded.shed are each in
+        -- core's (position, key) order, oldest first. pull lists only the
+        -- records that this call handed out, and held_records lists all
+        -- that the pocket holds.
+
+    @guarantee ContainerInspection
+        -- len(pocket) and key in pocket cover the keys that have a record,
+        -- held ones included, and not a key whose rank is only remembered.
+        -- key in pocket is False for a non-str and for a str with a lone
+        -- surrogate. bool(pocket) is len(pocket) > 0, so an idle pocket is
+        -- false.
+
+    @guarantee LostAnswer
+        -- If an ordinary exception such as RecursionError interrupts a
+        -- call, its answer is lost. The pocket is as it was before the
+        -- call, or as the completed call leaves it. Its properties tell
+        -- which, except after a publish. The same publish can be made
+        -- again, and raises EqualRank if the first one added or raised a
+        -- record. Versions shed in a lost answer cannot be read again. A lost
+        -- Pocket.create gives no pocket. The caller does not know how many
+        -- numbers the call used, and keeps BoardPromises by going on from
+        -- next_number + 2 after a create or a publish, and from
+        -- position + 1 after a move. Chosen by the team.
+}

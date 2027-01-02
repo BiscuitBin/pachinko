@@ -381,7 +381,7 @@ def check_specs(
     return errors
 
 
-# Must match the two `alliumpy gate` calls in the Justfile's `check-specs` recipe.
+# Must match the three `alliumpy gate` calls in the Justfile's `check-specs` recipe.
 SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
     (
         Path("docs") / "specs",
@@ -391,6 +391,11 @@ SPEC_GROUPS: tuple[tuple[Path, ...], ...] = (
     (
         Path("crates") / "record-queue" / "specs",
         Path("crates") / "record-queue-py" / "specs",
+    ),
+    (
+        Path("crates") / "record-queue" / "specs",
+        Path("crates") / "pocket" / "specs",
+        Path("crates") / "libpachinko-py" / "specs",
     ),
 )
 

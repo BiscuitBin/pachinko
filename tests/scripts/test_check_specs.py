@@ -87,6 +87,19 @@ class CheckSpecsTests(unittest.TestCase):
                 )
                 self.assertEqual(errors, [])
 
+    def test_real_libpachinko_py_specs_passes(self) -> None:
+        gate_set = (
+            REPO_ROOT / "crates" / "record-queue" / "specs",
+            REPO_ROOT / "crates" / "pocket" / "specs",
+            REPO_ROOT / "crates" / "libpachinko-py" / "specs",
+        )
+        for specs_dir in gate_set:
+            with self.subTest(specs_dir=specs_dir.relative_to(REPO_ROOT).as_posix()):
+                errors = check_specs.check_specs(
+                    specs_dir, display_root=REPO_ROOT, gate_set=gate_set
+                )
+                self.assertEqual(errors, [])
+
     def test_valid_spec_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -414,6 +427,7 @@ class CheckSpecsTests(unittest.TestCase):
             root = Path(td)
             write(root, "docs/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/pocket/specs/ok.allium", "-- allium: 3\n")
+            write(root, "crates/libpachinko-py/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
             write(
                 root,
@@ -442,6 +456,7 @@ class CheckSpecsTests(unittest.TestCase):
             root = Path(td)
             write(root, "docs/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/pocket/specs/ok.allium", "-- allium: 3\n")
+            write(root, "crates/libpachinko-py/specs/ok.allium", "-- allium: 3\n")
             write(root, "crates/record-queue/specs/core.allium", VALID_SHARED)
             write(
                 root,
