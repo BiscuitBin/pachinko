@@ -735,7 +735,7 @@ pub fn a_reply_that_is_cut_is_logged_test() -> Nil {
       })
     let took_ms = monotonic_time(millisecond()) - began
     assert list.contains(logs, cut)
-    assert list.length(string.split(rest(puller), on: payload)) < 11
+    assert list.length(string.split(arrived(puller), on: payload)) < 11
     took_ms < 400
   })
 }
@@ -1001,6 +1001,9 @@ fn receive_reply(socket: Socket) -> Reply
 
 @external(erlang, "pachinko_raw_http_ffi", "rest")
 fn rest(socket: Socket) -> String
+
+@external(erlang, "pachinko_raw_http_ffi", "arrived")
+fn arrived(socket: Socket) -> String
 
 @external(erlang, "pachinko_serve_test_ffi", "receive_text")
 fn receive_text(socket: Socket, bytes: Int) -> String

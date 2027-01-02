@@ -2,7 +2,7 @@
 -module(pachinko_raw_http_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([connect/1, send/2, receive_reply/1, rest/1, close/1, reset/1, connections/1, listener_name/1, max_connections/1]).
+-export([connect/1, send/2, receive_reply/1, rest/1, arrived/1, close/1, reset/1, connections/1, listener_name/1, max_connections/1]).
 
 connect(Port) ->
     {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}, {nodelay, true}], 30000),
@@ -44,6 +44,14 @@ rest(Socket) ->
     case gen_tcp:recv(Socket, 0, 2000) of
         {ok, Data} -> <<Data/binary, (rest(Socket))/binary>>;
         {error, Reason} when Reason =:= closed; Reason =:= econnreset -> <<>>
+    end.
+
+%% What has come so far, without a wait. After a server has cut a connection, the client
+%% may never see the end: macOS drops the reset if the client's buffer is full.
+arrived(Socket) ->
+    case gen_tcp:recv(Socket, 0, 0) of
+        {ok, Data} -> <<Data/binary, (arrived(Socket))/binary>>;
+        {error, Reason} when Reason =:= timeout; Reason =:= closed; Reason =:= econnreset -> <<>>
     end.
 
 close(Socket) ->
