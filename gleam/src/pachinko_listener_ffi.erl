@@ -27,13 +27,10 @@ listen(Name, Address, Port, Environment) ->
         connection_type => supervisor,
         %% Connection supervisors stop one after another.
         num_conns_sups => 1,
-        %% What a connection has to close when the listener stops. An idle one would
-        %% otherwise take the whole linger below.
-        shutdown => 500,
-        %% docs/explanation/security-model.md leaves a cap to what stands in front.
-        max_connections => infinity,
         %% terminate/4 sets another.
-        shutdown => ?closing_ms
+        shutdown => ?closing_ms,
+        %% docs/explanation/security-model.md leaves a cap to what stands in front.
+        max_connections => infinity
     },
     Protocol = #{
         connection_type => supervisor,
