@@ -769,6 +769,14 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 
 **Source:** `docs/reference/http-api.md`, `docs/reference/configuration.md`, `.scratch/gleam-service/ORACLE.md` (`O28`, `O38`).
 
+## O73. The exit status when nobody reads the output at the very end
+
+**Ruling:** Keep Erlang's flush at the exit and its limit of 5 seconds. When a reader keeps standard output or standard error open without reading until that time is over, the program exits `255`. Document this limit beside O71's requirement that callers read or redirect both streams. When callers do that, the program still exits `0` on a clean stop (O4, O70), and `1` on a start failure, an aborted task or giving up (O4, O6).
+
+**Reason:** Neither `docs/reference/http-api.md` ("Shutdown") nor `docs/reference/configuration.md` covers a stalled output at the exit, and O71 already requires callers to read or redirect both outputs. When the flush runs out of time, output such as warnings or error lines is lost. Exiting `255` makes that loss visible and stays non-zero for failures. A flush and a timer of our own would be fragile code that can cut normal output on healthy pipes.
+
+**What speaks against it:** Other than in O70, where a closed log pipe still lets a clean stop exit `0`, a stalled log reader makes a clean stop exit `255`, and a process manager can take that for a crash. A failure whose error pipe stalls also exits `255` instead of `1`.
+
 ## Corrections
 
 - **O8** says that `multi_time_warp` is the default of OTP. That is unproven. The service
