@@ -167,10 +167,12 @@ jobs:
         with:
           cache-key: gleam
           hooks: 'false'
-      # `gleam-fmt-check` and `gleam-manifest-check` are hooks that `lint` runs.
+      # `gleam-fmt-check`, `gleam-manifest-check` and `gleam-spec-coverage` are hooks
+      # that `lint` runs.
       - run: just gleam-build
       - run: just gleam-lint
       - run: just gleam-test
+      - run: just gleam-blackbox
       - run: just check-clean
 
   # Advisory before 1.0; independent of the required check aggregate.

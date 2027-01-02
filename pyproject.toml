@@ -83,5 +83,7 @@ recipes = [
   "gleam-build",
   "gleam-lint",
   "gleam-test",
+  "gleam-blackbox",
+  "gleam-spec-coverage",
 ]
 predicates = {}

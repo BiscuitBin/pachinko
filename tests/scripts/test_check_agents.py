@@ -120,6 +120,7 @@ class CheckAgentsTests(unittest.TestCase):
             ("bad-span-recipe", lambda r: write(r, "docs/guide.md", "Just once: `just missing`.\n"), "docs/guide.md:1:"),
             ("bad-fence-recipe", lambda r: write(r, "CONTRIBUTING.md", "```sh\njust missing\n```\n"), "CONTRIBUTING.md:2:"),
             ("bad-crate-readme-recipe", lambda r: write(r, "crates/libpachinko/README.md", "`just missing`\n"), "crates/libpachinko/README.md:1:"),
+            ("bad-gleam-readme-recipe", lambda r: write(r, "gleam/README.md", "`just missing`\n"), "gleam/README.md:1:"),
             ("justfile-missing-doc", lambda r: write(r, "Justfile", "# comment only\n[group('gate')]\ncheck:\n    @true\n[group('setup')]\n[doc('Sync')]\nsync:\n    @true\n"), "missing [doc('...')]"),
             ("justfile-long-doc", lambda r: write(r, "Justfile", f"[group('gate')]\n[doc('{'x' * 90}')]\ncheck:\n    @true\n[group('setup')]\n[doc('Sync')]\nsync:\n    @true\n"), "90 chars"),
             ("justfile-zero-primary-groups", lambda r: write(r, "Justfile", "[group('network')]\n[doc('Check')]\ncheck:\n    @true\n[group('setup')]\n[doc('Sync')]\nsync:\n    @true\n"), "0 primary group"),

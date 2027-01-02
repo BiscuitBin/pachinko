@@ -6,6 +6,7 @@ too long has failed.
 
     python -B gleam/blackbox/run.py                 every group
     python -B gleam/blackbox/run.py Routes Order    these groups
+    python -B gleam/blackbox/run.py --list          the names of all tests, and run none
 
 `just gleam-blackbox` builds the program and the test launcher first.
 """
@@ -25,21 +26,28 @@ GROUP_LIMIT_S = 120
 AT_ONCE = max(4, os.cpu_count() or 1)
 
 
-def groups() -> dict[str, str]:
-    """The test classes that hold a test: their name, and where unittest finds them."""
-    found: dict[str, str] = {}
-    suites = [unittest.defaultTestLoader.discover(str(HERE))]
+def tests() -> list[unittest.TestCase]:
+    """Every test that a run without arguments runs."""
+    found: list[unittest.TestCase] = []
+    suites = [unittest.TestLoader().discover(str(HERE))]
     while suites:
         for item in suites.pop():
             if isinstance(item, unittest.TestSuite):
                 suites.append(item)
                 continue
-            kind = type(item)
-            if kind.__module__ == "unittest.loader":  # A module that does not load.
+            if type(item).__module__ == "unittest.loader":  # A module that does not load.
                 item.debug()
-            path = f"{kind.__module__}.{kind.__qualname__}"
-            if found.setdefault(kind.__qualname__, path) != path:
-                raise SystemExit(f"two groups are named {kind.__qualname__}")
+            found.append(item)
+    return found
+
+
+def groups() -> dict[str, str]:
+    """The test classes that hold a test: their name, and where unittest finds them."""
+    found: dict[str, str] = {}
+    for kind in map(type, tests()):
+        path = f"{kind.__module__}.{kind.__qualname__}"
+        if found.setdefault(kind.__qualname__, path) != path:
+            raise SystemExit(f"two groups are named {kind.__qualname__}")
     return found
 
 
@@ -74,6 +82,10 @@ def ran_all(output: str) -> bool:
 
 
 def main(wanted: list[str]) -> int:
+    if wanted == ["--list"]:
+        for test in tests():
+            print(f"{type(test).__qualname__}.{test.id().rpartition('.')[2]}")
+        return 0
     known = groups()
     if unknown := set(wanted) - set(known):
         print(f"no such group: {', '.join(sorted(unknown))}", file=sys.stderr)
