@@ -284,6 +284,32 @@ pub fn no_line_is_lost_in_silence_test() -> Nil {
   assert lines == 1500 || string.contains(errors, " notice: Handler default ")
 }
 
+/// O70: the queue is worth more than the log.
+pub fn a_service_outlives_the_reader_of_its_log_test() -> Nil {
+  let #(program, reader) =
+    start_with_reader([
+      "serve", "--listen", "127.0.0.1:0", "--log-level", "trace", "--sweep-ms",
+      "1",
+    ])
+  let port = wait_until_ready(program)
+  let publish = begin_publish(port, "k")
+  send(publish, record)
+  assert receive_reply(publish).0 == 200
+  close_reader(reader)
+  // Each request and each tick tries to log.
+  let socket = connect(port)
+  list.repeat(Nil, times: 100)
+  |> list.each(fn(_nil) {
+    process.sleep(2)
+    assert get(socket, "/healthz").0 == 200
+  })
+  let #(status, _headers, body) = receive_reply(send_pull(port, "c"))
+  assert status == 200
+  assert string.contains(body, "c2VjcmV0")
+  signal(program, "TERM")
+  assert wait_for_end(program).status == 0
+}
+
 /// A dump would hold payloads. SIGUSR1 makes the Erlang VM end with one.
 pub fn a_crash_of_the_vm_leaves_no_dump_test() -> Nil {
   let program = serve([])
@@ -700,6 +726,15 @@ fn start_copy(
   environment environment: List(#(String, String)),
   beside beside: String,
 ) -> Program
+
+/// The reading end of the pipe that a program logs to.
+type Reader
+
+@external(erlang, "pachinko_serve_test_ffi", "start_with_reader")
+fn start_with_reader(arguments: List(String)) -> #(Program, Reader)
+
+@external(erlang, "pachinko_serve_test_ffi", "close_reader")
+fn close_reader(reader: Reader) -> Nil
 
 @external(erlang, "pachinko_serve_test_ffi", "output")
 fn output(program: Program) -> String

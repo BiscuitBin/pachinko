@@ -65,17 +65,35 @@ hold_log() ->
     nil.
 
 %% Takes the levels of `logger`, which has none for `trace`. A message at that level
-%% is a `debug` message with a mark, and so is the setting. The handler itself comes
-%% from the launcher, which puts it on standard error.
+%% is a `debug` message with a mark, and so is the setting.
 open_log(Level, IsTrace) ->
     Format = #{single_line => true, template => [time, " ", {trace, ["trace"], [level]}, ": ", msg, "\n"]},
-    ok = logger:set_handler_config(default, formatter, {logger_formatter, Format}),
-    %% The limit of 500 messages in a second drops the rest without a word. Against
-    %% too many messages at one time the handler has other means, and logs them.
-    ok = logger:update_handler_config(default, config, #{burst_limit_enable => false}),
-    [ok = logger:add_handler_filter(default, Name, Filter) || {Name, Filter} <- filters(Level, IsTrace)],
+    ok = logger:remove_handler(default),
+    ok = logger:add_handler(default, logger_std_h, #{
+        config => #{
+            type => {device, spawn(fun pass_to_standard_error/0)},
+            %% The limit of 500 messages in a second drops the rest without a word.
+            %% Against too many messages at one time the handler has other means, and
+            %% logs them.
+            burst_limit_enable => false
+        },
+        formatter => {logger_formatter, Format},
+        filters => filters(Level, IsTrace),
+        filter_default => log
+    }),
     ok = logger:set_primary_config(level, Level),
     nil.
+
+%% The handler of OTP dies when it cannot write, and the VM with it. So it writes to
+%% this process, which never says that. When the reader of standard error has gone,
+%% the rest of the log is lost and the service goes on (ruling O70).
+pass_to_standard_error() ->
+    receive
+        {io_request, From, ReplyAs, Request} ->
+            _ = io:request(standard_error, Request),
+            From ! {io_reply, ReplyAs, ok},
+            pass_to_standard_error()
+    end.
 
 filters(debug, true) -> [];
 filters(debug, false) -> [{trace, {fun drop_trace/2, none}}];

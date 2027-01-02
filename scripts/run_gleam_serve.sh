@@ -14,6 +14,9 @@
 # - After a SIGKILL of this shell, Erlang would go on alone. So the standard input of
 #   the service is a pipe that only this shell holds open, and the service ends when
 #   its input does.
+#
+# The program waits, without a limit, for a reader of standard output or error that
+# does not read.
 set -eu
 # With CDPATH, cd can go elsewhere, and prints where.
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -51,7 +54,8 @@ rm -r "$folder"
 # - multi_time_warp: the clock of the service needs it, and checks it.
 # - no_dot_erlang: Erlang would run the file .erlang of the user.
 # - ERL_CRASH_DUMP_SECONDS 0: writes no erl_crash.dump.
-# - logger: Erlang logs to standard output otherwise.
+# - logger: until the service sets up its log, Erlang logs to standard output
+#   otherwise.
 erl +C multi_time_warp +Bi -noinput -boot no_dot_erlang \
   -env ERL_CRASH_DUMP_SECONDS 0 \
   -kernel logger '[{handler, default, logger_std_h, #{config => #{type => standard_error}}}]' \

@@ -6,7 +6,7 @@
 -module(pachinko_serve_test_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([start/2, start_copy/3, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
+-export([start/2, start_copy/3, start_with_reader/1, close_reader/1, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
 
 -define(launcher, "scripts/run_gleam_serve.sh").
 
@@ -34,6 +34,21 @@ start_copy(Arguments, Environment, Beside) ->
     {ok, _} = file:copy(launcher(), Copy),
     ok = file:change_mode(Copy, 8#755),
     start(Folder, Folder, ?launcher, Arguments, Environment).
+
+%% Starts the program with a pipe for its log, and returns the reading end too.
+start_with_reader(Arguments) ->
+    Folder = folder(),
+    Pipe = filename:join(Folder, "err"),
+    [] = os:cmd("mkfifo " ++ Pipe),
+    Program = start(Folder, filename:join(Folder, "cwd"), launcher(), Arguments, []),
+    %% Waits for the other end.
+    {ok, Reader} = file:open(Pipe, [read, raw]),
+    ok = file:delete(Pipe),
+    {Program, Reader}.
+
+close_reader(Reader) ->
+    ok = file:close(Reader),
+    nil.
 
 start(Folder, Cwd, Launcher, Arguments, Environment) ->
     Owner = self(),
