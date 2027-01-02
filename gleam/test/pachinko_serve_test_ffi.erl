@@ -1,7 +1,8 @@
 %% Runs the program as a process of the system, and reads what it leaves behind.
 %%
-%% A keeper process owns each program. When the test ends in any way, the keeper
-%% kills its program, by the process id that it got when it started it.
+%% A keeper process owns each program, and ends with the test. The input of the
+%% program then ends, and a watcher beside it kills it. So no program outlives the
+%% test runner either, however that ends.
 -module(pachinko_serve_test_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
@@ -30,7 +31,17 @@ start(Arguments, Environment) ->
     end.
 
 open(Folder, Arguments, Environment) ->
-    Script = "out=$1 err=$2; shift 2; exec \"$@\" >\"$out\" 2>\"$err\"",
+    %% The program takes the place of this shell, and so its process id. The watcher
+    %% is its child until it ends. After that the id may belong to somebody else.
+    Script =
+        "out=$1 err=$2; shift 2; exec 5<&0\n"
+        "{\n"
+        "  while read -r _; do :; done\n"
+        "  watcher=$(exec sh -c 'echo $PPID')\n"
+        "  parent=$(ps -o ppid= -p \"$watcher\" | tr -d ' ')\n"
+        "  [ \"$parent\" != \"$$\" ] || kill -KILL \"$$\"\n"
+        "} <&5 >/dev/null 2>&1 &\n"
+        "exec \"$@\" </dev/null 5<&- >\"$out\" 2>\"$err\"",
     Files = [filename:join(Folder, "out"), filename:join(Folder, "err")],
     Launcher = filename:join(filename:dirname(filename:absname("")), ?launcher),
     open_port({spawn_executable, "/bin/sh"}, [
@@ -47,7 +58,7 @@ keep(Port, Pid) ->
             kill(Name, Pid),
             From ! Reply,
             keep(Port, Pid);
-        {'DOWN', _, process, _, _} -> kill("KILL", Pid)
+        {'DOWN', _, process, _, _} -> ok
     end.
 
 %% The process id belongs to nobody now, or soon to somebody else.
@@ -79,11 +90,11 @@ signal({program, Keeper, _, _}, Name) ->
     after 5000 -> error(no_keeper)
     end.
 
-%% The Erlang VM is the one child of the launcher.
 vm(Launcher) ->
-    Lines = string:lexemes(os:cmd("ps -axo pid=,ppid="), "\n"),
+    Lines = string:lexemes(os:cmd("ps -axo pid=,ppid=,command="), "\n"),
     Parent = integer_to_list(Launcher),
-    [Pid] = [Pid || Line <- Lines, [Pid, P] <- [string:lexemes(Line, " ")], P =:= Parent],
+    [Pid] = [Pid || Line <- Lines, [Pid, P, Command | _] <- [string:lexemes(Line, " ")],
+        P =:= Parent, filename:basename(Command) =:= "beam.smp"],
     Pid.
 
 signal_vm({program, _, Launcher, _}, Name) ->

@@ -79,10 +79,11 @@ fn request(
 
 /// Twice in a row, because what a listener leaves behind shows at the next start.
 pub fn stopping_the_service_frees_the_port_test() -> Nil {
+  let before = listener_rows()
   let port = with_service(on_port: 0, run: fn(port) { port })
-  assert no_listener_left()
+  assert listener_rows_become(before)
   assert with_service(on_port: port, run: fn(port) { port }) == port
-  assert no_listener_left()
+  assert listener_rows_become(before)
 }
 
 /// docs/reference/configuration.md, "Start failures".
@@ -125,8 +126,14 @@ fn with_service(on_port port: Int, run run: fn(Int) -> result) -> result {
   result
 }
 
-@external(erlang, "pachinko_test_ffi", "no_listener_left")
-fn no_listener_left() -> Bool
+/// What ranch keeps about listeners.
+type Rows
+
+@external(erlang, "pachinko_test_ffi", "listener_rows")
+fn listener_rows() -> Rows
+
+@external(erlang, "pachinko_test_ffi", "listener_rows_become")
+fn listener_rows_become(expected: Rows) -> Bool
 
 @external(erlang, "pachinko_test_ffi", "ask")
 fn exchange(
