@@ -222,6 +222,25 @@ pub fn a_listener_that_ends_starts_again_under_another_name_test() -> Nil {
   assert exchange(port, get <> "\r\n").0 == 200
 }
 
+/// Open connections are not capped (docs/explanation/security-model.md). ranch has a
+/// limit of its own, and holds back even `/healthz` above it. More connections than
+/// that would take more open files than every machine gives a test.
+pub fn connections_have_no_limit_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: echo_request)
+  assert max_connections(port) == "infinity"
+}
+
+/// On macOS the system reports such a client as an error of the listener, and 20 of
+/// them were enough to end it.
+pub fn clients_that_reset_at_once_do_not_end_the_listener_test() -> Nil {
+  use port, root, starts <- with_listener(handle: echo_request)
+  let before = children(root)
+  list.each(list.repeat(Nil, times: 300), fn(_) { reset(connect(port)) })
+  assert exchange(port, get <> "\r\n").0 == 200
+  assert children(root) == before
+  assert process.receive(starts, within: 0) == Error(Nil)
+}
+
 pub fn an_address_that_is_none_is_reported_test() -> Nil {
   let starts = process.new_subject()
   // The supervisor that fails is linked to this process.
@@ -261,6 +280,12 @@ fn capture_logs(run: fn() -> Nil) -> List(#(String, String))
 
 @external(erlang, "pachinko_raw_http_ffi", "connect")
 fn connect(port: Int) -> Socket
+
+@external(erlang, "pachinko_raw_http_ffi", "reset")
+fn reset(socket: Socket) -> Nil
+
+@external(erlang, "pachinko_raw_http_ffi", "max_connections")
+fn max_connections(port: Int) -> String
 
 @external(erlang, "pachinko_raw_http_ffi", "send")
 fn send(socket: Socket, data: String) -> Nil

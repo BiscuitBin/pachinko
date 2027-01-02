@@ -20,7 +20,9 @@ listen(Name, Address, Port, Environment) ->
         connection_type => supervisor,
         %% Connection supervisors stop one after another. With one of them, and a
         %% short linger for each connection, a shutdown keeps to its time.
-        num_conns_sups => 1
+        num_conns_sups => 1,
+        %% docs/explanation/security-model.md leaves a cap to what stands in front.
+        max_connections => infinity
     },
     Protocol = #{
         connection_type => supervisor,
@@ -35,7 +37,7 @@ listen(Name, Address, Port, Environment) ->
         env => Environment
     },
     #{start := {Module, Function, Arguments}} =
-        ranch:child_spec(Name, ranch_tcp, Transport, cowboy_clear, Protocol),
+        ranch:child_spec(Name, pachinko_transport_ffi, Transport, cowboy_clear, Protocol),
     case apply(Module, Function, Arguments) of
         {ok, Pid} -> {ok, Pid};
         {error, Error} -> {error, {listen_error, cause(Error)}}
