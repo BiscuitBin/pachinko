@@ -22,8 +22,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pyo3 = { workspace = true }
-# Without the version beside the path, deny.toml's `wildcards = "deny"` rejects it.
+# Without the version beside each path, deny.toml's `wildcards = "deny"` rejects it.
 libpachinko = { path = "../libpachinko", version = "0.1.0" }
+pocket = { path = "../pocket", version = "0.1.0" }
 
 [dev-dependencies]
 # Initializes an embedded Python interpreter for Rust unit tests under nextest

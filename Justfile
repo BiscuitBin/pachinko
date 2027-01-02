@@ -189,43 +189,40 @@ test *args: _env
 test-doc:
     LD_LIBRARY_PATH="{{pixi_lib}}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_FALLBACK_LIBRARY_PATH="{{pixi_lib}}${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}" PYTHONHOME="{{justfile_directory()}}/.pixi/envs/default" cargo test --doc --workspace --all-features --locked
 
-# Every doctest with default features. libpachinko has no default
-# features, so this is the build a user of the crate gets, and a doc example that
-# needs `testing` must guard its lines with `# #[cfg(feature = "testing")]`.
+# Every doctest with default features. No library here has default features, so
+# this is the build a user of the crate gets, and a doc example that needs
+# `testing` must guard its lines with `# #[cfg(feature = "testing")]`.
 # Each package runs on its own, so a sibling's dev-dependency features cannot
-# unify into libpachinko's doctest build. A package's own dependencies,
-# dev-dependencies included, could still enable `testing`, so the recipe first
-# reads each package's feature graph and fails if it names libpachinko's
-# `testing`, or does not name libpachinko at all.
+# unify into its doctest build. A package's own dependencies, dev-dependencies
+# included, could still enable `testing` in libpachinko, record-queue or pocket.
+# So the recipe first reads the feature graph of each package that uses one of
+# them, and fails if it names that library's `testing`, or not the library.
 [group('gate')]
 [doc('Run doc tests with default features (without testing)')]
 test-doc-default:
     #!/bin/sh
     set -eu
-    for package in libpachinko pachinko libpachinko-py; do
-        tree=$(cargo tree --edges features --package "$package" --invert libpachinko --locked --offline)
-        case $tree in
-            *'libpachinko v'*) ;;
-            *) printf '%s\n' "$package: cargo tree does not list libpachinko" >&2; exit 1 ;;
-        esac
-        case $tree in
-            *'libpachinko feature "testing"'*) printf '%s\n' "$package: its doctest build enables libpachinko's testing feature" >&2; exit 1 ;;
-        esac
+    # The first argument is a library, and the others are packages that use it.
+    testing_is_off() {
+        library=$1
+        shift
+        for package; do
+            tree=$(cargo tree --edges features --package "$package" --invert "$library" --locked --offline)
+            case $tree in
+                *"$library v"*) ;;
+                *) printf '%s\n' "$package: cargo tree does not list $library" >&2; exit 1 ;;
+            esac
+            case $tree in
+                *"$library feature \"testing\""*) printf '%s\n' "$package: its default build enables $library's testing feature" >&2; exit 1 ;;
+            esac
+        done
+    }
+    testing_is_off libpachinko libpachinko pachinko libpachinko-py
+    testing_is_off record-queue record-queue record-queue-py pocket libpachinko-py
+    testing_is_off pocket pocket libpachinko-py
+    for package in libpachinko pachinko record-queue pocket; do
+        cargo test --doc --package "$package" --locked
     done
-    for package in record-queue record-queue-py; do
-        rq_tree=$(cargo tree --edges features --package "$package" --invert record-queue --locked --offline)
-        case $rq_tree in
-            *'record-queue v'*) ;;
-            *) printf '%s\n' "$package: cargo tree does not list record-queue" >&2; exit 1 ;;
-        esac
-        case $rq_tree in
-            *'record-queue feature "testing"'*) printf '%s\n' "$package: its default build enables record-queue's testing feature" >&2; exit 1 ;;
-        esac
-    done
-    cargo test --doc --package libpachinko --locked
-    cargo test --doc --package pachinko --locked
-    cargo test --doc --package record-queue --locked
-    cargo test --doc --package pocket --locked
 
 # Optional baseline overrides discovery. Before any library release, compare this
 # branch with main's merge base; afterwards use the latest reachable library tag.

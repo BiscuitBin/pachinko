@@ -34,9 +34,12 @@ They stay in Git history at commit `aa5ca5b`.
 
 ### Added
 
-- Scaffolding for the Python package `libpachinko`, with `version()`. It does nothing else yet.
+- Scaffolding for the Python package `libpachinko`, with `version()`.
 - The specification of the Python `Pocket`, `crates/libpachinko-py/specs/libpachinko-py.allium`:
   its calls, the order of their checks, their results and the exceptions they raise.
+- `Pocket`, one pocket with the calls of the `pocket` crate. `Pocket.create` makes one, and it
+  cannot be copied or pickled. Each refusal is an exception under `LibpachinkoError`, and the
+  answers are frozen dataclasses.
 
 ## pachinko [Unreleased][pachinko-unreleased]
 
@@ -49,11 +52,18 @@ They stay in Git history at commit `aa5ca5b`.
 
 ### Added
 
-- Scaffolding for the library of one pocket, with `version()`. It does nothing else yet.
+- Scaffolding for the library of one pocket, with `version()`.
 - The specification of a pocket, `crates/pocket/specs/pocket.allium`: one call to publish, which
   also creates or revives a pocket and answers how many numbers it used; one call to end a hold,
   which keeps the place, moves the pocket or parks it; and named refusals for a call that does not
   fit the pocket's state.
+- `Pocket`, one pocket as its specification has it. `Pocket::create` makes one with its first
+  record, and `publish` adds or raises a record, or revives an idle or a parked pocket. Both take a
+  `NewRecord` and the next free number, and answer how many numbers they used.
+- `Pocket::pull`, `ack` and `nack` hold and mark records, and `end_hold` keeps, moves or parks the
+  pocket. It returns the pocket's fate with the versions this shed. If dropping a payload panics
+  there, only that answer is lost.
+- `Refusal`, the one error of every call. A refused call changes nothing.
 
 ## record-queue [Unreleased][record-queue-unreleased]
 

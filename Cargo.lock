@@ -79,6 +79,7 @@ name = "libpachinko-py"
 version = "0.1.0"
 dependencies = [
  "libpachinko",
+ "pocket",
  "pyo3",
 ]
 
@@ -107,6 +108,11 @@ dependencies = [
 [[package]]
 name = "pocket"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "record-queue",
+ "thiserror",
+]
 
 [[package]]
 name = "portable-atomic"
@@ -273,6 +279,27 @@ name = "target-lexicon"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
+
+[[package]]
+name = "thiserror"
+version = "2.0.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57fbff919f794f6ba95147b59dae8081ef492bc1074df2c8b37ce353e448a76c"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "297f3dfdf5dc109245ee931890ac18b1c6f7402c64f9d30f011c9130f85afe1e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+ "unicode-ident",
+]
 
 [[package]]
 name = "unarray"

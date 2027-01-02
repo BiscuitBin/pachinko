@@ -15,10 +15,10 @@ PyO3 Python bindings `record-queue-py`, beside the handbook, specifications and 
 
 ```text
 crates/libpachinko/       The library: the board and its leases; performs no effect (stub)
-crates/libpachinko-py/    PyO3 Python bindings for the pocket, and later the board (stub)
+crates/libpachinko-py/    PyO3 Python bindings for the pocket, and later the board
 crates/libpachinko-py/specs/ Allium specification for the Python pocket
 crates/pachinko/          The service: supplies the effects (stub)
-crates/pocket/            One pocket; performs no effect (stub)
+crates/pocket/            One pocket; performs no effect
 crates/pocket/specs/      Allium specification for one pocket
 crates/record-queue/      The single-pocket record queue; performs no effect
 crates/record-queue/specs/ Isolated Allium specifications for record-queue
@@ -42,9 +42,9 @@ CONTRIBUTING.md           Where a contributor starts
 target/ .pixi/ .tools/ ai_tmp/ mutants.out/   Ignored by Git; never commit
 ```
 
-`pachinko` and `libpachinko-py` depend on `libpachinko`, and `record-queue-py` depends on
-`record-queue`, never the reverse. `pocket` has no dependency yet; it will sit between
-`libpachinko` and `record-queue` ([decision 0001](../decisions/0001-library-and-service.md),
+`pachinko` and `libpachinko-py` depend on `libpachinko`, `libpachinko-py` on `pocket`, and
+`pocket` and `record-queue-py` on `record-queue`, never the reverse. `libpachinko` will depend
+on `pocket` ([decision 0001](../decisions/0001-library-and-service.md),
 [decision 0041](../decisions/0041-record-queue-crate-and-python-bindings.md),
 [decision 0043](../decisions/0043-pocket-crate-and-libpachinko-py.md); enforced by Cargo
 and `dependency-policy`).
