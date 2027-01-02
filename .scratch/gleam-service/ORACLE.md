@@ -506,3 +506,11 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 
 - **O8** says that `multi_time_warp` is the default of OTP. That is unproven. The service
   sets the mode it needs itself, and a ticket proves which mode runs.
+  Proved on macOS: it is the default there, and `+C` can change it. O33 stands.
+- **O13** says that OTP's `json` shows `-0` to a callback and refuses trailing bytes. It does
+  neither: `-0` arrives as `0`, and trailing bytes come back as a rest. GS03 refuses both
+  itself.
+- **O39** speaks of a raw list of headers. `mist` keeps only the last of two headers with one
+  name.
+- **O35 and O43** name the package `logging`. It writes to standard output and has no `trace`
+  level, so it is not used. OTP's `logger` does the work.
