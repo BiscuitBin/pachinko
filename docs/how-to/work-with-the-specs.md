@@ -14,8 +14,12 @@ specifications. They sit in `docs/specs/`, `crates/libpachinko-py/specs/`,
 new module copies the header sections of `pachinko.allium`.
 
 A module imports another with `use` when its rules use it, and names it in a comment when
-the two share only words. An import resolves only when every folder it reaches is checked in
-the same run.
+the two share only words. `pachinko.allium` is the exception: it imports nothing, and its
+contract `PocketWork` says what the board needs from a pocket. When you change that
+contract, or a rule below that meets it, update the
+[Specification layer map](../reference/spec-layer-map.md) in the same commit.
+
+An import resolves only when every folder it reaches is checked in the same run.
 The `check-specs` recipe and `SPEC_GROUPS` in
 [`scripts/check_specs.py`](../../scripts/check_specs.py) say which folders go together.
 
@@ -37,10 +41,13 @@ it, covering only the next line, with the reason on the line above:
 Prose on the directive line, a missing reason comment above it, or a blank line beneath
 it fails `just check-specs`.
 
-There is no waiver today. An external party that no specification governs, as `Consumer`
-([decision 0027](../decisions/0027-no-joining.md)), is reported only in a module that
-imports nothing. Waiving that report needs a maintainer ruling. `just check-specs`
-verifies every waiver automatically through
+There is one waiver today, on `Consumer` in `pachinko.allium`, which the maintainer allowed
+on 2027-01-01. No specification governs a consumer
+([decision 0027](../decisions/0027-no-joining.md)), and the checker reports such an external
+party in a module that imports nothing. Another waiver of that report needs a ruling of its
+own.
+
+`just check-specs` verifies every waiver automatically through
 [`scripts/check_specs.py`](../../scripts/check_specs.py): it blanks one directive at a
 time in a temporary copy of the specification folders that the gate checks together, and
 fails if `alliumpy.check` or `alliumpy.analyse` does not report every waived code on the
@@ -72,6 +79,12 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
 - **Values read too late.** Inside `ensures`, an argument of a call, a condition and a field
   of a new entity read the state after the rule's own changes. The checker does not notice.
   To use the value from before, take it in a `let` above `ensures`.
+- **The planner.** `just plan-spec` goes wrong in two ways without saying so:
+  - It lists no `when-set` obligation for a field, such as `ended_at`, if the rule changes a
+    plain status of another entity first. Change the field's own entity first.
+  - It strips the outer brackets of an invariant that starts and ends with one, so
+    `(a) and (b)` comes out as `a) and (b`. Write the invariant in another form, such as
+    `if x: a else: b`.
 
 [`scripts/check_specs.py`](../../scripts/check_specs.py) also checks the board's
 specification and the [Specification layer map](../reference/spec-layer-map.md). Do not
