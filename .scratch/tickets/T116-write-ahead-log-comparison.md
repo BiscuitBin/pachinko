@@ -50,7 +50,15 @@ branch; no Google runs; do not decide for the maintainer.
      the long-stall trial from `T112` (full inbox for waiting renewals; free places, a
      deliverable record, and one lapse below parking for the two-pull case — taking the form's
      name, run once each for A, B, and C, and only then compared), handover, and SlateDB B/C
-     checks (disk, Docker GCS, failure/reopen, clock, `prototype-wal-deps`).
+     checks (disk, Docker GCS, failure/reopen, old writer that finishes late, hanging save, clock,
+     `prototype-wal-deps`).
+   - **Crash, stop, and hanging disk, for each form (added):** how many requests one crash of the
+     board can lose and what each of their callers hears; one ordinary stop with a save under
+     way; one disk that hangs (`T114`, trial 4).
+   - **Limits of the bench (added):** it runs its own small host and not Kameo, which the
+     maintainer chose for the board actor. When its board dies, requests that still wait in the
+     inbox are given up, while Kameo keeps them. So no trial shows that recovery from the log ends
+     before the first waiting request runs.
 3. **SlateDB scope and open speed question:** state what the spike proved about SlateDB
    (interface, failure, clock, dependencies), state plainly that **speed on Google Cloud stays
    open**, and name the trial that closes it (a timed run on Google).
@@ -66,12 +74,28 @@ branch; no Google runs; do not decide for the maintainer.
    | The ranges overlap at a delay | Throughput does not separate the forms at that delay |
    | One form leads cleanly, stopped by board CPU or bytes written | Speaks for that form on throughput |
    | One form stands out badly on lost leases, restart time, failed saves, memory, or code | Speaks against that form, to be weighed against its throughput |
+   | A form cannot start again after one saved request panicked (added) | Speaks against that form; the report says how such a request could be marked and skipped, and how its caller would learn of it |
 
 6. **Proposed decision text and questions for the maintainer:** draft decision text inside the
    report (never written into `docs/decisions/` here), listing any changes needed to decisions
-   `0019`, `0020`, `0025`, or `0026` and suggested clean build tickets. End with three explicit
-   questions for the maintainer: **(1) which form**, **(2) which limit for waiting time**, and
-   **(3) what stays open**.
+   `0019`, `0020`, `0025`, or `0026` and suggested clean build tickets.
+   **List every page and decision to change before any code (added):** besides those four,
+   decision `0003` (files behind a trait), `docs/reference/http-api.md` (unknown outcome, full
+   inbox, readiness during recovery, a hanging save, shutdown), `docs/reference/configuration.md`,
+   `docs/specs/pachinko.allium` (recovery, which it leaves to a recovery ticket that does not
+   exist), and `README.md`. Name the ticket that makes each change.
+   End with four explicit questions for the maintainer: **(1) which form**, **(2) which limit for
+   waiting time**, **(3) which storage engine, and why** (added: a tested package, or a log of our
+   own, each with its evidence; name every engine that was looked at, and say so if SlateDB was
+   the only one; say which form was tried on which engine), and **(4) what stays open**.
+
+### Added on 2027-01-02
+
+A reading of the whole plan found steps that no ticket covered. The maintainer allowed adding them
+to `T113` to `T116`. How each one is done is proposed by the team.
+
+Item 2 gets the three added rows, item 5 one more line, and item 6 a fourth question and a list of
+every page and decision that has to change.
 
 ## Files touched
 
@@ -86,11 +110,12 @@ branch; no Google runs; do not decide for the maintainer.
    (`CONVENTIONS.md` §11: `just initialize`, baseline `just check`). On
    `prototype/write-ahead-log` in a second worktree, merge `T113` and `T115`, add
    `just prototype-wal-all`, and run the full crash test, the long-stall trial (both cases,
-   taking the form's name, once each for A, B, and C), and SlateDB B/C checks **once**. Sweep
+   taking the form's name, once each for A, B, and C), the three added rows for each form, and
+   SlateDB B/C checks **once**. Sweep
    loads and group limits once, then repeat the best point of each form and delay **three
    times**, and repeat restart/snapshot times **three times** (rerun after any merge fix).
 2. Write `.scratch/research/write-ahead-log/README.md` in plain language (ISO 24495-1:2023),
-   separating rulings, measured figures, team analysis, proposed decision text, and the three
+   separating rulings, measured figures, team analysis, proposed decision text, and the four
    questions for the maintainer.
 3. Run `just check` on both branches and one §14 review (same commit pair and both diffs).
    Record commit pair, outputs, and verdicts in hand-back notes, commit `status: done`, and ask

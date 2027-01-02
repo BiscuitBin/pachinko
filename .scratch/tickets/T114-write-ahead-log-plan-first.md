@@ -27,6 +27,13 @@ alone does not rule a form out. Kill/restart proves leases, rising lease IDs, an
 ranks (including left keys) survive, plus restart time for small and large boards. Throwaway
 code stays unmerged; the maintainer decides after `T116`.
 
+### Added on 2027-01-02
+
+A reading of the whole plan found steps that no ticket covered. The maintainer allowed adding them
+to `T113` to `T116`. How each one is done is proposed by the team.
+
+- Trial 4 below: three rows in the shared crash tests, for every form on this branch.
+
 ## What differs from `T112` for form C (proposed by the team)
 
 - **What is saved:** the exact same whole-outcome changes that B saves (`T112`), using `T112`'s
@@ -56,6 +63,18 @@ code stays unmerged; the maintainer decides after `T116`.
    unsynced-drop power cut), **full writer inbox**, and **restart time** (both board sizes x
    both history lengths, plus snapshot cost). Other `T112` trials stay in `T112` (`T116` runs
    the long-stall trial once for A, B, and C).
+4. **Three added rows in the shared crash tests (B and C here; A in `T113` or `T116`).** They
+   record behaviour, and each has a planted fault that it catches:
+   - **Requests lost in one crash:** crash the board while several groups wait for their save.
+     Count the requests that were taken and lost, taken and found saved after the restart, and
+     still waiting in the inbox, and record what each caller hears. Name the upper bound that
+     follows from the group limit and the number of saves at once.
+   - **An ordinary stop with a save under way:** stop the service in the normal way. Every
+     request it had accepted is answered after its save, and a restart shows all of it. Record
+     how long the stop waits.
+   - **A disk that hangs:** one save never returns. Record how many requests the board still
+     takes, how many callers wait, what they hear, and whether anything ends the stall or the
+     stop. Add no time limit of your own; the limits are the maintainer's decision.
 
 **Rule on shared bench code:** follows `T112`'s rule (`T114` may add to the shared bench and
 try larger group limits; any change to delays, load, or what is counted stops the ticket).
@@ -86,5 +105,7 @@ try larger group limits; any change to delays, load, or what is counted stops th
   failed-plan cleanup, planted early-answer failures, and private-plan pass are quoted.
 - Requests/s, records/s, what stopped each run, wait (p50, p99), full-inbox result, and restart
   times (2 sizes x 2 histories + snapshot cost) are recorded.
+- The three added rows ran for B and C, each with its planted fault caught, and the counts and the
+  upper bound of requests lost in one crash are recorded.
 - Only this ticket changes on the ticket branch, one §14 review ran on the commit pair,
   `just check` passes, and `git status --short` is empty.

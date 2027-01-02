@@ -26,6 +26,13 @@ the real interface, not Google's speed (the maintainer gave SlateDB a ticket of 
 restores leases, rising lease IDs, and remembered ranks (plus `board.latest`, decision `0026`).
 Throwaway code stays unmerged; the maintainer decides after `T116`.
 
+### Added on 2027-01-02
+
+A reading of the whole plan found steps that no ticket covered. The maintainer allowed adding them
+to `T113` to `T116`. How each one is done is proposed by the team.
+
+- Trial 3 also covers an old writer that finishes late, and a save that hangs for good.
+
 ## SlateDB `0.19.0` facts checked in source (`v0.19.0`, `53c649b`)
 
 - **Transient object-store errors retry indefinitely by default:** `Settings::object_store_max_retries` is `None` (`slatedb/src/config.rs`, lines 859–867, 1133).
@@ -55,6 +62,14 @@ Throwaway code stays unmerged; the maintainer decides after `T116`.
    If a commit is unclear, reconcile the board with recovered state before serving. Test
    bounded callers at `max_unflushed_bytes`. State plainly that Docker speed is loopback speed,
    not Google's.
+   - **Old writer that finishes late (added):** repeat `T112`'s "board dies while the old writer
+     finishes" on SlateDB. Open the store again while a write is under way, and show that the new
+     board either reads that write at its recovery or the store refuses it. No caller may hear
+     success for a change that the new board lacks. Plant the fault: serve before the fence.
+   - **A save that hangs for good (added):** with retries at their default, record how long the
+     store tries, what the callers hear, and whether the store can be closed and opened again.
+   - **Form A is not run here.** State in the notes what form A needs from a store beyond what B
+     and C use, so that `T116` does not join a form and an engine that were never tried together.
 4. **SlateDB clock step-back:** hold SlateDB's clock behind its own saved tick through its
    second reading and record the unmitigated result. Repeat with a clock via
    `DbBuilder::with_system_clock` (`slatedb/src/db/builder.rs`, line 329) starting at or above
@@ -95,7 +110,8 @@ Nothing runs on Google Cloud, and nothing is spent.
 ## Acceptance criteria
 
 - `with_fsync(true)` verification, local-disk SlateDB B/C results (atomic batch, pre-write
-  failure/reopen, backpressure, clock step-back), `prototype-wal-deps` findings, and Docker GCS
+  failure/reopen, old writer that finishes late, hanging save, backpressure, clock step-back),
+  `prototype-wal-deps` findings, and Docker GCS
   gate + Docker trial 3 results with image digest are quoted (or Docker part stopped waiting on
   the maintainer with local trials complete).
 - Only this ticket changes on the ticket branch, one §14 review ran on the commit pair,
