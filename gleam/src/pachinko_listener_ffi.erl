@@ -6,6 +6,9 @@
 -behaviour(cowboy_middleware).
 -export([start_link/5, port/1, execute/2, has_body/1, read_body/3]).
 
+%% 49 days, the longest time that Erlang's timers take everywhere.
+-define(longest_wait_ms, 16#ffffffff).
+
 %% Starts the listener as a child of the calling supervisor. Started with
 %% cowboy:start_clear it would be a child of ranch, and outlive our supervisor.
 start_link(Name, Host, Port, Handle, LogCrash) ->
@@ -18,8 +21,7 @@ listen(Name, Address, Port, Environment) ->
     Transport = #{
         socket_opts => [{ip, Address}, {port, Port}],
         connection_type => supervisor,
-        %% Connection supervisors stop one after another. With one of them, and a
-        %% short linger for each connection, a shutdown keeps to its time.
+        %% Connection supervisors stop one after another.
         num_conns_sups => 1,
         %% docs/explanation/security-model.md leaves a cap to what stands in front.
         max_connections => infinity
@@ -27,7 +29,9 @@ listen(Name, Address, Port, Environment) ->
     Protocol = #{
         connection_type => supervisor,
         protocols => [http],
-        linger_timeout => 200,
+        %% How long a connection that closes after an early reply goes on reading. A
+        %% client that still sends its body would lose the reply by a reset.
+        linger_timeout => 2000,
         %% While a request runs, --request-timeout-ms is its only bound. These two
         %% would cut off a request that waits long for the board.
         idle_timeout => infinity,
@@ -92,21 +96,24 @@ has_body(Request) -> cowboy_req:has_body(Request).
 %% reads it.
 read_body(Request, MaxBytes, WithinMs) ->
     case cowboy_req:body_length(Request) of
+        %% cowboy would wait for the end of a length that is written as `00`.
+        0 -> {ok, <<>>};
         Length when is_integer(Length), Length > MaxBytes -> {error, too_large};
-        _ -> read_at_most(Request, MaxBytes, WithinMs)
+        _ -> read_on(Request, MaxBytes, WithinMs, <<>>)
     end.
 
-read_at_most(Request, MaxBytes, WithinMs) ->
+read_on(Request, MaxBytes, WithinMs, Before) ->
+    Period = max(0, min(WithinMs, ?longest_wait_ms)),
     %% cowboy answers at the end of the body, or when it has `length` bytes, or
     %% when the period is over.
-    Options = #{
-        length => MaxBytes + 1,
-        %% 49 days, the longest time that an Erlang timer takes everywhere.
-        period => max(0, min(WithinMs, 16#ffffffff)),
-        timeout => infinity
-    },
+    Options = #{length => MaxBytes + 1, period => Period, timeout => infinity},
     case cowboy_req:read_body(Request, Options) of
-        {_, Body, _} when byte_size(Body) > MaxBytes -> {error, too_large};
-        {ok, Body, _} -> {ok, Body};
-        {more, _, _} -> {error, too_slow}
+        {_, Data, _} when byte_size(Data) > MaxBytes ->
+            {error, too_large};
+        {ok, Data, _} ->
+            {ok, <<Before/binary, Data/binary>>};
+        {more, Data, _} when WithinMs > Period ->
+            read_on(Request, MaxBytes - byte_size(Data), WithinMs - Period, <<Before/binary, Data/binary>>);
+        {more, _, _} ->
+            {error, too_slow}
     end.

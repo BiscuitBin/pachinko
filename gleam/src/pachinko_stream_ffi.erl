@@ -9,27 +9,57 @@
 -behaviour(cowboy_stream).
 -export([init/3, data/4, info/3, terminate/3, early_error/5]).
 
-init(Stream, Request, Options) -> change(cowboy_stream:init(Stream, Request, Options)).
-data(Stream, IsLast, Data, Next) -> change(cowboy_stream:data(Stream, IsLast, Data, Next)).
-info(Stream, Message, Next) -> change(cowboy_stream:info(Stream, Message, Next)).
-terminate(Stream, Reason, Next) -> cowboy_stream:terminate(Stream, Reason, Next).
+%% The state is how far the body of the request is, and the state of the next handler:
+%%
+%%   unread  -- our code reads it --> reading -- its end is here --> read
+%%   unread  -- its end is here -->  arrived -- our code reads it --> read
+init(Stream, Request, Options) ->
+    change(unread, cowboy_stream:init(Stream, Request, Options)).
+
+data(Stream, IsLast, Data, {Body, Next}) ->
+    change(after_data(IsLast, Body), cowboy_stream:data(Stream, IsLast, Data, Next)).
+
+info(Stream, Message, {Body, Next}) ->
+    change(after_message(Message, Body), cowboy_stream:info(Stream, Message, Next)).
+
+terminate(Stream, Reason, {_Body, Next}) ->
+    cowboy_stream:terminate(Stream, Reason, Next).
+
+after_data(fin, unread) -> arrived;
+after_data(fin, reading) -> read;
+after_data(_, Body) -> Body.
+
+%% cowboy_req:read_body/2 sends this message.
+after_message({read_body, _, _, _, _}, unread) -> reading;
+after_message({read_body, _, _, _, _}, arrived) -> read;
+after_message(_, Body) -> Body.
 
 %% A request that cowboy cannot parse never reaches our code, and the body of its
 %% reply stays empty.
 early_error(Stream, Reason, Request, Reply, Options) ->
     hide_server(hide_failure(cowboy_stream:early_error(Stream, Reason, Request, Reply, Options))).
 
-change({Commands, Next}) -> {[change_command(Command) || Command <- Commands], Next}.
+change(Body, {Commands, Next}) ->
+    {lists:flatmap(fun(Command) -> change_command(Command, Body) end, Commands), {Body, Next}}.
 
-%% cowboy could not decode the chunked body of a request that is running.
-change_command({response, 400, _, <<>>}) ->
-    reply(response, 400, <<"{\"error\":\"bad_request\",\"message\":\"the chunked body is broken\"}">>);
+%% cowboy cannot decode what is left of a chunked body, and closes the connection.
+change_command({response, 400, Headers, <<>>}, Body) ->
+    case Body of
+        reading -> [reply(response, 400, <<"{\"error\":\"bad_request\",\"message\":\"the chunked body is broken\"}">>)];
+        %% What is broken is the trailer. The request may have been applied, so no
+        %% answer may call it refused.
+        read -> [];
+        _ -> [{response, 400, Headers#{<<"connection">> => <<"close">>}, <<>>}]
+    end;
 %% Follows the reply to a crash. cowboy would keep the connection open until its
 %% next timeout, although the reply says that it closes.
-change_command({internal_error, _, _}) ->
-    stop;
-change_command(Command) ->
-    hide_server(hide_failure(Command)).
+change_command({internal_error, _, _}, _Body) ->
+    [stop];
+%% A trailer may still come after the reply, and no longer than this.
+change_command({response, _, _, _} = Command, _Body) ->
+    [{set_options, #{idle_timeout => 1000}}, hide_server(hide_failure(Command))];
+change_command(Command, _Body) ->
+    [hide_server(hide_failure(Command))].
 
 %% No route answers 500 (docs/reference/http-api.md, "Error codes"). 501 and 505
 %% say that the client asks for another HTTP than we speak.

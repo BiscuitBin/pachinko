@@ -79,10 +79,10 @@ pub fn a_crash_answers_503_and_logs_no_payload_test() -> Nil {
     })
   // `capture_logs` shows each report of OTP as `report`, so there is none.
   let assert [#("error", log)] = logs
-  assert string.starts_with(
-    log,
-    "a request failed: let_assert in pachinko/listener_test, line ",
-  )
+  // The line number ends the text, so no value follows it.
+  let place = "a request failed: let_assert in pachinko/listener_test, line "
+  let assert Ok(_line) = int.parse(string.remove_prefix(log, place))
+  Nil
 }
 
 pub fn a_request_that_is_killed_answers_503_test() -> Nil {
@@ -174,6 +174,7 @@ pub fn a_header_arrives_as_bytes_and_twice_as_one_test() -> Nil {
   send(socket, get)
   send_bytes(socket, <<"x-test: ", 0xff, "\r\n\r\n">>)
   assert receive_reply(socket).2 == "GET / FF"
+  assert rest(socket) == ""
 }
 
 /// The documented limit of 16 MiB, in one piece and with no length given.
@@ -195,17 +196,112 @@ pub fn a_large_body_arrives_whole_test() -> Nil {
   assert exchange(port, get <> chunk <> "1\r\nx\r\n0\r\n\r\n").2 == "too large"
 }
 
-/// The largest `--request-timeout-ms`.
+/// The largest `--request-timeout-ms`. The body comes late, so that a timer runs.
 pub fn a_body_may_have_all_the_time_there_is_test() -> Nil {
-  let handle = fn(request: Request) {
-    let within_ms = 9_223_372_036_854_775_807
-    let assert Ok(body) =
-      listener.read_body(request.body, max_bytes: 10, within_ms:)
-    let assert Ok(body) = bit_array.to_string(body)
-    text(body)
+  use port, _root, _starts <- with_listener(handle: fn(request) {
+    echo_body(request, within_ms: 9_223_372_036_854_775_807)
+  })
+  let socket = connect(port)
+  send(socket, get <> "content-length: 2\r\n\r\n")
+  process.sleep(1100)
+  send(socket, "hi")
+  assert receive_reply(socket).2 == "hi"
+  assert rest(socket) == ""
+}
+
+/// The size of this body is 0, written in another way.
+pub fn a_length_of_00_is_an_empty_body_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: echo_body(_, within_ms: 100))
+  assert exchange(port, get <> "content-length: 00\r\n\r\n").0 == 200
+}
+
+/// Answers with the body, or with the fault.
+fn echo_body(request: Request, within_ms within_ms: Int) -> Answer {
+  case listener.read_body(request.body, max_bytes: 10, within_ms:) {
+    Ok(body) -> {
+      let assert Ok(body) = bit_array.to_string(body)
+      text(body)
+    }
+    Error(listener.TooLarge) ->
+      listener.Reply(response.set_body(response.new(413), string_tree.new()))
+    Error(listener.TooSlow) ->
+      listener.Reply(response.set_body(response.new(408), string_tree.new()))
   }
-  use port, _root, _starts <- with_listener(handle:)
-  assert exchange(port, get <> "content-length: 2\r\n\r\nhi").2 == "hi"
+}
+
+// ---------------------------------------------------------- broken chunks ---
+
+const chunked_get =
+  "GET / HTTP/1.1\r\nhost: localhost\r\ntransfer-encoding: chunked\r\n\r\n"
+
+/// O51: nobody has read the body, so the answer is that of a request that cannot be
+/// parsed.
+pub fn a_broken_chunk_that_nobody_reads_gets_an_empty_answer_test() -> Nil {
+  let began = process.new_subject()
+  use port, _root, _starts <- with_listener(handle: fn(_request) {
+    process.send(began, Nil)
+    process.sleep_forever()
+    text("")
+  })
+  let socket = connect(port)
+  send(socket, chunked_get)
+  let assert Ok(Nil) = process.receive(began, within: 5000)
+  send(socket, "no size\r\n")
+  let empty = [#("connection", "close"), #("content-length", "0")]
+  assert receive_reply(socket) == #(400, empty, "")
+  assert rest(socket) == ""
+}
+
+/// The handler has the whole body and may have acted on it. So nothing may say that
+/// the request was refused. cowboy allows a trailer of 4,096 bytes.
+pub fn a_broken_end_after_the_body_gets_no_answer_test() -> Nil {
+  let read = process.new_subject()
+  use port, _root, _starts <- with_listener(handle: fn(request) {
+    process.send(
+      read,
+      listener.read_body(request.body, max_bytes: 10, within_ms: 5000),
+    )
+    process.sleep_forever()
+    text("")
+  })
+  let socket = connect(port)
+  send(socket, chunked_get <> "2\r\nhi\r\n0\r\nx: 1\r\n")
+  assert process.receive(read, within: 5000) == Ok(Ok(<<"hi">>))
+  send(socket, string.repeat("x", times: 5000))
+  assert rest(socket) == ""
+}
+
+/// The rest of a request has a second after its answer.
+pub fn a_trailer_that_never_ends_closes_the_connection_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: echo_body(
+    _,
+    within_ms: 5000,
+  ))
+  let socket = connect(port)
+  send(socket, chunked_get <> "2\r\nhi\r\n0\r\nx: 1\r\n")
+  assert receive_reply(socket).2 == "hi"
+  assert rest(socket) == ""
+}
+
+/// A client may send its whole body before it looks for an answer.
+pub fn an_early_answer_waits_for_a_client_that_still_sends_test() -> Nil {
+  use port, _root, _starts <- with_listener(handle: fn(_request) {
+    response.new(404)
+    |> response.set_body(string_tree.new())
+    |> response.set_header("connection", "close")
+    |> listener.Reply
+  })
+  let socket = connect(port)
+  send(
+    socket,
+    "PUT / HTTP/1.1\r\nhost: localhost\r\ncontent-length: 100000000\r\n\r\n",
+  )
+  list.each(list.repeat(Nil, times: 15), fn(_) {
+    send(socket, string.repeat("x", times: 1000))
+    process.sleep(100)
+  })
+  assert receive_reply(socket).0 == 404
+  assert rest(socket) == ""
 }
 
 // -------------------------------------------------------------- lifetime ---
