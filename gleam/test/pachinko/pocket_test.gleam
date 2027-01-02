@@ -855,9 +855,9 @@ fn cost(call: fn() -> a) -> Int {
   lowest
 }
 
-/// Holds ten records and has `records` more behind them, and remembers
-/// `keys` other keys.
-fn large(records records: Int, keys keys: Int) -> TestPocket {
+/// Holds `held` records, has `records` more behind them, and remembers `keys`
+/// other keys.
+fn large(held held: Int, records records: Int, keys keys: Int) -> TestPocket {
   let add = fn(pocket, count, name) {
     use pocket, number <- int.range(0, count, pocket)
     pocket |> publish(name <> int.to_string(number), 1, 20 + number)
@@ -871,13 +871,12 @@ fn large(records records: Int, keys keys: Int) -> TestPocket {
   |> pull(keys + 1)
   |> ack_all
   |> end(Keep)
-  |> add(10, "held")
-  |> pull(10)
+  |> add(held, "held")
+  |> pull(held)
   |> add(records, "queued")
 }
 
-/// The calls that must not walk what they do not touch. Each touches at most
-/// ten records.
+/// The calls that touch at most ten records, whatever the pocket has.
 fn costs(pocket: TestPocket) -> List(#(String, Int)) {
   let open = pocket |> nack("held1", Some(1)) |> publish("held2", 2, last)
   let waiting = pocket |> end(Keep)
@@ -892,31 +891,49 @@ fn costs(pocket: TestPocket) -> List(#(String, Int)) {
     #("pull none", cost(fn() { waiting |> pull(0) })),
     #("pull one", cost(fn() { waiting |> pull(1) })),
     #("pull ten", cost(fn() { waiting |> pull(10) })),
+    #("pull more", cost(fn() { pocket |> pull(1) })),
     #("ack", cost(fn() { pocket |> ack("held1") })),
     #("nack", cost(fn() { pocket |> nack("held1", Some(1)) })),
-    #("end_hold", cost(fn() { open |> end(Keep) })),
-    #("held_records", cost(fn() { pocket.held_records(pocket) })),
     #("states", cost(fn() { #(state(pocket), state(waiting)) })),
     #("counts", cost(fn() { pocket.record_count(pocket) })),
     #("ranks", cost(fn() { pocket.remembered_rank_count(pocket) })),
   ]
 }
 
-/// Forty times as many records, or as many remembered keys, less than double
-/// the work of each call. A walk would be forty times the work, and the last
-/// line shows that this would be seen.
+/// The calls that touch every held record.
+fn costs_of_hold(pocket: TestPocket) -> List(#(String, Int)) {
+  [
+    #("end_hold", cost(fn() { pocket |> end(Keep) })),
+    #("held_records", cost(fn() { pocket.held_records(pocket) })),
+  ]
+}
+
+fn assert_below_double(
+  small small: List(#(String, Int)),
+  large large: List(#(String, Int)),
+) -> Nil {
+  use #(#(name, before), #(_, after)) <- list.each(list.zip(small, large))
+  assert #(name, after < 2 * before) == #(name, True)
+}
+
+/// Forty times as many held records, queued records or remembered keys, and
+/// less than double the work of each call that does not touch them. A walk
+/// would be forty times the work, and the last line shows that this would be
+/// seen.
 pub fn cost_does_not_follow_what_a_call_does_not_touch_test() -> Nil {
-  let small = large(records: 500, keys: 500)
-  let many_records = large(records: 20_000, keys: 500)
-  let many_keys = large(records: 500, keys: 20_000)
-  {
-    use large <- list.each([many_records, many_keys])
-    use #(#(name, before), #(_, after)) <- list.each(list.zip(
-      costs(small),
-      costs(large),
-    ))
-    assert #(name, after < 2 * before) == #(name, True)
-  }
+  let small = large(held: 500, records: 500, keys: 500)
+  let many_held = large(held: 20_000, records: 500, keys: 500)
+  let many_records = large(held: 500, records: 20_000, keys: 500)
+  let many_keys = large(held: 500, records: 500, keys: 20_000)
+  list.each([many_held, many_records, many_keys], fn(large) {
+    assert_below_double(small: costs(small), large: costs(large))
+  })
+  list.each([many_records, many_keys], fn(large) {
+    assert_below_double(
+      small: costs_of_hold(small),
+      large: costs_of_hold(large),
+    )
+  })
   let walk = fn(pocket) { cost(fn() { pocket |> pull(last) }) }
   assert walk(many_records) > 20 * walk(small)
 }

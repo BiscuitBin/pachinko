@@ -458,17 +458,17 @@ fn model_held_records(model: Model) -> List(HeldRecord(Int, Int)) {
 /// deferred versions, the order of the records and the remembered ranks,
 /// which no view does. The run goes on from before the probe.
 fn probe(run: Run) -> Nil {
-  let publish = fn(key, rank) {
-    Publish(key:, rank:, next_number: run.next_number, payload: -1)
+  let publish = fn(key, rank, next_number) {
+    Publish(key:, rank:, next_number:, payload: -1)
   }
-  let shown =
-    list.fold([EndHold(Keep), publish("probe", 0), Pull(100)], run.pair, go_on)
-  let ranks =
-    list.flat_map(keys, fn(key) {
-      let highest = result.unwrap(highest_rank(model: shown.model, key:), 0)
-      [publish(key, highest), publish(key, highest - 1)]
-    })
-  list.each(ranks, go_on(shown, _))
+  let revive = publish("probe", 0, run.next_number)
+  let shown = list.fold([EndHold(Keep), revive, Pull(100)], run.pair, go_on)
+  use key <- list.each(keys)
+  let highest = result.unwrap(highest_rank(model: shown.model, key:), 0)
+  // The publish before used two numbers at most.
+  go_on(shown, publish(key, highest, run.next_number + 2))
+  go_on(shown, publish(key, highest - 1, run.next_number + 2))
+  Nil
 }
 
 fn go_on(pair: Pair, call: Call) -> Pair {
