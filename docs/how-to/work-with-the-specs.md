@@ -66,6 +66,9 @@ Prefer a true statement to a waiver. These gaps require reading the specificatio
   declared. It also passes a misspelt argument in a call to another module, a misspelt value
   of an imported enum, and a misspelt field of an imported entity or of an answer that a
   rule reads ahead.
+- **Values read too late.** Inside `ensures`, an argument of a call, a condition and a field
+  of a new entity read the state after the rule's own changes. The checker does not notice.
+  To use the value from before, take it in a `let` above `ensures`.
 
 Upstream's checker also skips `alias/config.field` and `config.field` inside an entity's
 `invariant` block, where a misspelling passes silently. Our
