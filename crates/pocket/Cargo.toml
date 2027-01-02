@@ -20,6 +20,9 @@ publish.workspace = true
 record-queue = { path = "../record-queue", version = "0.1.0" }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 [lints]
 workspace = true
 
