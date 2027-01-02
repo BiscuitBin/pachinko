@@ -9,7 +9,7 @@
 -export([start/2, start_unbuilt/1, start_without_erlang/1, start_held/2, is_held/1, release/1]).
 -export([start_with_file/3, vm_command/1, start_with_reader/1, close_reader/1]).
 -export([ output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1]).
--export([next_listener_is_suspended/1, receive_text/2, capture_warnings/1]).
+-export([next_listener_is_shut/2, receive_text/2, capture_warnings/1]).
 
 -define(launcher, "scripts/run_gleam_serve.sh").
 -define(program, ["gleam", "build", "erlang-shipment"]).
@@ -253,14 +253,24 @@ wait_for(Find, Tries) when Tries > 0 ->
         [] -> timer:sleep(10), wait_for(Find, Tries - 1)
     end.
 
-%% Kills this child of our supervisor, which is a listener, and returns whether the next
-%% one takes no connection, as soon as it is there.
-next_listener_is_suspended(Child) ->
-    Known = [Name || {Name, _} <- ranch_server:get_listener_sups()],
+%% Kills this listener, a child of our supervisor, and returns whether the next one takes
+%% no connection: it is suspended, or the service has closed it already. Our supervisor
+%% answers only when the start of the next one has returned, and that suspends it.
+next_listener_is_shut(Child, Root) ->
+    {Id, Child, _, _} = lists:keyfind(Child, 2, supervisor:which_children(Root)),
     exit(Child, kill),
-    Next = wait_for(fun() -> [Name || {Name, _} <- ranch_server:get_listener_sups(), not lists:member(Name, Known)] end, 3000),
-    %% It starts and is suspended then. This fails if the listener ends before that.
-    wait_for(fun() -> [true || ranch:get_status(Next) =:= suspended] end, 3000).
+    wait_for(fun() -> is_shut(lists:keyfind(Id, 1, supervisor:which_children(Root)), Child) end, 3000).
+
+is_shut({_, undefined, _, _}, _Old) -> [true];
+is_shut({_, Old, _, _}, Old) -> [];
+is_shut({_, Next, _, _}, _Old) ->
+    try
+        [Name] = [Name || {{ranch_listener_sup, Name}, _, _, _} <- supervisor:which_children(Next)],
+        [ranch:get_status(Name) =:= suspended]
+    catch
+        %% It ends just now.
+        _:_ -> []
+    end.
 
 %% Only the tests of one module run at a time, and each stops its service. ranch
 %% fails to answer while a listener comes or goes.

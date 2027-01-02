@@ -2,7 +2,7 @@
 -module(pachinko_raw_http_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([connect/1, send/2, receive_reply/1, rest/1, arrived/1, close/1, reset/1, connections/1, listener_name/1, max_connections/1]).
+-export([connect/1, send/2, receive_reply/1, rest/1, arrived/1, wait_for_last/1, close/1, reset/1, connections/1, listener_name/1, max_connections/1]).
 
 connect(Port) ->
     {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}, {nodelay, true}], 30000),
@@ -53,6 +53,15 @@ arrived(Socket) ->
         {ok, Data} -> <<Data/binary, (arrived(Socket))/binary>>;
         {error, Reason} when Reason =:= timeout; Reason =:= closed; Reason =:= econnreset -> <<>>
     end.
+
+%% Waits until the server sends no more, and leaves our side open. After a reply that
+%% closes the connection, cowboy says so when it has told the service that the request
+%% has ended.
+wait_for_last(Socket) ->
+    ok = inet:setopts(Socket, [{exit_on_close, false}]),
+    {error, Reason} = gen_tcp:recv(Socket, 0, 30000),
+    true = Reason =/= timeout,
+    nil.
 
 close(Socket) ->
     ok = gen_tcp:close(Socket),
