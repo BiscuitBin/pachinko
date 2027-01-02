@@ -6,7 +6,7 @@
 -module(pachinko_serve_test_ffi).
 %% Gleam prints a warning of the Erlang compiler, and would go on.
 -compile(warnings_as_errors).
--export([start/2, start_copy/3, start_with_reader/1, close_reader/1, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
+-export([start/2, start_copy/3, start_with_file/3, vm_command/1, start_with_reader/1, close_reader/1, output/1, error_output/1, signal/2, signal_vm/2, vm_is_alive/1, wait/2, can_connect/1, supervisors/1, next_port/1, receive_text/2]).
 
 -define(launcher, "scripts/run_gleam_serve.sh").
 
@@ -34,6 +34,12 @@ start_copy(Arguments, Environment, Beside) ->
     {ok, _} = file:copy(launcher(), Copy),
     ok = file:change_mode(Copy, 8#755),
     start(Folder, Folder, ?launcher, Arguments, Environment).
+
+start_with_file(Arguments, Name, Text) ->
+    Folder = folder(),
+    ok = file:write_file(filename:join(Folder, Name), Text),
+    Home = filename:join(Folder, "cwd"),
+    start(Folder, Home, launcher(), Arguments, [{<<"HOME">>, list_to_binary(Home)}]).
 
 %% Starts the program with a pipe for its log, and returns the reading end too.
 start_with_reader(Arguments) ->
@@ -125,14 +131,19 @@ signal({program, Keeper, _, _}, Name) ->
     end.
 
 vm(Launcher) ->
-    Lines = string:lexemes(os:cmd("ps -axo pid=,ppid=,command="), "\n"),
+    Lines = string:lexemes(os:cmd("ps -axwwo pid=,ppid=,command="), "\n"),
     Parent = integer_to_list(Launcher),
-    [Pid] = [Pid || Line <- Lines, [Pid, P, Command | _] <- [string:lexemes(Line, " ")],
+    [Vm] = [{Pid, lists:join(" ", [Command | Rest])} || Line <- Lines,
+        [Pid, P, Command | Rest] <- [string:lexemes(Line, " ")],
         P =:= Parent, filename:basename(Command) =:= "beam.smp"],
-    Pid.
+    Vm.
+
+vm_command({program, _, Launcher, _}) ->
+    {_, Command} = vm(Launcher),
+    unicode:characters_to_binary(Command).
 
 signal_vm({program, _, Launcher, _}, Name) ->
-    Pid = vm(Launcher),
+    {Pid, _} = vm(Launcher),
     _ = os:cmd("kill -" ++ binary_to_list(Name) ++ " " ++ Pid),
     list_to_integer(Pid).
 

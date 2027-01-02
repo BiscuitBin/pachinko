@@ -75,20 +75,24 @@ port(Name) -> ranch:get_port(Name).
 suspend(Name) ->
     while_listening(fun() -> ranch:suspend_listener(Name) end).
 
+%% Returns whether all connections closed before their time was over.
 terminate(Name, Pid, Supervisor, WithinMs) ->
+    ClosingMs = max(?closing_ms, WithinMs),
     while_listening(fun() ->
         Transport = ranch:get_transport_options(Name),
-        ok = ranch:set_transport_options(Name, Transport#{shutdown => max(?closing_ms, WithinMs)}),
+        ok = ranch:set_transport_options(Name, Transport#{shutdown => ClosingMs}),
         %% The answer comes after the change has been made.
         Connections = ranch:procs(Name, connections),
         [exit(Connection, kill) || Connection <- Connections, is_idle(Connection)]
     end),
+    Began = erlang:monotonic_time(millisecond),
     while_listening(fun() ->
         case lists:keyfind(Pid, 2, supervisor:which_children(Supervisor)) of
             {Id, Pid, _, _} -> supervisor:terminate_child(Supervisor, Id);
             false -> ok
         end
-    end).
+    end),
+    erlang:monotonic_time(millisecond) - Began < ClosingMs.
 
 %% cowboy would wait linger_timeout for the client to close too. An idle connection
 %% has no process that handles a request, and sends nothing. cowboy sets the socket

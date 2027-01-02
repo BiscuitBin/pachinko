@@ -215,6 +215,21 @@ pub fn two_programs_run_side_by_side_and_read_no_variable_test() -> Nil {
   assert !string.contains(errors, "readyz")
 }
 
+/// Erlang would run the file `.erlang` of the user. And it has to be told its time warp
+/// mode (O33), although the one that we need is its default today.
+pub fn the_vm_gets_its_settings_from_the_launcher_alone_test() -> Nil {
+  let program =
+    start_with_file(
+      ["serve", "--listen", "127.0.0.1:0"],
+      name: "cwd/.erlang",
+      text: "halt(3).\n",
+    )
+  let _port = wait_until_ready(program)
+  assert string.contains(vm_command(program), " -C multi_time_warp ")
+  signal(program, "TERM")
+  assert wait_for_end(program).status == 0
+}
+
 pub fn an_ipv6_address_is_shown_in_brackets_test() -> Nil {
   let program = start(["serve", "--listen", "[::1]:0"], environment: [])
   let _port = wait_for_port(program, tries: 1000)
@@ -240,7 +255,9 @@ pub fn the_log_obeys_its_level_test() -> Nil {
       let socket = connect(wait_until_ready(program))
       send(
         socket,
-        "PUT /records/p/k%00 HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: "
+        "PUT /records/p/"
+          <> string.repeat("x", times: 200)
+          <> "%00 HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: "
           <> int.to_string(string.length(record))
           <> "\r\n\r\n"
           <> record,
@@ -255,7 +272,9 @@ pub fn the_log_obeys_its_level_test() -> Nil {
   let has = fn(text) { list.map(logs, string.contains(_, text)) }
   assert has(" info: a signal asks the service to stop\n")
     == [False, False, True, True, True]
-  assert has(" debug: PUT /records/p/k%00: 400 after ")
+  // The path is cut after 128 bytes (O40).
+  let start = "/records/p/" <> string.repeat("x", times: 117)
+  assert has(" debug: PUT " <> start <> "...: 400 after ")
     == [False, False, False, True, True]
   // A report of OTP.
   assert has(" info: Supervisor: ") == [False, False, False, True, True]
@@ -421,23 +440,24 @@ pub fn a_request_in_progress_finishes_test() -> Nil {
   assert !string.contains(errors, "warning")
 }
 
-/// O4: this is no failure.
+/// O4: this is no failure. With a grace of 0 there is no first window.
 pub fn a_request_that_takes_too_long_is_cut_test() -> Nil {
-  let cut = fn(grace) {
-    let program = serve(["--shutdown-grace-ms", grace])
+  let cut = fn(grace, level) {
+    let program = serve(["--shutdown-grace-ms", grace, "--log-level", level])
     let publish = begin_publish(wait_until_ready(program), "k")
     signal(program, "TERM")
     assert rest(publish) == ""
     let Ended(status:, errors:, ..) = wait_for_end(program)
     assert status == 0
-    assert string.contains(
-      errors,
-      " warning: the time to finish is over, and requests were cut: 1\n",
-    )
-    assert !string.contains(errors, " error: ")
+    errors
   }
-  cut("300")
-  cut("0")
+  let warning = " warning: the time to finish is over, and requests were cut: 1"
+  let assert [line, ""] = string.split(cut("300", "warn"), on: "\n")
+  assert string.ends_with(line, warning)
+  assert cut("300", "error") == ""
+  let log = cut("0", "debug")
+  assert string.contains(log, warning)
+  assert string.contains(log, " debug: PUT /records/p/k: cut\n")
 }
 
 // --------------------------------------------- inside the test runner ---
@@ -613,9 +633,16 @@ pub fn a_board_that_hangs_is_killed_test() -> Nil {
     let pull = send_pull(running.port, "hang")
     let assert Ok(Nil) = process.receive(arrivals, within: 5000)
     let began = monotonic_time(millisecond())
-    running.signal()
-    assert rest(pull) == ""
-    assert end_of(running) == Stopped(status: 1)
+    let logs =
+      capture_logs(fn() {
+        running.signal()
+        assert rest(pull) == ""
+        assert end_of(running) == Stopped(status: 1)
+      })
+    assert list.contains(logs, #(
+      "error",
+      "the service did not stop in time and was killed",
+    ))
     monotonic_time(millisecond()) - began
   }
   let took_ms = stop(300)
@@ -661,9 +688,35 @@ pub fn an_early_reply_reaches_a_client_that_still_sends_test() -> Nil {
 /// while the client reads it. The handler has ended by then.
 pub fn a_reply_on_its_way_is_sent_to_its_end_test() -> Nil {
   let running = start_here(flags: [], change: unchanged)
+  let #(puller, payload) = begin_large_reply(running.port)
+  running.signal()
+  // Longer than a connection has at least to close.
+  process.sleep(1000)
+  let text = rest(puller)
+  assert string.ends_with(text, "}")
+  assert list.length(string.split(text, on: payload)) == 11
+  assert end_of(running) == Stopped(status: 0)
+}
+
+/// O4, with no first window.
+pub fn a_reply_that_is_cut_is_logged_test() -> Nil {
+  let program = serve(["--shutdown-grace-ms", "0"])
+  let #(puller, _payload) = begin_large_reply(wait_until_ready(program))
+  signal(program, "TERM")
+  let Ended(status:, errors:, ..) = wait_for_end(program)
+  assert status == 0
+  assert string.contains(
+    errors,
+    " warning: the time to finish is over, and replies were cut\n",
+  )
+  close(puller)
+}
+
+/// Pulls 10 records with the payload that it returns, and reads only the first line.
+fn begin_large_reply(port: Int) -> #(Socket, String) {
   let payload = string.repeat("AAAA", times: 349_000)
   let body = "{\"rank\":1,\"payload\":\"" <> payload <> "\"}"
-  let publisher = connect(running.port)
+  let publisher = connect(port)
   list.each(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], fn(key) {
     send(
       publisher,
@@ -676,19 +729,13 @@ pub fn a_reply_on_its_way_is_sent_to_its_end_test() -> Nil {
     )
     assert receive_reply(publisher).0 == 200
   })
-  let puller = connect(running.port)
+  let puller = connect(port)
   send(
     puller,
     "POST /consumers/c/pull HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\r\n{\"limit\":10}",
   )
   assert receive_text(puller, 15) == "HTTP/1.1 200 OK"
-  running.signal()
-  // Longer than a connection has to close at the end.
-  process.sleep(1000)
-  let text = rest(puller)
-  assert string.ends_with(text, "}")
-  assert list.length(string.split(text, on: payload)) == 11
-  assert end_of(running) == Stopped(status: 0)
+  #(puller, payload)
 }
 
 /// The supervisor starts it again. The port is another one, and the program does not
@@ -777,6 +824,24 @@ fn error_output(program: Program) -> String
 
 @external(erlang, "pachinko_serve_test_ffi", "signal")
 fn signal(program: Program, name: String) -> Nil
+
+/// Starts the program with a file in its folder, which is also the home of its user.
+@external(erlang, "pachinko_serve_test_ffi", "start_with_file")
+fn start_with_file(
+  arguments: List(String),
+  name name: String,
+  text text: String,
+) -> Program
+
+/// The command line of the Erlang VM.
+@external(erlang, "pachinko_serve_test_ffi", "vm_command")
+fn vm_command(program: Program) -> String
+
+@external(erlang, "pachinko_owner_test_ffi", "capture_logs")
+fn capture_logs(run: fn() -> Nil) -> List(#(String, String))
+
+@external(erlang, "pachinko_raw_http_ffi", "close")
+fn close(socket: Socket) -> Nil
 
 /// Sends a signal to the Erlang VM itself, and returns its process id.
 @external(erlang, "pachinko_serve_test_ffi", "signal_vm")

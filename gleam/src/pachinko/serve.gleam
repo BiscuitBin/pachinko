@@ -71,10 +71,14 @@ type State {
     shutdown_grace_ms: Int,
     events: Subject(Event),
     selector: Selector(Event),
-    /// The connections that have a request in progress.
-    busy: Dict(Pid, Monitor),
+    /// The requests in progress, by their connection.
+    busy: Dict(Pid, InProgress),
     has_failed: Bool,
   )
+}
+
+type InProgress {
+  InProgress(monitor: Monitor, method: String, path: String)
 }
 
 // ----------------------------------------------------------------- start ---
@@ -227,9 +231,7 @@ fn answer(
       HangUp -> "no reply"
     }
     let took_ms = board_owner.now_ms(service) - began_ms
-    log.quote(request.method)
-    <> " "
-    <> log.quote(request.path)
+    describe(request.method, request.path)
     <> ": "
     <> result
     <> " after "
@@ -237,6 +239,10 @@ fn answer(
     <> " ms"
   })
   answer
+}
+
+fn describe(method: String, path: String) -> String {
+  log.quote(method) <> " " <> log.quote(path)
 }
 
 fn log_ticks(settings: Settings) -> Settings {
@@ -293,13 +299,14 @@ fn serve(state: State) -> Int {
 
 fn note(state: State, event: Event) -> State {
   case event {
-    RequestChanged(RequestBegan(connection:)) -> {
+    RequestChanged(RequestBegan(connection:, method:, path:)) -> {
       let monitor = process.monitor(connection)
-      State(..state, busy: dict.insert(state.busy, connection, monitor))
+      let request = InProgress(monitor:, method:, path:)
+      State(..state, busy: dict.insert(state.busy, connection, request))
     }
     RequestChanged(RequestEnded(connection:)) -> {
       case dict.get(state.busy, connection) {
-        Ok(monitor) -> process.demonitor_process(monitor)
+        Ok(request) -> process.demonitor_process(request.monitor)
         Error(Nil) -> Nil
       }
       State(..state, busy: dict.delete(state.busy, connection))
@@ -335,15 +342,15 @@ fn stop(state: State) -> Int {
   process.send_after(state.events, grace_ms, GraceOver)
   let state = finish_requests(state)
   cut_requests(state.busy)
-  let left_ms = deadline_ms - board_owner.now_ms(state.service)
-  listener.close(
-    listening: state.listening,
-    supervisor: state.supervisor,
-    within_ms: left_ms,
-  )
-  case left_ms > 0 && board_owner.now_ms(state.service) >= deadline_ms {
-    True -> log.warn("the time to finish is over, and replies were cut")
-    False -> Nil
+  let was_enough =
+    listener.close(
+      listening: state.listening,
+      supervisor: state.supervisor,
+      within_ms: deadline_ms - board_owner.now_ms(state.service),
+    )
+  case was_enough {
+    True -> Nil
+    False -> log.warn("the time to finish is over, and replies were cut")
   }
 
   let report = board_owner.stop(state.service)
@@ -377,19 +384,11 @@ fn finish_requests(state: State) -> State {
   }
   case event {
     Error(Nil) | Ok(GraceOver) -> state
-    Ok(event) -> {
-      let state = note(state, event)
-      case event {
-        // It came back after the connections had been refused.
-        ListenerStarted(Ok(listening)) -> listener.refuse_connections(listening)
-        _ -> Nil
-      }
-      finish_requests(state)
-    }
+    Ok(event) -> finish_requests(note(state, event))
   }
 }
 
-fn cut_requests(busy: Dict(Pid, Monitor)) -> Nil {
+fn cut_requests(busy: Dict(Pid, InProgress)) -> Nil {
   case dict.size(busy) {
     0 -> Nil
     count ->
@@ -398,7 +397,9 @@ fn cut_requests(busy: Dict(Pid, Monitor)) -> Nil {
         <> int.to_string(count),
       )
   }
-  dict.each(busy, fn(connection, _monitor) { process.kill(connection) })
+  use connection, request <- dict.each(busy)
+  process.kill(connection)
+  log.debug(fn() { describe(request.method, request.path) <> ": cut" })
 }
 
 /// Notes what has happened until the end of the board's supervisor, and what else is

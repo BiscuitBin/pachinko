@@ -20,7 +20,8 @@
 %%
 %% All of this runs in the process of the connection.
 init(Stream, Request, #{env := #{on_activity := OnActivity}} = Options) ->
-    OnActivity({request_began, self()}),
+    #{method := Method, path := Path} = Request,
+    OnActivity({request_began, self(), Method, Path}),
     change(OnActivity, unread, cowboy_stream:init(Stream, Request, Options)).
 
 data(Stream, IsLast, Data, {OnActivity, Body, Next}) ->
