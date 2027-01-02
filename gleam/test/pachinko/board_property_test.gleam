@@ -17,7 +17,7 @@ import pachinko/board_model.{
   type Model, type Record, type Step, LeaseView, Record, Row,
 } as model
 import pachinko/lease_id.{type LeaseId}
-import pachinko/payload.{type Payload, Payload}
+import pachinko/payload.{type Payload, Payload, TraceContext}
 import pachinko/pocket.{type Pocket}
 import pachinko/rank
 import pachinko/record_name.{RecordName}
@@ -791,9 +791,14 @@ fn to_row(
   }
 }
 
-/// Each payload of a run is used once, so that it names a version.
+/// Each payload of a run is used once, so that it names a version. Every other one
+/// has a trace context, which must go wherever the bytes go.
 fn numbered(number: Int) -> Payload {
-  Payload(bytes: <<number:32>>, trace_context: None)
+  let trace_context = case int.is_odd(number) {
+    True -> Some(TraceContext("00-" <> int.to_string(number), Some("a=1")))
+    False -> None
+  }
+  Payload(bytes: <<number:32>>, trace_context:)
 }
 
 fn to_lease_id(
