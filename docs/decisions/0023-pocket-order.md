@@ -26,7 +26,7 @@ counter between pockets and records.
 
 Keeping `position` while held restores a lapsed pocket's place, so two lapses in either
 order leave pocket order unchanged. The position on the pocket is the truth.
-[The pocket queue](../specs/pocket-queue.allium) covers queued pockets only. It may keep an
+[The pocket queue](../specs/pachinko.allium) covers queued pockets only. It may keep an
 index, worked out from the positions, and a test will compare the two. Ruled by the
 maintainer on 2027-01-01.
 
