@@ -464,14 +464,14 @@ then `just check`.
 
 ## Hand-back notes
 
-Quoted outputs are from commit `82dabad`, unless a line names another commit. The commit after it
-changes only the handbook, the changelog and this ticket.
+Quoted outputs are from commit `4a9fb37`, unless a line names another commit. The commits after it
+change only this ticket.
 
 - **Baseline:** `just check` at `f9ae408`, before any edit, was green: 77 Rust tests, and 242 and 115
   Python tests.
 - **Commits**, from `f9ae408`: `00ef0fb` (specifications, layer map, decision `0038`, spec gate),
-  `1d0cd3c` (Rust board, real clock, boundary rule), `82dabad` (Python), and the one with these notes
-  (handbook).
+  `1d0cd3c` (Rust board, real clock, boundary rule), `82dabad` (Python), `f289bda` (handbook) and
+  `4a9fb37` (two gaps in the tests).
 
 ### Allowed by the maintainer on 2027-01-02, by question dialog
 
@@ -490,6 +490,7 @@ changes only the handbook, the changelog and this ticket.
   Python adds. The clock has rules, because no other file has them. The team that wrote the ticket has
   no objection.
 - **`ConfigBound` in Rust has two variants**, the two that a Rust caller can break. Python has all five.
+- **The five defaults** share one test, with an assertion for each, where the ticket asks for a test each.
 
 ### Choices of the team, not the maintainer's
 
@@ -544,35 +545,35 @@ The planner lists nothing for a guarantee or a black box. These have tests of th
 | `ReadingChangesNothing` | all models, which read everything after every step |
 | `EveryDropIsVisible`, as far as a publish goes | all models, which compare every discard whole |
 | `BoardPromises.NumbersRise` | `tests/model.rs`, with exact numbers |
-| `valid_record_name` and its order | the unit tests of `record_name.rs`, and `tests/record_name.rs` |
+| `valid_record_name` and its order | the unit tests of `record_name.rs`, `tests/record_name.rs`, and `nothing_normalises_a_record_key` in `tests/board.rs` |
 | `StartArguments`, `PublishArguments`, `TraceContextText` | `test_arguments.py`, `test_board.py` |
 | `TimesInPython`, `OneObjectPerBoard`, `BoardPayloads` | `test_board.py` |
-| `BoardLostAnswer` | `test_lost_answer.py`, at every moment of a publish that sheds |
+| `BoardLostAnswer` | `test_lost_answer.py`, at every moment of a publish that supersedes, is stale or makes a record |
 
 ### Verification
 
 | Command | Exit | Result |
 | --- | --- | --- |
 | `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.27%, and 94.12% for the new bridge file |
-| `just test`, in it | 0 | "103 tests run: 103 passed, 0 skipped"; one of them runs the Python tests |
-| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "179 passed" (`libpachinko-py`) |
+| `just test`, in it | 0 | "104 tests run: 104 passed, 0 skipped"; one of them runs the Python tests |
+| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "183 passed" (`libpachinko-py`) |
 | `just metrics`, in it | 0 | "metrics: each boundary rule fires on tests/fixtures/metrics-violation" |
 | `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
 | `just effects`, in it | 0 | passed |
 | `just check-specs`, in it | 0 | 1, 2 and 4 files, each with 0 errors, 0 warnings, 0 info and 0 findings |
-| `just check-agents`, with the handbook changes | 0 | "check-agents: all checks passed"; `AGENTS.md` has 238 words |
+| `just check-agents`, in it | 0 | "check-agents: all checks passed"; `AGENTS.md` has 238 words |
 
 **Faults were planted in scratch copies** to see the tests fail:
 
 - `just mutants --package libpachinko --package pachinko`, on the content of `1d0cd3c`: "58 mutants
   tested in 48s: 43 caught, 15 unviable".
-- 12 faults by hand in `libpachinko`: 12 caught.
-- 12 faults by hand in the bridge: 12 caught. One was missed at first, and a test row was added for it.
-- 28 faults by hand in the Python half: 26 caught. Of the other two, one mixes up two settings that
-  nothing reads yet (see "Limits"), and one changes nothing that a caller sees. Four more passed at
-  first. Two showed a check that `int` itself makes, or a message that no test read; the check is gone
-  and the message has a test. For the other two, a test now passes an object that only behaves like a
-  `timedelta`.
+- 12 faults by hand in `libpachinko`, on the content of `1d0cd3c`: 12 caught. A thirteenth, which
+  normalises a record key, is caught by the test that `4a9fb37` adds.
+- 12 faults by hand in the bridge, with the tests of `82dabad`: 12 caught. One was missed at first, and
+  a test row was added for it.
+- 29 faults by hand in the Python half: 27 caught. One of the other two mixes up two settings that
+  nothing reads yet (see "Limits"). The other changes only the `args` of a `ConfigRefused`, which the
+  specification does not promise. Four more passed at first, and have a test now.
 - `just metrics` with a prefix dropped, a prefix misspelt, the rule renamed, a second rule that nothing
   breaks, another finding in the fixture, and `clock.rs` using the board: exit 1 each time.
 - Without `--features testing`, `the_tests_of_the_inspection_seam_are_compiled` fails.
