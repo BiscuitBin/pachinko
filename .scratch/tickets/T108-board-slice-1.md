@@ -1,7 +1,7 @@
 ---
 id: T108
 title: "Implement Board slice 1 (start, clock, names, publish) in Rust and Python"
-status: todo
+status: done
 depends_on: [T106]
 parallel_with: []
 branch: ticket/t108-board-start-clock-names-publish
@@ -582,7 +582,7 @@ The planner lists nothing for a guarantee or a black box. These have tests of th
 | `valid_record_name` and its order | the unit tests of `record_name.rs`, `tests/record_name.rs`, and `nothing_normalises_a_record_key` in `tests/board.rs` |
 | `StartArguments`, `PublishArguments`, `TraceContextText` | `test_arguments.py`, `test_board.py` |
 | `TimesInPython`, `OneObjectPerBoard`, `BoardPayloads` | `test_board.py` |
-| `BoardLostAnswer` | `test_lost_answer.py`, at every moment of a publish that supersedes, is stale or makes a record |
+| `BoardLostAnswer` | `test_lost_answer.py`, at every moment of a publish that supersedes, is stale, or makes a record or a pocket |
 
 ### Verification
 
@@ -615,3 +615,59 @@ The planner lists nothing for a guarantee or a black box. These have tests of th
 - Without `--features testing`, `the_tests_of_the_inspection_seam_are_compiled` fails.
 
 Both random walks fail if they miss an outcome or a refusal of a publish.
+
+### Reviews
+
+Three rounds, in place of the one checkpoint of §14, as the maintainer allowed: correctness;
+architecture and simplicity; and every line of the diff. All three were on the second build.
+Builder: Claude Code, Claude Opus 5.6. Triage: a separate Claude Opus 5.6 session that neither wrote
+nor reviewed the change. Sol and Neon judged each other's findings and Copilot's in each round, and
+started the first and the third with an empty context.
+
+| Reviewer | Model | Round 1 | Round 2 | Round 3 |
+| --- | --- | --- | --- | --- |
+| Codex CLI (Sol) | `gpt-6.2-sol`, high | conformance | simpler code | a ledger of every line |
+| Antigravity CLI (Neon) | Gemini Neon, high | breakage, with planted faults | architecture | a ledger of every line |
+| GitHub Copilot CLI | Claude Sonnet 5.5, by reading only | its own `/review` | needless code | its own `/review` |
+
+Round 1, at `1a8839d` (`ai_tmp/review/T108-1/verdicts.md`). Nobody found a fault in `Board::publish`.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| `FakeClock.set` ran the `-` of a `datetime` subclass, and could set a wrong time or one before 1970 | high | Valid. `datetime` itself subtracts now |
+| A subclass of `TraceContext` was accepted and came back unequal | high | Valid. `publish` refuses one |
+| No test saw `TraceContext` or `Discard` lose `frozen`, or `SystemClock::start` not read the wall time | high | Valid. Tests added |
+| The test of an interrupted publish never made a pocket | medium | Valid. Added, with a trace context in each case |
+| `just metrics` missed a rule whose name is written in single quotes | medium | Valid. A TOML parser reads the names |
+| `use crate as root;` and `super::super` get past the boundary rule | medium | Valid in part. The limit is stated, because a list of prefixes is never complete |
+| An object with a forged `__class__` passed for a clock; two claims were too wide; a text spoke of a "Rust Duration" | low | Valid. Corrected |
+| `Board::clone` clones the clock in place of sharing one | high (Sol), medium (Neon) | No change. The team that wrote the ticket meant this |
+| No rules for a Python board | low | No change. See "Differences from this ticket" |
+| `record_name::check` looks at every rule before it answers | low | The same answers. Changed in round 2, to be simpler |
+| Copilot 1 to 3: a comment on a panicking clock, the refusal for `NumberOutOfRange`, a sentence in decision `0012` | low | No change. All three are true, or asked for by this ticket |
+
+Round 2, at `38c49fd` (`ai_tmp/review/T108-2/verdicts.md`): nobody wants the parts divided differently.
+
+| Proposal | Verdict and reason |
+| --- | --- |
+| Early returns in `record_name::check` | Accepted |
+| One file in the fixture of `just metrics`, in place of six | Accepted |
+| Discards cross the bridge without a clone of each | Accepted |
+| A table of settings keyed by bound in `Board.start` | Accepted, then taken back: it was longer, and no longer caught two limits that change places |
+| The direction of the dependencies on one page, in place of two | Accepted |
+| Cut five tests whose faults the models catch too | Rejected. This ticket asks for each of these examples |
+| Copilot: one function for the text of a `ShedReason`; no type check in `TraceContext` | Rejected. The first fails `just metrics`. The second would put the encoding before the types |
+
+Round 3, at `581710d` (`ai_tmp/review/T108-3/verdicts.md`): both ledgers cover all 50 files and keep
+every line of the library.
+
+| Finding | Severity | Verdict and reason |
+| --- | --- | --- |
+| A test with `Duration::MAX` could not see milliseconds that are cut off | medium | Valid. Another length shows it |
+| `just metrics` passed with a fixture file that does not parse | medium | Valid, and refused by mistake in round 1. It fails now |
+| `isinstance` believed a forged `__class__` in two more places | low | Valid. Corrected |
+| A `str` subclass with its own `==` can make a returned trace context unequal | low | Valid in part. `BoardPayloads` now promises the same text, and no more |
+| One test and one helper method that nothing needed, and three sentences | low | Valid. Cut, or corrected |
+
+Sol and Neon checked the fixes of their own findings in the first and the third round, by planting the
+same faults again: all are caught, at `38c49fd` and `3ab38a6`.
