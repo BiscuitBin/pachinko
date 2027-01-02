@@ -27,12 +27,13 @@ crates/record-queue/specs/ Isolated Allium specifications for record-queue
 crates/record-queue-py/   PyO3 Python bindings, stubs, and pytest suite
 crates/record-queue-py/specs/ Allium specification for the Python record queue
 gleam/                    The service in Gleam; package and OTP application `pachinko`
+gleam/src/*_ffi.erl       The Erlang between Gleam and `cowboy`, the HTTP server
 gleam/manifest.toml       The locked Hex packages; Gleam writes it
 docs/                     This handbook; manifest.yml registers every page
 docs/specs/               Allium specification for the board and its pocket queue
 docs/decisions/           Why the project is built this way
 scripts/                  First run, effects, public-API, agent, manifest, pin, diagrams, ticket shell, Gleam checks
-scripts/gleam-tools/      A stand-in for `rebar3`, which builds one Hex package
+scripts/gleam-tools/      A stand-in for `rebar3`, which builds `cowboy`, `ranch` and `cowlib`
 tests/fixtures/           Positive-control crates for the effects and public-api gates
 tests/scripts/            Unit tests for the Python check scripts
 double/diagrams/          Four figures from the removed Python double

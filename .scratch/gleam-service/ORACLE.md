@@ -133,6 +133,8 @@ The ticket that uses it proves it first. What a ticket found to be different sta
 
 ## O13. Libraries (HTTP routing and strict JSON decoding)
 
+> The choice of `mist` is replaced by O48.
+
 **Ruling:** Use **`mist`** directly with a thin custom routing layer rather than `wisp`. For JSON decoding, use **OTP's built-in `json` module (`json:decode/3` with custom callbacks)** behind a small Erlang FFI shim rather than writing a full JSON parser in Gleam: reject duplicate keys in `object_push`, inspect the raw binary in `integer` to tag or reject `<<"-0">>` and decode exact arbitrary-precision integers for signed 64-bit range checks, route any fraction or exponent (`1.0`, `1e3`) through `float` so integer fields reject it, and enforce a small nesting-depth limit in `object_start`/`array_start`.
 
 **Reason:** Pachinko has only nine fixed routes, and `http-api.md` plus `0030-record-names-and-put-route.md` require raw undecoded paths, an exact check order (`413` before `Content-Type`, `400` instead of `415`), and empty-body `404`/`405` answers; `mist` exposes all of these directly without fighting `wisp`'s segment decoding and middleware defaults. For JSON, OTP 29's `json:decode/3` already handles every subtle RFC 8259 rule (UTF-8 validation, surrogate pairs, lone surrogates, unescaped control characters, leading zeros, trailing data) while giving callbacks exact raw number binaries and per-key push order. That meets every strictness rule in `http-api.md` with far less code and far lower bug risk than a hand-written Gleam parser.
@@ -502,7 +504,70 @@ Inside the board, drain pending messages in strict order with zero-timeout selec
 
 **Source:** `scripts/check_agents.py` (`is_recipe_doc`), `docs/reference/agent-contract.md`, `docs/decisions/0039-rules-live-in-checks.md`, `.scratch/gleam-service/ORACLE.md` (`O11`).
 
+## O48. The HTTP server library: replacing `mist` with `cowboy`
+
+**Ruling:** Use option **(b)**; **this ruling replaces O13's choice of `mist`**. Drop `mist` (and its unused transitive packages such as `hpack_erl` and `glisten`) and add `cowboy` `2.23.0`, `ranch` `2.5.0`, and `cowlib` `2.24.0` (built with the small `rebar3` stand-in script with version checks, each documented in `gleam/gleam.toml`). Configure `cowboy` with `protocols => [http]` (HTTP/1.1 only), `num_conns_sups => 1`, `linger_timeout => 200`, our own middleware instead of `cowboy`'s router, and one stream handler.
+
+- **What the Erlang adapter may contain** (thin transport glue only, no routing or domain rules, tested on the wire):
+  - Embedded listener lifecycle helpers (see O49): building the `ranch` child spec, reading the bound port (`ranch:get_port/1`), returning exact bind errors (`eaddrinuse` and others) to Gleam, suspending new connections (`ranch:suspend_listener/1`), draining/stopping the listener, and closing a socket without replying for O32.
+  - One middleware module that passes the raw method, raw undecoded path (query string separate), raw header pairs as `BitArray` values (never assuming UTF-8), a request-process PID hook so Gleam can monitor client disconnects for O17, and body-reading helpers enforcing check 1 (`body_length` before reading and streamed byte cap on chunked bodies) and `--request-timeout-ms` read deadlines (O38), then writes Gleam's status, headers, and body (adding `connection: close` on early unread-body replies such as `408`, `413`, and `503`).
+  - One small stream handler that strips the `server` header from every reply and converts handler crashes (`500`) into `503` `not_ready` JSON as ruled in O51.
+- **What must stay in Gleam:** all routing for every route in `docs/reference/http-api.md` (raw path splitting, `404`, `405` with `allow`), readiness handling, check-order orchestration, check 1 policy decisions, checks 2 to 7 decoding and validation, check 8 dispatch to GS05, timeout and pull-cancel coordination, reply and error JSON encoding, request logging, CLI flags, shutdown coordination, and all board and pocket logic.
+- **What of O13 stays:** keep our own Gleam routing (never `cowboy`'s router and never `wisp`), and keep OTP's built-in `json:decode/3` behind the small Erlang FFI shim (with GS03's own `-0` and trailing-bytes checks per `Corrections` in `.scratch/gleam-service/ORACLE.md`) alongside Gleam JSON encoding. Rulings O17, O23, O38, and O39 now stand in full with no `mist` fallback.
+
+**Reason:** The wire report proves `mist` 6.0.3 breaks core promises in `docs/reference/http-api.md`, `docs/reference/configuration.md`, and `docs/reference/http-api/shutdown.svg`: it runs an unread body as the next HTTP request, buffers a 1 GiB chunk in memory, answers `500` on `Content-Length: -5`, rewrites `//x/healthz` to `/healthz`, drops duplicate headers, loses `eaddrinuse`, cannot suspend accepting while draining window 1, and cannot observe disconnects without internals. Writing our own HTTP/1.1 server on `gen_tcp` would put request-smuggling, chunk-framing, deadline, and drain bugs on our own plate when a mature BEAM server exists. `cowboy` 2.23.0 passed every tested wire rule without touching its internals, uses the ISC licence with no open OSV.dev advisories as of 2027-01-02, and keeps the service predominantly Gleam as the maintainer allowed. Keeping the adapter strictly to socket lifecycle, raw byte hand-off, and the tiny stream handler preserves Gleam ownership of every route and rule.
+
+**What speaks against it:** `cowboy`, `ranch`, and `cowlib` bring about 40,600 lines of Erlang that Gleam cannot type-check and release roughly monthly, so version pins and the `rebar3` stand-in need upkeep. The Erlang adapter itself must be kept small and covered by real-socket wire tests.
+
+**Source:** `docs/reference/http-api.md` (`Routes`, `Order of checks`, `Error codes`, `Shutdown`), `docs/reference/http-api/shutdown.svg`, `docs/reference/configuration.md` (`Service flags`), `.scratch/gleam-service/ORACLE.md` (`O13`, `O17`, `O23`, `O38`, `O39`, `Corrections`), maintainer ruling on Erlang/Elixir libraries, Opus HTTP server report.
+
+## O49. Ranch's place under `cowboy`
+
+**Ruling:** Embed the listener in our top-level `one_for_one` supervisor (`root_sup`) using `ranch:child_spec/5` (keeping the `ranch` OTP application started for `ranch_server`, not as the listener's parent). Keep `root_sup` supervising `[warden, http_listener, board_sup]` where `board_sup` is `temporary` (`rest_for_one` over `[board, gate, ticker]`, tolerance 3 restarts in 60 seconds per O5 and O6):
+
+- During board restarts 1 to 3, `board_sup` restarts its own children while `http_listener` stays up in `root_sup` (`GET /healthz` answers `200`, `GET /readyz` and queue routes answer `503` `"restarting"` per O3, O6, and O7).
+- On planned shutdown (`SIGTERM`/`SIGINT`) or when `board_sup` gives up on its 4th failure in 60 seconds (O6), `warden` flips readiness to `"stopping"` (logging `error` on O6), and the shutdown coordinator calls `ranch:suspend_listener/1` to refuse new connections at once, drains active requests within window 1, stops the embedded `http_listener` child on `root_sup` (via `supervisor:terminate_child` and `supervisor:delete_child`, not `ranch:stop_listener/1`, cleaning up any `ranch_server` listener state), stops `board_sup` in window 2, stops `root_sup`, and exits `0` or `1` per O4 and O6.
+- Because the report did not test embedding, GS06/GS07 must **prove first** that an embedded `ranch:child_spec/5` listener supports `ranch:get_port/1`, `ranch:suspend_listener/1`, window-1 connection drain and cut on child termination, `ranch_server` cleanup across repeated test runs, and uninterrupted serving while `board_sup` restarts.
+
+**Reason:** Embedding the listener in `root_sup` gives our service one supervision tree that owns every runtime process, so stopping `root_sup`—whether during normal shutdown, a fatal `warden` crash, or side-by-side port-`0` tests—automatically tears down the socket instead of leaving an orphaned listener inside `ranch_sup`. Because `root_sup` is `one_for_one` and `board_sup` is `temporary`, embedding preserves O3 to O6 in full: transient board crashes never restart `http_listener`, and permanent board failure lets `warden` drain and stop the listener cleanly before exiting `1`. Starting `http_listener` in `root_sup` before `board_sup` also lets `serve` bind and print `listening on <address>` while readiness is `"starting"` (O42). Requiring a `prove first` check ensures we verify embedded teardown and `ranch_server` cleanup before relying on them.
+
+**What speaks against it:** Stopping an embedded listener requires terminating it through our supervisor and verifying `ranch_server` cleanup rather than calling `ranch:stop_listener/1`, and embedding was not run in the report yet.
+
+**Source:** `docs/reference/http-api.md` (`Readiness`, `Shutdown`), `docs/reference/http-api/shutdown.svg`, `.scratch/gleam-service/ORACLE.md` (`O3`, `O4`, `O5`, `O6`, `O7`, `O42`), `.scratch/gleam-service/GS05.md`, `.scratch/gleam-service/GS07.md`, Opus HTTP server report.
+
+## O50. `--listen` and host names
+
+**Ruling:** Yes, GS03 is right. `--listen` must accept only a literal IPv4 address (`a.b.c.d:port`, four decimal octets `0..=255` with no shorthand forms) or a bracketed literal IPv6 address (`[addr]:port`, standard RFC 4291 form without zone identifiers), followed by a colon and a decimal port in `0..=65535` (`0` picks a free port). Refuse host names (including `localhost:8080`), unbracketed IPv6 addresses, and missing or out-of-range ports as a usage error: write `pachinko: usage:` naming `--listen` to standard error, nothing to standard output, and exit `1`.
+
+**Reason:** `docs/reference/configuration.md` (`Service flags`) defines `--listen` as a "Bind address" defaulting to `127.0.0.1:8080` and lists no DNS failure in its start-failures table, matching Rust's `SocketAddr` bind model. Accepting only literal IP addresses avoids ambiguous multi-address DNS results (such as `localhost` resolving to both `127.0.0.1` and `::1`), keeps startup free of network lookups, and keeps GS03's CLI parser completely pure and deterministic. Routing host names to `pachinko: usage:` fits the "bad value" row of `docs/reference/configuration.md`.
+
+**What speaks against it:** An operator who passes `--listen localhost:8080` out of habit gets a usage error and must write `127.0.0.1:8080` or `[::1]:8080` instead.
+
+**Source:** `docs/reference/configuration.md` (`Service flags`), `docs/reference/http-api.md` (`Shutdown`), `docs/decisions/0019-service-runtime-tokio-and-http.md`, `.scratch/gleam-service/GS03.md` (`Checked corrections` #8), `.scratch/gleam-service/ORACLE.md` (`O25`, `O26`).
+
+## O51. Statuses the server library answers itself under `cowboy`
+
+**Ruling:** Separate pre-routing protocol errors from in-handler errors and crashes:
+
+- **May stay empty (no JSON body, no `content-type` per O21, `server` header stripped by the stream handler):** `cowboy`'s own pre-routing HTTP/1.1 protocol replies — `400` (unparsable request line, bad request-target, unparsable header, missing or duplicate `Host`, malformed or conflicting `Content-Length`), `408` (cowboy's idle/request-head timeout before headers complete), `414` (URI too long), `431` (headers too large), `501` (`TRACE`, HTTP/2 preface under `protocols => [http]`, unsupported `Transfer-Encoding`), and `505` (unsupported HTTP version). Keep router `404` and `405` (with `allow`) empty as well (`docs/reference/http-api.md`, O21, O36).
+- **Must get our JSON body (`content-type: application/json`, `server` header stripped, `connection: close`):** any handler crash or unexpected `500` (or unexpected `5xx` other than `501` and `505`) from `cowboy` must be rewritten by the stream handler to **`503`** with `{"error": "not_ready", "message": "internal error"}` and logged at `error` level (omitting payloads and `trace_context`, O40). Every error raised after headers arrive and our middleware runs — including check-1 `413` `body_too_large`, slow-body or queue-wait `408` `request_timeout` (O38), checks 2 to 8 refusals, and readiness `503` `not_ready` — continues to return Gleam's JSON error body from `docs/reference/http-api.md`.
+- **Exception (O32):** an intentional connection close for a fatal lease-id source failure on `pull` must send no HTTP reply and must not be turned into `503` by the stream handler.
+
+**Reason:** `docs/reference/http-api.md` (`Error codes`) requires `"No route answers 500"` and maps unexpected failures to `503` `not_ready` with an error log, so turning handler crashes from `500` into `503` `not_ready` JSON is mandatory. By contrast, `docs/reference/http-api.md` defines no JSON error codes for `414`, `431`, `501`, or `505`, and ties `bad_request` (`400`) and `request_timeout` (`408`) specifically to route checks 2, 4, 5, and 7 and handler `--request-timeout-ms`, not to broken HTTP/1.1 framing before routing. Leaving all pre-routing protocol rejections empty matches how HTTP/1.1 codec layers (`hyper` under `axum` included) behave, keeps `server: Cowboy` off the wire, and avoids duplicating JSON error encoding in Erlang for protocol parse errors. Leaving `TRACE` as cowboy's empty `501` avoids fighting cowboy's parser while obeying RFC 9110.
+
+**What speaks against it:** A client sending malformed HTTP/1.1 framing (such as `Content-Length: abc` or a missing `Host`) receives an empty `400` rather than a `bad_request` JSON body, and `TRACE` on a known route receives `501` instead of `405`.
+
+**Source:** `docs/reference/http-api.md` (`Error codes`, `Order of checks`), `docs/explanation/security-model.md` (`Request-shape limits`), `.scratch/gleam-service/ORACLE.md` (`O21`, `O32`, `O36`, `O38`, `O40`), Opus HTTP server report.
+
 ## Corrections
 
 - **O8** says that `multi_time_warp` is the default of OTP. That is unproven. The service
   sets the mode it needs itself, and a ticket proves which mode runs.
+  Proved on macOS: it is the default there, and `+C` can change it. O33 stands.
+- **O13** says that OTP's `json` shows `-0` to a callback and refuses trailing bytes. It does
+  neither: `-0` arrives as `0`, and trailing bytes come back as a rest. GS03 refuses both
+  itself.
+- **O39** speaks of a raw list of headers. `mist` keeps only the last of two headers with one
+  name.
+- **O35 and O43** name the package `logging`. It writes to standard output and has no `trace`
+  level, so it is not used. OTP's `logger` does the work.

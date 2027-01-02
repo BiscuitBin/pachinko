@@ -59,7 +59,8 @@ def check(project: Path, *, before_fetch: bool) -> list[str]:
     manifest = load(project / "manifest.toml")
     declared = declared_requirements(load(project / "gleam.toml"))
     if errors := differences("gleam.toml", declared, "manifest.toml", manifest.get("requirements", {})):
-        return [*errors, "manifest.toml is stale: run pixi run --frozen gleam deps download in gleam/, and read the diff"]
+        return [*errors, "manifest.toml is stale: run pixi run --frozen gleam deps download in gleam/, "
+                "or gleam deps update NAME if the new range excludes the locked version, and read the diff"]
     locked = {package["name"]: package["version"] for package in manifest["packages"]}
     needed = set(declared).union(*(package["requirements"] for package in manifest["packages"]))
     if missing := sorted(needed - set(locked)):
