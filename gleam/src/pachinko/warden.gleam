@@ -9,6 +9,7 @@
 
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Monitor, type Name, type Pid, type Subject}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor.{type Next, type StartResult}
 import gleam/result
@@ -82,7 +83,7 @@ type State {
     ticker: Option(Part(Nil)),
     watched: Dict(Monitor, PartName),
     /// Who has asked for a stop and has no answer yet.
-    stopper: Option(Subject(Running)),
+    stoppers: List(Subject(Running)),
     on_failure: fn(Failure) -> Nil,
   )
 }
@@ -138,7 +139,7 @@ pub fn start(
       gate: None,
       ticker: None,
       watched: dict.new(),
-      stopper: None,
+      stoppers: [],
       on_failure:,
     )
     |> actor.initialised
@@ -286,7 +287,7 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
     SupervisorStarted(pid:, reply:) ->
       State(..state, supervisor: Some(Part(pid:, address: Nil)))
       |> watch(name: BoardSupervisor, pid:)
-      |> answer_stopper
+      |> answer_stoppers
       |> answer(reply:, with: Nil)
     // A part that starts takes the place of one that has ended, and those after it
     // have ended too. The news of that may still be on its way.
@@ -304,9 +305,10 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
       |> watch(name: Gate, pid: address.pid)
       |> answer(reply:, with: Nil)
     TickerStarted(pid:, reply:) ->
-      State(..state, ticker: Some(Part(pid:, address: Nil)), has_served: True)
+      State(..state, ticker: Some(Part(pid:, address: Nil)))
+      |> note_serving
       |> watch(name: Ticker, pid:)
-      |> answer_stopper
+      |> answer_stoppers
       |> answer(reply:, with: Nil)
     LeaseIdsEnded(cause:, reply:) -> {
       log_error("no lease id can be made, and the service stops")
@@ -317,12 +319,12 @@ fn handle(state: State, message: Message) -> Next(State, Message) {
     BeginDrain(reply:) ->
       State(..state, phase: drain(state.phase)) |> answer(reply:, with: Nil)
     BeginStop(reply:) ->
-      case state.phase {
-        InService | Draining ->
-          State(..state, phase: Stopped, stopper: Some(reply))
-          |> answer_stopper
+      case state.phase, state.stoppers {
+        InService, _ | Draining, _ | Stopped, [_, ..] ->
+          State(..state, phase: Stopped, stoppers: [reply, ..state.stoppers])
+          |> answer_stoppers
         // Nothing starts any more.
-        Unsupervised | Stopped ->
+        Unsupervised, _ | Stopped, [] ->
           State(..state, phase: Stopped)
           |> answer(reply:, with: find_running(state))
       }
@@ -360,6 +362,12 @@ fn find_gate(state: State) -> Result(gate.Address, NotReady) {
   }
 }
 
+/// The gate can have failed while the ticker started.
+fn note_serving(state: State) -> State {
+  let has_served = state.has_served || result.is_ok(gate_if_all_run(state))
+  State(..state, has_served:)
+}
+
 fn gate_if_all_run(state: State) -> Result(gate.Address, Nil) {
   case state.board, state.gate, state.ticker {
     Some(_), Some(gate), Some(_) -> Ok(gate.address)
@@ -384,14 +392,24 @@ fn drain(phase: Phase) -> Phase {
   }
 }
 
-/// A monitor is a signal on its way. Erlang delivers it before it answers the question
-/// that follows, so the part cannot end unseen in between. Its reason would then be
-/// lost, and an end that was asked for would look like a failure.
+/// A monitor is a signal on its way. The part answers which processes monitor it once
+/// it has taken that signal, so it cannot end unseen in between. Its reason would then
+/// be lost, and an end that was asked for would look like a failure. To ask whether it
+/// is alive is not enough: about 1 in 1000 reasons were still lost.
 fn watch(state state: State, name name: PartName, pid pid: Pid) -> State {
   let watched = dict.insert(state.watched, process.monitor(pid), name)
-  let _is_alive = process.is_alive(pid)
+  let _watchers = process_info(pid, MonitoredBy)
   State(..state, watched:)
 }
+
+type ProcessItem {
+  MonitoredBy
+}
+
+type ProcessInfo
+
+@external(erlang, "erlang", "process_info")
+fn process_info(pid: Pid, item: ProcessItem) -> ProcessInfo
 
 /// Another process can have taken the place of the part already.
 fn note_end(state: State, down: process.Down) -> State {
@@ -458,8 +476,8 @@ fn note_supervisor_end(state: State) -> State {
   }
 }
 
-/// Answers the one who stops the service, if nothing is starting.
-fn answer_stopper(state: State) -> State {
+/// Answers those who stop the service, if nothing is starting.
+fn answer_stoppers(state: State) -> State {
   case state.supervisor, gate_if_all_run(state) {
     Some(_), Ok(_address) -> send_running(state)
     _, _ -> state
@@ -467,23 +485,16 @@ fn answer_stopper(state: State) -> State {
 }
 
 fn send_running(state: State) -> State {
-  case state.stopper {
-    Some(reply) -> process.send(reply, find_running(state))
-    None -> Nil
-  }
-  State(..state, stopper: None)
+  list.each(state.stoppers, process.send(_, find_running(state)))
+  State(..state, stoppers: [])
 }
 
+/// Counts also if somebody has asked for a stop in the meantime: the board had failed
+/// before that.
 fn note_giving_up(state: State) -> State {
-  case state.phase {
-    InService | Draining | Unsupervised -> {
-      log_error("the board does not start again, and the service stops")
-      state.on_failure(RestartLimitReached)
-      State(..state, phase: Stopped)
-    }
-    // Somebody has asked for the stop in the meantime.
-    Stopped -> state
-  }
+  log_error("the board does not start again, and the service stops")
+  state.on_failure(RestartLimitReached)
+  State(..state, phase: Stopped)
 }
 
 /// Runs the function in a process of its own, when the supervisor has an ear for it.

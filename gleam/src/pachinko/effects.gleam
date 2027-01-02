@@ -24,8 +24,10 @@ pub type Effects {
   )
 }
 
-/// The longest time that Erlang's timers and supervisors take, about 49 days. The
-/// flags of the service accept more.
+/// The longest time that Erlang's timers and supervisors take, 2^32 - 1 milliseconds
+/// or about 49 days. The flags of the service accept more, but a wait ends here: a
+/// request then times out, a tick comes and a stop kills the board, although the flag
+/// names a later time.
 pub const longest_wait_ms = 4_294_967_295
 
 /// Why the service cannot start.
