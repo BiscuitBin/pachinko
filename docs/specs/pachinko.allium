@@ -543,13 +543,19 @@ rule RefuseStartInvalidConfig {
 -- of those names. An answer has the arguments of every trigger that the
 -- pocket, or core below it, emits for that call, and an argument that none
 -- of them has is null. Its refusal is the reason of the Refused among
--- them, or null if nothing refuses. PocketQueueAnswers.to_ask is the same
--- for AskNextPocket of order. A rule that reads an answer also makes the
--- call, with the same inputs. The two agree because a pocket is
+-- them, or null if nothing refuses. A rule that reads an answer also
+-- makes the call, with the same inputs. The two agree because a pocket is
 -- deterministic (its NoEffects). The checker does not see whether they
 -- agree. Code makes the call once and uses what it returns. Chosen by the
 -- team, because a pocket's own answer does not carry the time, the
 -- consumer or how the lease ended.
+--
+-- PocketQueueAnswers.to_ask is the same for AskNextPocket of order, but a
+-- rule only reads that answer. Asking changes nothing, and a call beside
+-- the pull would ask about the state after it.
+--
+-- A rule takes the number that it offers in a let, because an argument of
+-- a call reads the state after the rule's own changes.
 --
 -- next_position starts at 0. One call uses at most two numbers, for a
 -- publish that creates a pocket, or that revives one with a new key. A
@@ -606,9 +612,10 @@ rule PublishIntoNewPocket {
     requires: valid_rank(rank)
     requires: valid_record_name(pocket_key, record_key)
     requires: not exists pockets/Pocket{key: pocket_key}
+    let next_number = board.next_position
     let answer = PocketAnswers.to_create(
         pocket_key,
-        board.next_position,
+        next_number,
         record_key,
         rank,
         payload,
@@ -617,7 +624,7 @@ rule PublishIntoNewPocket {
     requires: answer.refusal = null
     ensures: pockets/CreatePocket(
         key: pocket_key,
-        next_number: board.next_position,
+        next_number: next_number,
         record_key: record_key,
         rank: rank,
         payload: payload,
@@ -637,7 +644,8 @@ rule PublishShedsNothing {
     requires: valid_record_name(pocket_key, record_key)
     let pocket = pockets/Pocket{key: pocket_key}
     requires: exists pocket
-    let answer = PocketAnswers.to_publish(pocket, record_key, rank, board.next_position, payload)
+    let next_number = board.next_position
+    let answer = PocketAnswers.to_publish(pocket, record_key, rank, next_number, payload)
     requires: answer.refusal = null
     requires: answer.shed = null
     -- A stale version is always shed, so it is not stale.
@@ -648,7 +656,7 @@ rule PublishShedsNothing {
         pocket: pocket,
         record_key: record_key,
         rank: rank,
-        next_number: board.next_position,
+        next_number: next_number,
         payload: payload
     )
     ensures: board.next_position = board.next_position + answer.used
@@ -665,7 +673,8 @@ rule PublishShedsVersion {
     requires: valid_record_name(pocket_key, record_key)
     let pocket = pockets/Pocket{key: pocket_key}
     requires: exists pocket
-    let answer = PocketAnswers.to_publish(pocket, record_key, rank, board.next_position, payload)
+    let next_number = board.next_position
+    let answer = PocketAnswers.to_publish(pocket, record_key, rank, next_number, payload)
     requires: answer.refusal = null
     requires: answer.shed != null
     -- A new key sheds nothing, so it is not new_key.
@@ -677,7 +686,7 @@ rule PublishShedsVersion {
         pocket: pocket,
         record_key: record_key,
         rank: rank,
-        next_number: board.next_position,
+        next_number: next_number,
         payload: payload
     )
     ensures: board.next_position = board.next_position + answer.used
@@ -726,13 +735,14 @@ rule RefusePublishEqualRank {
     requires: valid_record_name(pocket_key, record_key)
     let pocket = pockets/Pocket{key: pocket_key}
     requires: exists pocket
-    let answer = PocketAnswers.to_publish(pocket, record_key, rank, board.next_position, payload)
+    let next_number = board.next_position
+    let answer = PocketAnswers.to_publish(pocket, record_key, rank, next_number, payload)
     requires: answer.refusal = core/Refusal.equal_rank
     ensures: pockets/Publish(
         pocket: pocket,
         record_key: record_key,
         rank: rank,
-        next_number: board.next_position,
+        next_number: next_number,
         payload: payload
     )
     ensures: Refused(
@@ -818,7 +828,6 @@ rule PullClaimsFrontPocket {
     requires: lease_id > facility.last_lease_id
     let lapsed = LapsedPocket{pocket: pocket}
     let lapses = if exists lapsed: lapsed.consecutive_expiries else: 0
-    ensures: order/AskNextPocket()
     ensures: pockets/Pull(pocket: pocket, limit: capped)
     ensures: Lease.created(
         id: lease_id,
@@ -848,7 +857,6 @@ rule PullFindsNoPocket {
     requires: limit >= 1
     let front = PocketQueueAnswers.to_ask()
     requires: front.pocket = null
-    ensures: order/AskNextPocket()
     ensures: NoPocketAvailable(consumer: consumer)
 }
 
@@ -1179,14 +1187,15 @@ rule ReleaseEndsLease {
     requires: lease.status = active
     requires: lease.consumer = consumer
     let pocket = lease.pocket
-    let answer = PocketAnswers.to_end_hold(pocket, pockets/Place.move, board.next_position)
+    let next_number = board.next_position
+    let answer = PocketAnswers.to_end_hold(pocket, pockets/Place.move, next_number)
     -- Restates LeasedPocketIsHeld: a held pocket does not refuse this.
     requires: answer.refusal = null
     let used = if answer.fate = pockets/PocketFate.queued: 1 else: 0
     ensures: pockets/EndHold(
         pocket: pocket,
         place: pockets/Place.move,
-        position: board.next_position
+        position: next_number
     )
     ensures: lease.status = released
     ensures: lease.ended_at = at

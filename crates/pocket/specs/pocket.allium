@@ -515,6 +515,11 @@ surface PocketAccess {
         Nack(pocket, record_key, note?)
         EndHold(pocket, place, position?)
 
+    @guarantee HeldRecordsOldestFirst
+        -- The held records exposed here, and the shed versions that
+        -- EndHold answers with, are in the order that core gives them
+        -- (HeldRecordsOrderedByPosition, EndReportsShedInOrder).
+
     @guarantee MovesOnlyWhenTold
         -- A pocket stands only at a number that the board gave it, and
         -- changes it only in CreatePocket, in a Publish that revives it,
