@@ -1,6 +1,6 @@
 # Repository instructions for AI agents
 
-This workspace holds `libpachinko` and `pachinko` (both stubs), `libpachinko-py`, `pocket`, `record-queue`, and `record-queue-py`.
+This workspace holds `libpachinko`, `libpachinko-py`, `pachinko` (whose binary only prints its version yet), `pocket`, `record-queue`, and `record-queue-py`.
 
 `docs/specs/`, `crates/libpachinko-py/specs/`, `crates/pocket/specs/`, `crates/record-queue/specs/` and `crates/record-queue-py/specs/` decide behaviour and win over the code. Change behaviour there first, and leave any `open question` for the maintainer.
 

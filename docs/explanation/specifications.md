@@ -22,8 +22,9 @@ flowchart TD
     B["Board, leases and pocket queue: pachinko.allium"] -. "mapped in spec-layer-map.md" .-> P["One pocket: pocket.allium"]
     P --> R["Records in a pocket: record-queue.allium"]
     Y["Python record queue: record-queue-py.allium"] --> R
-    Z["Python pocket: libpachinko-py.allium"] --> P
+    Z["Python pocket and board: libpachinko-py.allium"] --> P
     Z --> R
+    Z --> B
 ```
 
 ```mermaid
@@ -49,7 +50,8 @@ on reading the discard and dead-letter queues, question 6 on new pockets going f
 question 12 on whether the remembered ranks of a pocket outlast it, if a later rule
 removes pockets. The maintainer has ruled on questions 2 and 6 in [decision
 0038](../decisions/0038-shed-listing-and-new-pocket-first.md), with details still
-undecided, and those lines stay until their code lands. The rest of question 12 is ruled
+undecided, and those lines stay until all of their code lands. Of question 2, the library's
+view of the discards has landed. The rest of question 12 is ruled
 and in the specifications.
 
 Two more are open in [`pocket.allium`](../../crates/pocket/specs/pocket.allium): how someone

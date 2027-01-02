@@ -461,3 +461,120 @@ the parallel launch procedure in `.scratch/tickets/CONVENTIONS.md` §14.
 `just check-specs`, `just check-agents`, `just test`, `just effects`, `just public-api`,
 `just test-doc-default`, `just metrics`, `just py-lint && just py-typecheck && just py-test`,
 then `just check`.
+
+## Hand-back notes
+
+Quoted outputs are from commit `82dabad`, unless a line names another commit. The commit after it
+changes only the handbook, the changelog and this ticket.
+
+- **Baseline:** `just check` at `f9ae408`, before any edit, was green: 77 Rust tests, and 242 and 115
+  Python tests.
+- **Commits**, from `f9ae408`: `00ef0fb` (specifications, layer map, decision `0038`, spec gate),
+  `1d0cd3c` (Rust board, real clock, boundary rule), `82dabad` (Python), and the one with these notes
+  (handbook).
+
+### Allowed by the maintainer on 2027-01-02, by question dialog
+
+- One run of `just lock`. `Cargo.lock` gained six lines, under `libpachinko` and `pachinko`. No package
+  is new and no version moved.
+- One sentence in decision `0012`, which is outside "Files touched". It said that module boundary rules
+  "will return".
+- Three review rounds, in place of the one checkpoint that this ticket names.
+
+### Differences from this ticket
+
+- **No rules for a Python board.** The ticket asks for distinct rule names in `libpachinko-py.allium`,
+  such as `PyBoardPublish` and `RefuseBoardPublishRankOutOfRange`. `pachinko.allium` already has every
+  check of a start and a publish, in Python's order, and a copy could drift from it. The surfaces
+  `PyBoardCreation` and `PyBoardAccess` provide `boards/Start()` and `boards/Publish(...)`, and say what
+  Python adds. The clock has rules, because no other file has them. The team that wrote the ticket has
+  no objection.
+- **`ConfigBound` in Rust has two variants**, the two that a Rust caller can break. Python has all five.
+
+### Choices of the team, not the maintainer's
+
+- **State.** A `Board` has its config, its clock, `next_position`, `latest`, its pockets by key, and its
+  discards in the order they were made. A publish checks the name, makes one call on the pocket, reads
+  the clock if a version was shed, and only then changes `next_position`, `latest` and the discards.
+- **`NumberOutOfRange`** of a pocket becomes `EqualRank`, one of the two refusals that exist. The layer
+  map rules the case out below the counter's limit. Past the limit the counter saturates, so nothing
+  panics.
+- **The boundary rule** `only_lib_uses_board` forbids `crate::board`, `super::board` and the same type
+  through the crate root. It also covers `crates/libpachinko-py`, on purpose. `just metrics` compares
+  the findings on the fixture with the tags in it, line by line.
+- **The `testing` seam** is two methods: `next_position` and `pocket_positions`.
+- **Exceptions.** The bridge raises every refusal but `ConfigRefused`, which the Python half raises
+  because it carries `broken_bounds`.
+
+### Limits
+
+- Four of the five settings are stored and nothing reads them before slices 2 to 4. A bridge that mixed
+  up `lease_ttl` and `dead_letter_ttl`, or the two limits, would pass every test today.
+- A clock that panics during a publish that sheds a version loses that version. The specification calls
+  such a clock a defect. No clock in this repository panics.
+- A `TypeError` for a key or a payload in `board.publish` names the parameter of the bridge, `name` or
+  `payload`, and not always the Python one.
+
+### Obligations
+
+- `pachinko`: 261 obligations, 68 covered, 193 uncovered.
+- `libpachinko-py`: 81 obligations, 76 covered, 5 uncovered.
+
+Rust cannot pass a rank out of range or a negative TTL, so Python tests cover these four refusals:
+
+| Refusal | Test |
+| --- | --- |
+| Rank out of range | `test_the_rank_is_checked_before_the_name` in `test_board.py`, and `test_board_model.py` |
+| `lease_ttl`, `discard_ttl` or `dead_letter_ttl` below 0 | `test_each_bound_is_broken_alone`, a row for each, and `test_a_refused_start_names_every_broken_bound_in_order`, in `test_board.py` |
+
+| Uncovered in `pachinko` | Count | Reason |
+| --- | --- | --- |
+| Leases, holds, pulls, marks, dead letters, lapses, the tick, `StartLeaseFacility`, and the states of a pocket other than queued | 178 | Slices 2 to 4 |
+| `value-equality` and `entity-fields` of `ShedVersion`, `CreateAnswer` and `PublishAnswer`, and `surface-exposure.PocketBoundary` | 7 | The board shows none of them. They are values of `crates/pocket`, whose tests cover them |
+| `surface-actor`, for each of the six surfaces | 6 | Surface names no actor, or nothing calls it yet (`Consuming`) |
+| `rule-failure.StartDeployment.1`, `rule-failure.RefuseStartInvalidConfig.1` | 2 | `Boards.count = 0`: each `Board::start` is a deployment of its own, so there is no second start to refuse |
+
+Uncovered in `libpachinko-py`: `surface-actor` for its five surfaces, which name no actor.
+
+The planner lists nothing for a guarantee or a black box. These have tests of their own:
+
+| Guarantee or black box | Test |
+| --- | --- |
+| `DiscardsInCreationOrder` | `discards_keep_the_order_they_were_made_in` in `tests/board.rs`, its twin in `test_board.py`, all models |
+| `ReadingChangesNothing` | all models, which read everything after every step |
+| `EveryDropIsVisible`, as far as a publish goes | all models, which compare every discard whole |
+| `BoardPromises.NumbersRise` | `tests/model.rs`, with exact numbers |
+| `valid_record_name` and its order | the unit tests of `record_name.rs`, and `tests/record_name.rs` |
+| `StartArguments`, `PublishArguments`, `TraceContextText` | `test_arguments.py`, `test_board.py` |
+| `TimesInPython`, `OneObjectPerBoard`, `BoardPayloads` | `test_board.py` |
+| `BoardLostAnswer` | `test_lost_answer.py`, at every moment of a publish that sheds |
+
+### Verification
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `just check` | 0 | "All checks passed and the worktree is unchanged."; line coverage 98.27%, and 94.12% for the new bridge file |
+| `just test`, in it | 0 | "103 tests run: 103 passed, 0 skipped"; one of them runs the Python tests |
+| `just py-test`, in it | 0 | "242 passed" (`record-queue-py`) and "179 passed" (`libpachinko-py`) |
+| `just metrics`, in it | 0 | "metrics: each boundary rule fires on tests/fixtures/metrics-violation" |
+| `just public-api`, in it | 0 | "verified libpachinko, pachinko, record-queue, pocket and 6 fixture probes" |
+| `just effects`, in it | 0 | passed |
+| `just check-specs`, in it | 0 | 1, 2 and 4 files, each with 0 errors, 0 warnings, 0 info and 0 findings |
+| `just check-agents`, with the handbook changes | 0 | "check-agents: all checks passed"; `AGENTS.md` has 238 words |
+
+**Faults were planted in scratch copies** to see the tests fail:
+
+- `just mutants --package libpachinko --package pachinko`, on the content of `1d0cd3c`: "58 mutants
+  tested in 48s: 43 caught, 15 unviable".
+- 12 faults by hand in `libpachinko`: 12 caught.
+- 12 faults by hand in the bridge: 12 caught. One was missed at first, and a test row was added for it.
+- 28 faults by hand in the Python half: 26 caught. Of the other two, one mixes up two settings that
+  nothing reads yet (see "Limits"), and one changes nothing that a caller sees. Four more passed at
+  first. Two showed a check that `int` itself makes, or a message that no test read; the check is gone
+  and the message has a test. For the other two, a test now passes an object that only behaves like a
+  `timedelta`.
+- `just metrics` with a prefix dropped, a prefix misspelt, the rule renamed, a second rule that nothing
+  breaks, another finding in the fixture, and `clock.rs` using the board: exit 1 each time.
+- Without `--features testing`, `the_tests_of_the_inspection_seam_are_compiled` fails.
+
+Both random walks fail if they miss an outcome or a refusal of a publish.

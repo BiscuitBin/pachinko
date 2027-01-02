@@ -14,8 +14,8 @@ the documentation contract, listed under Look up.
 
 This repository is a Cargo workspace of six crates: `crates/libpachinko` (a std library
 holding one board of pockets consumed under exclusive leases), `crates/libpachinko-py`
-(PyO3 Python bindings for the pocket, and later the board), `crates/pachinko` (the service
-that serves the board over HTTP/JSON), `crates/pocket` (a std library for one pocket),
+(PyO3 Python bindings for the pocket and the board), `crates/pachinko` (the service that
+will serve the board over HTTP/JSON), `crates/pocket` (a std library for one pocket),
 `crates/record-queue` (a std library for the queue within a single pocket, working
 placeholder name), and `crates/record-queue-py` (its PyO3 Python bindings). The handbook
 describes them and the machinery around them.
