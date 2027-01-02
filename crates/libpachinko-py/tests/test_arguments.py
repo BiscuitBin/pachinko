@@ -210,12 +210,21 @@ def test_a_start_refuses_a_wrong_type_before_any_bound(changes: dict[str, Any]) 
         lp.Board.start(**arguments | changes)
 
 
-@pytest.mark.parametrize("limit", ["1", 1.0, Index()])
-@pytest.mark.parametrize("name", ["max_consecutive_expiries", "max_pull_batch"])
-def test_a_start_says_that_a_limit_is_an_int(name: str, limit: Any) -> None:
+@pytest.mark.parametrize("value", ["1", 1.0, Index()])
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("max_consecutive_expiries", "int"),
+        ("max_pull_batch", "int"),
+        ("lease_ttl", "timedelta"),
+        ("discard_ttl", "timedelta"),
+        ("dead_letter_ttl", "timedelta"),
+    ],
+)
+def test_a_start_names_the_setting_of_a_wrong_type(name: str, kind: str, value: Any) -> None:
     arguments: dict[str, Any] = {"clock": lp.FakeClock(), "lease_ttl": timedelta(days=-1)}
-    with pytest.raises(TypeError, match=f"{name} must be int or None"):
-        lp.Board.start(**arguments | {name: limit})
+    with pytest.raises(TypeError, match=f"^{name} must be {kind} or None$"):
+        lp.Board.start(**arguments | {name: value})
 
 
 @pytest.mark.parametrize(

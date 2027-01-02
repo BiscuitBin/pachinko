@@ -7,6 +7,15 @@ from libpachinko._exceptions import ConfigRefused
 from libpachinko._native import FakeClock, _NativeBoard
 from libpachinko._types import ConfigBound, Discard, Outcome, ShedReason, TraceContext
 
+# The least value of each setting, in the order of `ConfigBound`.
+_LEAST: dict[str, Any] = {
+    "max_consecutive_expiries": 1,
+    "max_pull_batch": 1,
+    "lease_ttl": timedelta(0),
+    "discard_ttl": timedelta(0),
+    "dead_letter_ttl": timedelta(0),
+}
+
 
 class Board:
     """The board of one deployment: pockets of records, and the versions that lost on rank.
@@ -41,23 +50,14 @@ class Board:
         Raises `ConfigRefused` if a limit is below 1 or a length of time is negative. It lists every
         bound that is broken.
         """
+        limits = max_consecutive_expiries, max_pull_batch
+        ttls = lease_ttl, discard_ttl, dead_letter_ttl
         if not issubclass(type(clock), FakeClock):
             raise TypeError("clock must be a FakeClock")
-        zero = timedelta(0)
-        settings: dict[ConfigBound, tuple[str, Any, Any]] = {
-            ConfigBound.EXPIRY_LIMIT_POSITIVE: (
-                "max_consecutive_expiries",
-                max_consecutive_expiries,
-                1,
-            ),
-            ConfigBound.PULL_BATCH_POSITIVE: ("max_pull_batch", max_pull_batch, 1),
-            ConfigBound.LEASE_TTL_NON_NEGATIVE: ("lease_ttl", lease_ttl, zero),
-            ConfigBound.DISCARD_TTL_NON_NEGATIVE: ("discard_ttl", discard_ttl, zero),
-            ConfigBound.DEAD_LETTER_TTL_NON_NEGATIVE: ("dead_letter_ttl", dead_letter_ttl, zero),
-        }
         broken_bounds = []
-        for bound in ConfigBound:
-            name, value, least = settings[bound]
+        for bound, (name, least), value in zip(
+            ConfigBound, _LEAST.items(), limits + ttls, strict=True
+        ):
             if value is None:
                 continue
             kind = type(least)
@@ -68,8 +68,6 @@ class Board:
                 broken_bounds.append(bound)
         if broken_bounds:
             raise ConfigRefused(tuple(broken_bounds))
-        limits = max_consecutive_expiries, max_pull_batch
-        ttls = lease_ttl, discard_ttl, dead_letter_ttl
         board = Board.__new__(Board)
         board._native = _NativeBoard.start(clock, limits, ttls)
         return board
